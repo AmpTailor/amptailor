@@ -161,13 +161,14 @@ const TOOLS = [
   {
     name: 'get_session',
     title: 'Get Conversation & Live Transcript',
-    description: 'Fetch runState, focus, steps, and live transcript messages for a conversation.',
+    description: 'Fetch runState, focus, steps, pendingQuestion, and live transcript messages for a conversation.',
     inputSchema: {
       type: 'object',
       properties: {
         conversationId: { type: 'string' },
         knownMtimeMs: { type: 'number' },
         knownRunState: { type: 'string' },
+        knownAskKey: { type: 'string' },
       },
       required: ['conversationId'],
     },
@@ -216,6 +217,48 @@ const TOOLS = [
         pinned: { type: 'boolean' },
         archived: { type: 'boolean' },
         sideData: { type: 'object' },
+      },
+      required: ['conversationId'],
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'answer_question',
+    title: 'Answer Interactive Question',
+    description: 'Submit selected options, write-in response, skip, or cancel for a pending question.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conversationId: { type: 'string' },
+        trajectoryId: { type: 'string' },
+        stepIndex: { type: 'number' },
+        cancelled: { type: 'boolean' },
+        responses: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              isMultiSelect: { type: 'boolean' },
+              options: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    text: { type: 'string' },
+                  },
+                },
+              },
+              selectedOptionIds: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              writeInResponse: { type: 'string' },
+              skipped: { type: 'boolean' },
+            },
+          },
+        },
       },
       required: ['conversationId'],
     },
@@ -291,6 +334,9 @@ async function handleToolCall(name, args = {}) {
       id: String(args.conversationId || ''),
       knownMtime: String(args.knownMtimeMs || 0),
       knownRunState: String(args.knownRunState || ''),
+      ...(typeof args.knownAskKey === 'string' && args.knownAskKey
+        ? { knownAskKey: args.knownAskKey }
+        : {}),
     });
     const data = await callSidecar('GET', `/api/conversation?${qs.toString()}`);
     return {
@@ -334,6 +380,20 @@ async function handleToolCall(name, args = {}) {
     });
     return {
       content: [{ type: 'text', text: 'Updated AmpTailor conversation.' }],
+      structuredContent: data,
+    };
+  }
+
+  if (name === 'answer_question') {
+    const data = await callSidecar('POST', '/api/conversations/answer', {
+      conversationId: args.conversationId,
+      ...(typeof args.trajectoryId === 'string' ? { trajectoryId: args.trajectoryId } : {}),
+      ...(typeof args.stepIndex === 'number' ? { stepIndex: args.stepIndex } : {}),
+      cancelled: Boolean(args.cancelled),
+      responses: Array.isArray(args.responses) ? args.responses : [],
+    });
+    return {
+      content: [{ type: 'text', text: 'Submitted question response.' }],
       structuredContent: data,
     };
   }

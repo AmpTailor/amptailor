@@ -578,23 +578,47 @@ function readFullLineAt(fullPath, targetLineIdx) {
   return null;
 }
 
-function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) {
+function readConversationTranscript(conversationId, { maxMessages = 150, completedQuestions = [] } = {}) {
   const logsDir = getSafeConvLogsDir(conversationId);
   if (!logsDir) {
-    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+    return {
+      messages: [],
+      focus: '',
+      steps: [],
+      activeTools: [],
+      stepCount: 0,
+      mtimeMs: 0,
+      hasAskQuestion: false,
+    };
   }
 
   const compactPath = join(logsDir, 'transcript.jsonl');
   const fullPath = join(logsDir, 'transcript_full.jsonl');
   if (!existsSync(compactPath)) {
-    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+    return {
+      messages: [],
+      focus: '',
+      steps: [],
+      activeTools: [],
+      stepCount: 0,
+      mtimeMs: 0,
+      hasAskQuestion: false,
+    };
   }
 
   let st;
   try {
     st = statSync(compactPath);
   } catch {
-    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+    return {
+      messages: [],
+      focus: '',
+      steps: [],
+      activeTools: [],
+      stepCount: 0,
+      mtimeMs: 0,
+      hasAskQuestion: false,
+    };
   }
 
   let rawText = '';
@@ -617,7 +641,15 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
       rawText = readFileSync(compactPath, 'utf-8');
     }
   } catch {
-    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: Math.round(st.mtimeMs) };
+    return {
+      messages: [],
+      focus: '',
+      steps: [],
+      activeTools: [],
+      stepCount: 0,
+      mtimeMs: Math.round(st.mtimeMs),
+      hasAskQuestion: false,
+    };
   }
 
   const lines = rawText.split('\n').filter((l) => l.trim().length > 0);
@@ -625,8 +657,10 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
   let latestFocus = '';
   let latestSteps = [];
   let pendingTools = [];
+  let firstSeenStepIndex = null;
   let lastStepIndex = 0;
   let lastModel = '';
+  let hasAskQuestion = rawText.includes('"ask_question"') || rawText.includes('ASK_QUESTION');
 
   for (let i = 0; i < lines.length; i++) {
     let step;
@@ -635,7 +669,9 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
     } catch {
       continue;
     }
+    const stepOrder = typeof step.step_index === 'number' ? step.step_index : lastStepIndex;
     if (typeof step.step_index === 'number') {
+      if (firstSeenStepIndex === null) firstSeenStepIndex = step.step_index;
       lastStepIndex = step.step_index;
     }
     if (step.type === 'PLANNER_RESPONSE' && typeof step.model === 'string' && step.model.trim()) {
@@ -663,6 +699,7 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
           role: 'user',
           text,
           createdAt: step.created_at || '',
+          _order: stepOrder,
         });
       }
     } else if (step.type === 'PLANNER_RESPONSE') {
@@ -673,6 +710,8 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
             latestFocus = String(tc.args.focus).replace(/^"|"$/g, '');
           } else if (tc.name === 'update_steps' && Array.isArray(tc.args?.steps)) {
             latestSteps = tc.args.steps;
+          } else if (tc.name === 'ask_question') {
+            hasAskQuestion = true;
           } else {
             const label =
               (tc.args?.toolSummary && String(tc.args.toolSummary).replace(/^"|"$/g, '')) ||
@@ -703,21 +742,253 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
           model: step.model || '',
           createdAt: step.created_at || '',
           toolsUsed: pendingTools.slice(-6),
+          _order: stepOrder,
         });
         pendingTools = [];
       }
     }
   }
 
+  if (Array.isArray(completedQuestions) && completedQuestions.length > 0) {
+    const minStep = skippedPrefix && firstSeenStepIndex !== null ? firstSeenStepIndex : 0;
+    for (const cq of completedQuestions) {
+      if (!cq || typeof cq.stepIndex !== 'number' || cq.stepIndex < minStep) continue;
+      messages.push({
+        id: `ask-step-${cq.stepIndex}`,
+        role: 'question_summary',
+        stepIndex: cq.stepIndex,
+        cancelled: Boolean(cq.cancelled),
+        createdAt: cq.createdAt || '',
+        questions: cq.questions || [],
+        _order: cq.stepIndex,
+      });
+    }
+    messages.sort((a, b) => (a._order ?? 0) - (b._order ?? 0));
+  }
+
+  const cleanMessages = messages.slice(-maxMessages).map(({ _order, ...rest }) => rest);
+
   return {
-    messages: messages.slice(-maxMessages),
+    messages: cleanMessages,
     focus: latestFocus,
     steps: latestSteps,
     activeTools: pendingTools.slice(-5),
     stepCount: lastStepIndex + 1,
     mtimeMs: Math.round(st.mtimeMs),
     lastModel,
+    hasAskQuestion,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Interactive `ask_question` Trajectory Detection & User Interaction Handler
+// ---------------------------------------------------------------------------
+
+const liveTrajectoryAskCache = new Map();
+const idleTrajectoryAskCache = new Map();
+
+function invalidateTrajectoryAskCache(conversationId) {
+  if (!conversationId) return;
+  liveTrajectoryAskCache.delete(conversationId);
+  idleTrajectoryAskCache.delete(conversationId);
+}
+
+function transcriptMentionsAskQuestion(compactPath) {
+  if (!compactPath || !existsSync(compactPath)) return false;
+  try {
+    const st = statSync(compactPath);
+    const MAX_SCAN_BYTES = 1536 * 1024;
+    let raw = '';
+    if (st.size > MAX_SCAN_BYTES) {
+      const fd = openSync(compactPath, 'r');
+      try {
+        const buf = Buffer.alloc(MAX_SCAN_BYTES);
+        readSync(fd, buf, 0, MAX_SCAN_BYTES, st.size - MAX_SCAN_BYTES);
+        raw = buf.toString('utf-8');
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      raw = readFileSync(compactPath, 'utf-8');
+    }
+    return raw.includes('"ask_question"') || raw.includes('ASK_QUESTION');
+  } catch {
+    return false;
+  }
+}
+
+function parseAskQuestionTrajectory(resp) {
+  const traj = resp?.trajectory || {};
+  const rootTrajectoryId = String(traj.trajectoryId || resp?.trajectoryId || '');
+  const steps = Array.isArray(traj.steps) ? traj.steps : [];
+
+  let pendingQuestion = null;
+  const completedQuestions = [];
+
+  for (let idx = 0; idx < steps.length; idx++) {
+    const step = steps[idx];
+    if (!step || typeof step !== 'object') continue;
+    const isAskStep =
+      step.type === 'CORTEX_STEP_TYPE_ASK_QUESTION' ||
+      Boolean(step?.requestedInteraction?.askQuestion || step?.askQuestion);
+    if (!isAskStep) continue;
+
+    const stepIndex =
+      typeof step?.metadata?.sourceTrajectoryStepInfo?.stepIndex === 'number'
+        ? step.metadata.sourceTrajectoryStepInfo.stepIndex
+        : idx;
+    const trajectoryId =
+      String(step?.metadata?.sourceTrajectoryStepInfo?.trajectoryId || '') || rootTrajectoryId;
+    const createdAt = step?.metadata?.viewableAt || step?.metadata?.createdAt || '';
+    const status = String(step.status || '');
+
+    if (status === 'CORTEX_STEP_STATUS_WAITING') {
+      const rawQuestions =
+        step?.requestedInteraction?.askQuestion?.questions ||
+        step?.askQuestion?.questions ||
+        [];
+      pendingQuestion = {
+        trajectoryId,
+        stepIndex,
+        questions: (Array.isArray(rawQuestions) ? rawQuestions : []).map((q) => ({
+          question: String(q?.question || ''),
+          isMultiSelect: Boolean(q?.isMultiSelect),
+          options: (Array.isArray(q?.options) ? q.options : []).map((o, oIdx) => ({
+            id: String(o?.id ?? String(oIdx + 1)),
+            text: String(o?.text || ''),
+          })),
+        })),
+      };
+    } else if (
+      status === 'CORTEX_STEP_STATUS_DONE' ||
+      status === 'CORTEX_STEP_STATUS_CANCELED' ||
+      status === 'CORTEX_STEP_STATUS_INTERRUPTED'
+    ) {
+      const rawEntries =
+        step?.askQuestion?.questions ||
+        step?.requestedInteraction?.askQuestion?.questions ||
+        [];
+      const stepCancelled =
+        status === 'CORTEX_STEP_STATUS_CANCELED' ||
+        status === 'CORTEX_STEP_STATUS_INTERRUPTED' ||
+        Boolean(step?.askQuestion?.cancelled) ||
+        Boolean(
+          Array.isArray(step?.completedInteractions) &&
+            step.completedInteractions.some((ci) => ci?.response?.askQuestion?.cancelled)
+        );
+
+      const parsedQuestions = (Array.isArray(rawEntries) ? rawEntries : []).map((q) => {
+        const options = (Array.isArray(q?.options) ? q.options : []).map((o, oIdx) => ({
+          id: String(o?.id ?? String(oIdx + 1)),
+          text: String(o?.text || ''),
+        }));
+        const optById = new Map(options.map((o) => [o.id, o.text]));
+        const selectedIds = Array.isArray(q?.selectedOptionIds)
+          ? q.selectedOptionIds.map((id) => String(id))
+          : [];
+        const selectedAnswers = selectedIds
+          .map((id) => optById.get(id) ?? id)
+          .filter((t) => Boolean(t));
+        const writeInResponse =
+          typeof q?.writeInResponse === 'string' ? q.writeInResponse.trim() : '';
+        const skipped =
+          Boolean(q?.skipped) ||
+          (!stepCancelled && selectedAnswers.length === 0 && !writeInResponse);
+        return {
+          question: String(q?.question || ''),
+          isMultiSelect: Boolean(q?.isMultiSelect),
+          skipped,
+          selectedAnswers,
+          writeInResponse,
+        };
+      });
+
+      completedQuestions.push({
+        trajectoryId,
+        stepIndex,
+        cancelled: stepCancelled,
+        createdAt,
+        questions: parsedQuestions,
+      });
+    }
+  }
+
+  const askStateKey = `${
+    pendingQuestion ? `${pendingQuestion.trajectoryId}:${pendingQuestion.stepIndex}` : 'none'
+  }:${completedQuestions.length}`;
+
+  return {
+    trajectoryId: rootTrajectoryId,
+    pendingQuestion,
+    completedQuestions,
+    askStateKey,
+  };
+}
+
+async function getAskQuestionState(
+  conversationId,
+  { runState = '', mtimeMs = 0, updateTime = '', compactPath = '', bypassCache = false } = {}
+) {
+  const isRunning = runState === 'RUN_STATE_RUNNING';
+
+  if (!bypassCache && !isRunning) {
+    const cachedIdle = idleTrajectoryAskCache.get(conversationId);
+    if (
+      cachedIdle &&
+      cachedIdle.mtimeMs === mtimeMs &&
+      cachedIdle.updateTime === updateTime
+    ) {
+      return cachedIdle.state;
+    }
+    if (compactPath && !transcriptMentionsAskQuestion(compactPath)) {
+      const emptyState = {
+        trajectoryId: '',
+        pendingQuestion: null,
+        completedQuestions: [],
+        askStateKey: 'none:0',
+      };
+      if (idleTrajectoryAskCache.size > 200) {
+        const firstKey = idleTrajectoryAskCache.keys().next().value;
+        if (firstKey) idleTrajectoryAskCache.delete(firstKey);
+      }
+      idleTrajectoryAskCache.set(conversationId, { mtimeMs, updateTime, state: emptyState });
+      return emptyState;
+    }
+  }
+
+  const now = Date.now();
+  if (!bypassCache && isRunning) {
+    const cachedLive = liveTrajectoryAskCache.get(conversationId);
+    if (cachedLive && now - cachedLive.fetchedAt < 450) {
+      return cachedLive.state;
+    }
+  }
+
+  try {
+    const resp = await callLanguageServerRpc(
+      '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory',
+      { cascadeId: conversationId }
+    );
+    const parsed = parseAskQuestionTrajectory(resp);
+    if (isRunning) {
+      liveTrajectoryAskCache.set(conversationId, { fetchedAt: now, state: parsed });
+    } else if (!parsed.pendingQuestion) {
+      if (idleTrajectoryAskCache.size > 200) {
+        const firstKey = idleTrajectoryAskCache.keys().next().value;
+        if (firstKey) idleTrajectoryAskCache.delete(firstKey);
+      }
+      idleTrajectoryAskCache.set(conversationId, { mtimeMs, updateTime, state: parsed });
+    }
+    return parsed;
+  } catch (err) {
+    console.error('[amptailor] GetCascadeTrajectory warning:', err.message);
+    return {
+      trajectoryId: '',
+      pendingQuestion: null,
+      completedQuestions: [],
+      askStateKey: 'none:0',
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -785,9 +1056,23 @@ async function handleListConversations(data = {}) {
 
   const ampTailorActiveCount = ampTailorConvs.filter((c) => !c.archived).length;
   const ampTailorArchivedCount = ampTailorConvs.filter((c) => c.archived).length;
-  const runningCount = ampTailorConvs.filter(
+  const runningConvs = ampTailorConvs.filter(
     (c) => !c.archived && c.runState === 'RUN_STATE_RUNNING'
-  ).length;
+  );
+  const runningCount = runningConvs.length;
+
+  if (runningConvs.length > 0) {
+    await Promise.all(
+      runningConvs.map(async (c) => {
+        const askState = await getAskQuestionState(c.id, {
+          runState: c.runState,
+          updateTime: c.updateTime,
+        });
+        c.waitingForAnswer = Boolean(askState.pendingQuestion);
+      })
+    );
+  }
+  const waitingForAnswerCount = runningConvs.filter((c) => c.waitingForAnswer).length;
 
   const visible = ampTailorConvs.filter((c) => (showArchived ? c.archived : !c.archived));
 
@@ -803,6 +1088,7 @@ async function handleListConversations(data = {}) {
     ampTailorActiveCount,
     ampTailorArchivedCount,
     runningCount,
+    waitingForAnswerCount,
   };
 }
 
@@ -833,24 +1119,44 @@ async function handleGetConversation(data = {}) {
     }
   } catch {}
 
+  const askState = await getAskQuestionState(convId, {
+    runState: conversation.runState,
+    mtimeMs: curMtime,
+    updateTime: conversation.updateTime,
+    compactPath,
+  });
+  conversation.waitingForAnswer = Boolean(askState.pendingQuestion);
+
   const knownMtime = Number(data.knownMtime || 0);
   const knownRunState = String(data.knownRunState || '');
-  if (knownMtime > 0 && knownMtime === curMtime && knownRunState === conversation.runState) {
+  const knownAskKey = String(data.knownAskKey || 'none:0');
+  if (
+    knownMtime > 0 &&
+    knownMtime === curMtime &&
+    knownRunState === conversation.runState &&
+    knownAskKey === askState.askStateKey
+  ) {
     return {
       ok: true,
       unchanged: true,
       conversation,
       sideData: sideRecord.sideData,
+      pendingQuestion: askState.pendingQuestion,
+      askStateKey: askState.askStateKey,
       mtimeMs: curMtime,
     };
   }
 
-  const transcript = readConversationTranscript(convId);
+  const transcript = readConversationTranscript(convId, {
+    completedQuestions: askState.completedQuestions,
+  });
   return {
     ok: true,
     unchanged: false,
     conversation,
     sideData: sideRecord.sideData,
+    pendingQuestion: askState.pendingQuestion,
+    askStateKey: askState.askStateKey,
     ...transcript,
   };
 }
@@ -958,6 +1264,100 @@ async function handleUpdateConversation(data = {}) {
   };
 }
 
+async function handleAnswerQuestion(data = {}) {
+  const convId = String(data.conversationId || '').trim();
+  if (!convId || !VALID_CONV_ID_RE.test(convId)) {
+    throw new Error('Invalid conversationId');
+  }
+  if (readSessionSideData(convId) === null) {
+    throw new Error('Conversation was not created through AmpTailor');
+  }
+
+  const askState = await getAskQuestionState(convId, {
+    runState: 'RUN_STATE_RUNNING',
+    bypassCache: true,
+  });
+  const pending = askState.pendingQuestion;
+  const requestedStepIndex =
+    typeof data.stepIndex === 'number' && Number.isFinite(data.stepIndex)
+      ? data.stepIndex
+      : pending?.stepIndex;
+  const resolvedTrajectoryId =
+    (typeof data.trajectoryId === 'string' && data.trajectoryId.trim()) ||
+    pending?.trajectoryId ||
+    askState.trajectoryId;
+
+  if (
+    !resolvedTrajectoryId ||
+    typeof requestedStepIndex !== 'number' ||
+    requestedStepIndex < 0
+  ) {
+    throw new Error('No pending question found to answer');
+  }
+  if (!pending || pending.stepIndex !== requestedStepIndex) {
+    throw new Error('This question has already been answered');
+  }
+
+  const cancelled = Boolean(data.cancelled);
+  const incomingResponses = Array.isArray(data.responses) ? data.responses : [];
+  const specQuestions = Array.isArray(pending.questions) ? pending.questions : [];
+
+  const responses = cancelled
+    ? []
+    : specQuestions.map((specQ, idx) => {
+        const inc = incomingResponses[idx] || {};
+        const skipped = Boolean(inc.skipped);
+        const selectedOptionIds = skipped
+          ? []
+          : Array.isArray(inc.selectedOptionIds)
+            ? inc.selectedOptionIds.map((x) => String(x))
+            : [];
+        const writeInResponse = skipped
+          ? ''
+          : typeof inc.writeInResponse === 'string'
+            ? inc.writeInResponse.trim()
+            : '';
+        return {
+          question: String(specQ.question || inc.question || ''),
+          isMultiSelect: Boolean(specQ.isMultiSelect ?? inc.isMultiSelect),
+          options: Array.isArray(specQ.options)
+            ? specQ.options.map((o, oIdx) => ({
+                id: String(o?.id ?? String(oIdx + 1)),
+                text: String(o?.text ?? ''),
+              }))
+            : [],
+          selectedOptionIds,
+          writeInResponse,
+          skipped,
+        };
+      });
+
+  await callLanguageServerRpc(
+    '/exa.language_server_pb.LanguageServerService/HandleCascadeUserInteraction',
+    {
+      cascadeId: convId,
+      interaction: {
+        trajectoryId: resolvedTrajectoryId,
+        stepIndex: requestedStepIndex,
+        askQuestion: {
+          cancelled,
+          responses,
+        },
+      },
+    }
+  );
+
+  invalidateTrajectoryAskCache(convId);
+
+  return {
+    ok: true,
+    conversationId: convId,
+    trajectoryId: resolvedTrajectoryId,
+    stepIndex: requestedStepIndex,
+    cancelled,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Server Bootstrap: Native `sidecar_sdk` Runtime OR Standalone QA Mode
 // ---------------------------------------------------------------------------
@@ -986,6 +1386,7 @@ if (!standaloneArg) {
   app.api('/api/conversations/create', handleCreateConversation, 'POST');
   app.api('/api/conversations/send', handleSendMessage, 'POST');
   app.api('/api/conversations/update', handleUpdateConversation, 'POST');
+  app.api('/api/conversations/answer', handleAnswerQuestion, 'POST');
 
   app.run().then((server) => {
     try {
@@ -1043,6 +1444,7 @@ if (!standaloneArg) {
       'POST /api/conversations/create': handleCreateConversation,
       'POST /api/conversations/send': handleSendMessage,
       'POST /api/conversations/update': handleUpdateConversation,
+      'POST /api/conversations/answer': handleAnswerQuestion,
     };
     const handler = routes[`${req.method} ${u.pathname}`];
     if (!handler) {

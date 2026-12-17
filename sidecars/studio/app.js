@@ -27,6 +27,7 @@
     focus: '',
     knownMtime: 0,
     knownRunState: '',
+    knownAskKey: 'none:0',
     pollTimer: 0,
   };
 
@@ -100,9 +101,11 @@
       if (data.runningCount > 0) {
         runningPill.classList.remove('hidden');
         $('running-pill-text').textContent =
-          data.runningCount === 1
-            ? 'Working…'
-            : `${data.runningCount} conversations working…`;
+          data.waitingForAnswerCount > 0 && data.runningCount === 1
+            ? 'Waiting for your answer…'
+            : data.runningCount === 1
+              ? 'Working…'
+              : `${data.runningCount} conversations working…`;
       } else {
         runningPill.classList.add('hidden');
       }
@@ -120,6 +123,7 @@
       id: reqId,
       knownMtime: force ? '0' : String(state.knownMtime),
       knownRunState: force ? '' : state.knownRunState,
+      knownAskKey: force ? 'none:0' : state.knownAskKey,
     });
     try {
       const res = await apiFetch(`/api/conversation?${qs.toString()}`);
@@ -137,10 +141,14 @@
 
       state.activeConv = data.conversation;
       state.knownRunState = data.conversation.runState || 'RUN_STATE_IDLE';
+      if (typeof data.askStateKey === 'string') {
+        state.knownAskKey = data.askStateKey;
+      }
       if (!data.unchanged) {
         state.knownMtime = data.mtimeMs || 0;
         state.focus = data.focus || '';
       }
+      renderSidebarList();
       renderStageState();
     } catch (err) {
       console.error('Active metadata poll failed:', err);
@@ -152,6 +160,7 @@
     state.activeId = convId;
     state.knownMtime = 0;
     state.knownRunState = '';
+    state.knownAskKey = 'none:0';
     state.focus = '';
 
     const cached = state.conversations.find((c) => c.id === convId);
@@ -263,11 +272,13 @@
           : c.pinned
           ? 'filament-dot filament-dot--pinned'
           : 'filament-dot';
-        const preview = isRunning
-          ? 'Working…'
-          : c.summary
-          ? escHtml(c.summary.slice(0, 84))
-          : 'No messages yet';
+        const preview = c.waitingForAnswer
+          ? 'Waiting for your answer…'
+          : isRunning
+            ? 'Working…'
+            : c.summary
+              ? escHtml(c.summary.slice(0, 84))
+              : 'No messages yet';
 
         return `
           <div class="conv-item ${isActive ? 'active' : ''}" data-id="${escHtml(c.id)}" role="listitem">
@@ -342,7 +353,10 @@
     $('stage-bound-title').classList.remove('hidden');
 
     const focusPill = $('active-focus-pill');
-    if (isRunning) {
+    if (c.waitingForAnswer) {
+      focusPill.classList.remove('hidden');
+      focusPill.textContent = 'Waiting for your answer…';
+    } else if (isRunning) {
       focusPill.classList.remove('hidden');
       focusPill.textContent = state.focus || 'Working…';
     } else {

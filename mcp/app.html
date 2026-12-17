@@ -774,6 +774,411 @@ html, body {
 .activity-step--active { color: var(--paper-sheet); font-weight: 600; }
 .activity-step--done { color: var(--cream-faint-dark); }
 
+.msgs-history {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.msgs-slot {
+  display: flex;
+  flex-direction: column;
+}
+.msgs-slot:empty,
+.msgs-history:empty {
+  display: none;
+}
+
+.conv-item__preview--waiting {
+  color: var(--brass-bright);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Interactive Question Card (`ask_question`) & Answered Summary Card
+   ========================================================================== */
+.q-card {
+  align-self: flex-start;
+  width: 97%;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #281B13 0%, #1C130D 100%);
+  border: 1px solid rgba(223, 186, 107, 0.52);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 238, 200, 0.1);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.q-card__hdr {
+  padding: 10px 14px;
+  background: rgba(18, 12, 8, 0.46);
+  border-bottom: 1px solid var(--brass-rule-faint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.q-card__hdr-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.q-card__eyebrow {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brass-bright);
+}
+.q-card__count {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(223, 186, 107, 0.14);
+  border: 1px solid rgba(223, 186, 107, 0.34);
+  color: var(--cream-muted-dark);
+}
+.q-card__body {
+  display: flex;
+  flex-direction: column;
+}
+.q-sec {
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.q-sec + .q-sec {
+  border-top: 1px solid var(--brass-rule-faint);
+}
+.q-sec.is-skipped .q-opts {
+  opacity: 0.46;
+}
+.q-sec__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.q-sec__title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.q-sec__prompt {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.44;
+  color: var(--paper-sheet);
+}
+.q-sec__prompt code {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--brass-bright);
+}
+.q-sec__num {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--brass-bright);
+  margin-right: 5px;
+}
+.q-sec__sub {
+  font-size: 11.5px;
+  color: var(--cream-faint-dark);
+}
+.q-sec__skip-btn {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  background: rgba(18, 12, 8, 0.42);
+  color: var(--cream-faint-dark);
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.q-sec__skip-btn:hover {
+  border-color: var(--brass-bright);
+  color: var(--paper-sheet);
+}
+.q-sec__skip-btn.active {
+  background: rgba(223, 186, 107, 0.18);
+  border-color: var(--brass-bright);
+  color: var(--brass-bright);
+}
+.q-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.q-opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(196, 154, 69, 0.24);
+  background: rgba(18, 12, 8, 0.52);
+  color: var(--cream-on-dark);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.q-opt:hover {
+  background: rgba(255, 238, 205, 0.065);
+  border-color: rgba(223, 186, 107, 0.46);
+}
+.q-opt.selected {
+  background: rgba(223, 186, 107, 0.15);
+  border-color: var(--brass-bright);
+  box-shadow: inset 0 0 0 1px rgba(223, 186, 107, 0.2);
+  color: var(--paper-sheet);
+}
+.q-ind {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(200, 184, 154, 0.55);
+  background: #140D09;
+  transition: all 0.12s ease;
+}
+.q-ind--radio {
+  border-radius: 50%;
+}
+.q-ind--radio::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brass-bright);
+  transform: scale(0);
+  transition: transform 0.12s ease;
+}
+.q-opt.selected .q-ind--radio {
+  border-color: var(--brass-bright);
+}
+.q-opt.selected .q-ind--radio::after {
+  transform: scale(1);
+}
+.q-ind--check {
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: transparent;
+}
+.q-opt.selected .q-ind--check {
+  border-color: var(--brass-bright);
+  background: var(--brass-bright);
+  color: #1B120A;
+}
+.q-opt__idx {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  color: var(--cream-faint-dark);
+  min-width: 17px;
+  flex-shrink: 0;
+}
+.q-opt.selected .q-opt__idx {
+  color: var(--brass-bright);
+}
+.q-opt__label-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.q-opt__label code {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--brass-bright);
+}
+.q-rec-badge {
+  font-family: var(--font-stamp);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: rgba(223, 186, 107, 0.17);
+  border: 1px solid rgba(223, 186, 107, 0.48);
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+.q-other-box {
+  padding-left: 26px;
+  margin-top: 2px;
+}
+.q-other-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  background: #120C08;
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.q-other-input::placeholder {
+  color: var(--cream-faint-dark);
+}
+.q-other-input:focus {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 1px rgba(223, 186, 107, 0.28);
+}
+.q-card__ftr {
+  padding: 10px 14px;
+  background: rgba(18, 12, 8, 0.55);
+  border-top: 1px solid var(--brass-rule-faint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.q-card__ftr-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.q-ghost-btn {
+  background: transparent;
+  border: 1px solid rgba(196, 154, 69, 0.25);
+  color: var(--cream-muted-dark);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.q-ghost-btn:hover:not(:disabled) {
+  border-color: var(--brass-bright);
+  color: var(--paper-sheet);
+  background: rgba(255, 238, 205, 0.06);
+}
+.q-ghost-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.q-submit-btn {
+  padding: 6px 15px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #E3BF73 0%, #B88B38 100%);
+  border: 1px solid #F3DA9E;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  color: #1B120A;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.12s ease, opacity 0.12s ease;
+}
+.q-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+.q-submit-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  filter: saturate(0.65);
+}
+
+/* Historical Answered Question Summary Card */
+.q-summary-card {
+  align-self: flex-start;
+  width: 96%;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: rgba(38, 26, 18, 0.72);
+  border: 1px solid rgba(196, 154, 69, 0.32);
+  border-left: 3px solid var(--brass-leaf);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.q-summary-card--muted {
+  border-left-color: rgba(147, 129, 104, 0.6);
+}
+.q-summary-card__hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  color: var(--cream-faint-dark);
+}
+.q-summary-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brass-bright);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.q-summary-card--muted .q-summary-card__badge {
+  color: var(--cream-muted-dark);
+}
+.q-summary-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.q-summary-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.q-summary-q {
+  font-size: 12px;
+  color: var(--cream-muted-dark);
+  line-height: 1.38;
+}
+.q-summary-ans-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.q-summary-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(223, 186, 107, 0.14);
+  border: 1px solid rgba(223, 186, 107, 0.36);
+  color: var(--paper-sheet);
+}
+.q-summary-pill--skipped {
+  font-weight: 500;
+  font-style: italic;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(196, 154, 69, 0.18);
+  color: var(--cream-faint-dark);
+}
+
 /* Empty / New Session Welcome Card */
 .conv-empty-card {
   margin: auto;
@@ -1189,7 +1594,12 @@ html, body {
             </div>
           </header>
 
-          <div id="msgs-scroll" class="msgs-scroll"></div>
+          <div id="msgs-scroll" class="msgs-scroll">
+            <div id="msgs-empty-slot" class="msgs-slot"></div>
+            <div id="msgs-history" class="msgs-history"></div>
+            <div id="pending-question-slot" class="msgs-slot"></div>
+            <div id="msgs-activity-slot" class="msgs-slot"></div>
+          </div>
 
           <form id="composer-dock" class="composer-dock">
             <div class="composer-card">
@@ -1427,6 +1837,14 @@ const McpAppClass = A2;
       focus: '',
       steps: [],
       activeTools: [],
+      pendingQuestion: null,
+      knownAskKey: 'none:0',
+      waitingForAnswerCount: 0,
+      questionDraft: {},
+      submittingQuestionKey: '',
+      lastHistoryHtml: '',
+      lastActivityHtml: '',
+      lastRailHtml: '',
       knownMtimeMs: 0,
     };
 
@@ -1772,9 +2190,10 @@ const McpAppClass = A2;
         applyModelsCatalog(sc.modelsCatalog);
       }
       state.conversations = sc.conversations || [];
+      state.waitingForAnswerCount = sc.waitingForAnswerCount || 0;
       $('count-active').textContent = String(sc.ampTailorActiveCount ?? 0);
       $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
-      updateRunningBadge(sc.runningCount || 0);
+      updateRunningBadge(sc.runningCount || 0, state.waitingForAnswerCount);
 
       if (sc.active && sc.active.ok !== false && sc.active.conversation) {
         state.activeId = sc.active.conversation.id;
@@ -1783,6 +2202,8 @@ const McpAppClass = A2;
         state.focus = sc.active.focus || '';
         state.steps = sc.active.steps || [];
         state.activeTools = sc.active.activeTools || [];
+        state.pendingQuestion = sc.active.pendingQuestion || null;
+        state.knownAskKey = sc.active.askStateKey || 'none:0';
         state.knownMtimeMs = sc.active.mtimeMs || 0;
         syncModelForConversation(state.activeId, sc.active.lastModel);
       } else if (state.conversations.length > 0) {
@@ -1793,6 +2214,8 @@ const McpAppClass = A2;
           state.focus = '';
           state.steps = [];
           state.activeTools = [];
+          state.pendingQuestion = null;
+          state.knownAskKey = 'none:0';
           state.knownMtimeMs = 0;
         }
       } else {
@@ -1802,16 +2225,23 @@ const McpAppClass = A2;
         state.focus = '';
         state.steps = [];
         state.activeTools = [];
+        state.pendingQuestion = null;
+        state.knownAskKey = 'none:0';
         state.knownMtimeMs = 0;
       }
       renderAll(true);
     }
 
-    function updateRunningBadge(n) {
+    function updateRunningBadge(n, waitingCount = 0) {
       const p = $('running-pill');
-      if (n > 0) {
+      const activeWaiting = Boolean(state.pendingQuestion || state.activeConv?.waitingForAnswer);
+      if (n > 0 || activeWaiting) {
         p.classList.remove('hidden');
-        $('running-pill-text').textContent = n === 1 ? 'Working…' : `${n} conversations working…`;
+        if ((n <= 1 && activeWaiting) || (n === 1 && waitingCount === 1)) {
+          $('running-pill-text').textContent = 'Waiting for your answer…';
+        } else {
+          $('running-pill-text').textContent = n <= 1 ? 'Working…' : `${n} conversations working…`;
+        }
       } else {
         p.classList.add('hidden');
       }
@@ -1829,9 +2259,10 @@ const McpAppClass = A2;
         const sc = res?.structuredContent;
         if (!sc?.ok) return;
         state.conversations = sc.conversations || [];
+        state.waitingForAnswerCount = sc.waitingForAnswerCount || 0;
         $('count-active').textContent = String(sc.ampTailorActiveCount ?? 0);
         $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
-        updateRunningBadge(sc.runningCount || 0);
+        updateRunningBadge(sc.runningCount || 0, state.waitingForAnswerCount);
         if (state.activeId) {
           const updatedActive = state.conversations.find((c) => c.id === state.activeId);
           if (updatedActive && state.activeConv && !state.renaming) {
@@ -1845,6 +2276,11 @@ const McpAppClass = A2;
       }
     }
 
+    function getQuestionKey(pq) {
+      if (!pq || !pq.trajectoryId || typeof pq.stepIndex !== 'number') return '';
+      return `${pq.trajectoryId}:${pq.stepIndex}`;
+    }
+
     async function loadSession(convId, force = false) {
       if (!convId || !state.connected) return;
       const switching = state.activeId !== convId;
@@ -1853,6 +2289,9 @@ const McpAppClass = A2;
       if (cached) state.activeConv = cached;
       if (switching) {
         cancelInlineRename();
+        state.pendingQuestion = null;
+        state.knownAskKey = 'none:0';
+        state.submittingQuestionKey = '';
         if (state.modelByConv[convId]) {
           state.model = state.modelByConv[convId];
           renderModelPickerButton();
@@ -1867,6 +2306,7 @@ const McpAppClass = A2;
             conversationId: convId,
             knownMtimeMs: force ? 0 : state.knownMtimeMs,
             knownRunState: force ? '' : (state.activeConv?.runState || ''),
+            knownAskKey: force ? 'none:0' : state.knownAskKey,
           },
         });
         const sc = res?.structuredContent;
@@ -1879,25 +2319,53 @@ const McpAppClass = A2;
             state.focus = '';
             state.steps = [];
             state.activeTools = [];
+            state.pendingQuestion = null;
+            state.knownAskKey = 'none:0';
             state.knownMtimeMs = 0;
             renderAll(false);
           }
           return;
         }
+        if (typeof sc.askStateKey === 'string') {
+          state.knownAskKey = sc.askStateKey;
+        }
         if (sc.unchanged) {
-          if (sc.conversation && state.activeConv) {
-            const prevState = state.activeConv.runState;
+          const prevQKey = getQuestionKey(state.pendingQuestion);
+          const nextQKey = getQuestionKey(sc.pendingQuestion);
+          const prevState = state.activeConv?.runState || '';
+          const prevWaiting = Boolean(state.activeConv?.waitingForAnswer);
+          if (sc.conversation) {
             state.activeConv = sc.conversation;
-            if (prevState !== sc.conversation.runState) {
-              renderConvHeader();
-              renderMessages(false);
-            }
+          }
+          if (sc.pendingQuestion !== undefined) {
+            state.pendingQuestion = sc.pendingQuestion || null;
+          }
+          if (
+            prevState !== (state.activeConv?.runState || '') ||
+            prevWaiting !== Boolean(state.activeConv?.waitingForAnswer) ||
+            prevQKey !== nextQKey
+          ) {
+            renderConvHeader();
+            renderRail();
+            renderMessages(prevQKey !== nextQKey);
           }
           return;
         }
         const prevCount = state.messages.length;
         const prevRunState = state.activeConv?.runState || '';
+        const prevQKey = getQuestionKey(state.pendingQuestion);
         state.activeConv = sc.conversation;
+        state.pendingQuestion = sc.pendingQuestion || null;
+        const nextQKey = getQuestionKey(state.pendingQuestion);
+        if (state.pendingQuestion) {
+          state.sending = false;
+        }
+        // Keep left-rail list entry in sync immediately with active waitingForAnswer state
+        const railEntry = state.conversations.find((c) => c.id === convId);
+        if (railEntry && sc.conversation) {
+          railEntry.runState = sc.conversation.runState;
+          railEntry.waitingForAnswer = Boolean(sc.conversation.waitingForAnswer);
+        }
         const incoming = sc.messages || [];
         if (state.sending && incoming.length < prevCount) {
           // Wait one more poll tick for transcript flush
@@ -1913,7 +2381,17 @@ const McpAppClass = A2;
         state.knownMtimeMs = sc.mtimeMs || 0;
         syncModelForConversation(convId, sc.lastModel);
         renderConvHeader();
-        const shouldSnap = switching || force || state.messages.length !== prevCount || prevRunState !== state.activeConv?.runState;
+        renderRail();
+        updateRunningBadge(
+          state.conversations.filter((c) => !c.archived && c.runState === 'RUN_STATE_RUNNING').length,
+          state.conversations.filter((c) => !c.archived && c.waitingForAnswer).length
+        );
+        const shouldSnap =
+          switching ||
+          force ||
+          prevQKey !== nextQKey ||
+          state.messages.length !== prevCount ||
+          prevRunState !== state.activeConv?.runState;
         renderMessages(shouldSnap);
       } catch (e) {
         console.error('get_session error:', e);
@@ -1947,6 +2425,8 @@ const McpAppClass = A2;
               state.focus = '';
               state.steps = [];
               state.activeTools = [];
+              state.pendingQuestion = null;
+              state.knownAskKey = 'none:0';
               state.knownMtimeMs = 0;
               renderAll(false);
             }
@@ -2059,6 +2539,8 @@ const McpAppClass = A2;
         state.focus = initialMessage ? 'Thinking…' : '';
         state.steps = [];
         state.activeTools = [];
+        state.pendingQuestion = null;
+        state.knownAskKey = 'none:0';
         state.knownMtimeMs = 0;
         if (initialMessage) {
           state.sending = true;
@@ -2106,7 +2588,9 @@ const McpAppClass = A2;
       ];
       if (state.activeConv) {
         state.activeConv.runState = 'RUN_STATE_RUNNING';
+        state.activeConv.waitingForAnswer = false;
       }
+      state.pendingQuestion = null;
       state.focus = 'Thinking…';
       renderConvHeader();
       renderRail();
@@ -2151,19 +2635,26 @@ const McpAppClass = A2;
       );
 
       if (items.length === 0) {
-        box.innerHTML = state.tab === 'active'
+        const emptyHtml = state.tab === 'active'
           ? `<div class="rail-empty">No conversations yet.</div>`
           : `<div class="rail-empty">No archived conversations.</div>`;
+        if (emptyHtml !== state.lastRailHtml) {
+          box.innerHTML = emptyHtml;
+          state.lastRailHtml = emptyHtml;
+        }
         return;
       }
 
-      box.innerHTML = items.map((c) => {
+      const nextRailHtml = items.map((c) => {
         const active = c.id === state.activeId;
-        const working = c.runState === 'RUN_STATE_RUNNING' || (active && state.sending);
+        const waiting = Boolean(c.waitingForAnswer || (active && state.pendingQuestion));
+        const working = waiting || c.runState === 'RUN_STATE_RUNNING' || (active && state.sending);
         const dot = working ? 'filament-dot filament-dot--pulse' : (c.pinned ? 'filament-dot filament-dot--pinned' : 'filament-dot');
-        const preview = working
-          ? (active && state.focus ? state.focus : 'Working…')
-          : (c.summary || 'No messages yet');
+        const preview = waiting
+          ? 'Waiting for your answer…'
+          : working
+            ? (active && state.focus ? state.focus : 'Working…')
+            : (c.summary || 'No messages yet');
         return `
           <div class="conv-item ${active ? 'active' : ''}" data-id="${esc(c.id)}">
             <div class="conv-item__top">
@@ -2173,7 +2664,7 @@ const McpAppClass = A2;
               </div>
               <span class="conv-item__time">${esc(relTime(c.updateTime))}</span>
             </div>
-            <div class="conv-item__preview">${esc(preview)}</div>
+            <div class="conv-item__preview ${waiting ? 'conv-item__preview--waiting' : ''}">${esc(preview)}</div>
             <div class="conv-item__actions">
               <button type="button" class="mini-act-btn" title="${c.pinned ? 'Unpin' : 'Pin'}" data-act="pin" data-id="${esc(c.id)}">${c.pinned ? '&#9733;' : '&#9734;'}</button>
               <button type="button" class="mini-act-btn" title="Rename" data-act="rename" data-id="${esc(c.id)}">&#9998;</button>
@@ -2182,6 +2673,10 @@ const McpAppClass = A2;
           </div>
         `;
       }).join('');
+
+      if (nextRailHtml === state.lastRailHtml) return;
+      state.lastRailHtml = nextRailHtml;
+      box.innerHTML = nextRailHtml;
 
       box.querySelectorAll('.conv-item').forEach((row) => {
         row.addEventListener('click', (e) => {
@@ -2227,7 +2722,8 @@ const McpAppClass = A2;
       $('btn-pin').classList.remove('hidden');
       $('btn-archive').classList.remove('hidden');
 
-      const working = c.runState === 'RUN_STATE_RUNNING' || state.sending;
+      const waiting = Boolean(state.pendingQuestion || c.waitingForAnswer);
+      const working = waiting || c.runState === 'RUN_STATE_RUNNING' || state.sending;
       $('active-dot').className = working ? 'filament-dot filament-dot--pulse' : 'filament-dot filament-dot--pinned';
       $('active-title').textContent = c.title;
       $('active-title').title = 'Click to rename';
@@ -2236,34 +2732,503 @@ const McpAppClass = A2;
       $('stage-title').classList.remove('hidden');
 
       const fb = $('focus-badge');
-      if (working && state.focus) { fb.textContent = state.focus; fb.classList.remove('hidden'); }
-      else { fb.classList.add('hidden'); }
+      if (waiting) {
+        fb.textContent = 'Waiting for your answer…';
+        fb.classList.remove('hidden');
+      } else if (working && state.focus) {
+        fb.textContent = state.focus;
+        fb.classList.remove('hidden');
+      } else {
+        fb.classList.add('hidden');
+      }
 
       $('btn-pin').innerHTML = c.pinned ? '&#9733;' : '&#9734;';
       $('btn-archive').textContent = c.archived ? 'Restore' : 'Archive';
     }
 
+    // -----------------------------------------------------------------------
+    // Interactive Question Card (`ask_question`) Helpers & Event Delegation
+    // -----------------------------------------------------------------------
+
+    function parseOptionDisplay(rawText) {
+      const s = String(rawText ?? '').trim();
+      const lead = /^\(\s*Recommended\s*\)\s*(.+)$/i.exec(s);
+      if (lead) return { label: lead[1].trim(), recommended: true };
+      const trail = /^(.+?)\s*\(\s*Recommended\s*\)$/i.exec(s);
+      if (trail) return { label: trail[1].trim(), recommended: true };
+      return { label: s, recommended: false };
+    }
+
+    function ensureQuestionDraft(pq) {
+      const qKey = getQuestionKey(pq);
+      if (!qKey) return null;
+      const questions = Array.isArray(pq.questions) ? pq.questions : [];
+      if (!state.questionDraft[qKey] || state.questionDraft[qKey].items.length !== questions.length) {
+        state.questionDraft[qKey] = {
+          items: questions.map(() => ({
+            selectedIds: [],
+            otherSelected: false,
+            writeIn: '',
+            skipped: false,
+          })),
+        };
+      }
+      return state.questionDraft[qKey];
+    }
+
+    function isQuestionItemReady(qSpec, qDraft) {
+      if (!qDraft) return false;
+      if (qDraft.skipped) return true;
+      if (qSpec.isMultiSelect) {
+        if (qDraft.otherSelected && !qDraft.writeIn.trim()) return false;
+        return qDraft.selectedIds.length > 0 || (qDraft.otherSelected && qDraft.writeIn.trim().length > 0);
+      }
+      if (qDraft.otherSelected) {
+        return qDraft.writeIn.trim().length > 0;
+      }
+      return qDraft.selectedIds.length === 1;
+    }
+
+    function canSubmitQuestionDraft(pq, draft) {
+      if (!pq || !draft) return false;
+      const questions = Array.isArray(pq.questions) ? pq.questions : [];
+      if (questions.length === 0) return false;
+      return questions.every((qSpec, idx) => isQuestionItemReady(qSpec, draft.items[idx]));
+    }
+
+    function syncQuestionCardDomState(cardEl, pq, draft, { focusOtherIdx = -1 } = {}) {
+      if (!cardEl || !pq || !draft) return;
+      const qKey = getQuestionKey(pq);
+      const isSubmitting = state.submittingQuestionKey === qKey;
+      const questions = Array.isArray(pq.questions) ? pq.questions : [];
+
+      questions.forEach((qSpec, qIdx) => {
+        const item = draft.items[qIdx];
+        const secEl = cardEl.querySelector(`.q-sec[data-q-idx="${qIdx}"]`);
+        if (!secEl || !item) return;
+        secEl.classList.toggle('is-skipped', Boolean(item.skipped));
+
+        const skipBtn = secEl.querySelector('[data-q-act="toggle-skip"]');
+        if (skipBtn) {
+          skipBtn.classList.toggle('active', Boolean(item.skipped));
+          skipBtn.textContent = item.skipped ? 'Skipped' : 'Skip';
+          skipBtn.disabled = isSubmitting;
+        }
+
+        secEl.querySelectorAll('.q-opt[data-opt-id]').forEach((optBtn) => {
+          const optId = optBtn.getAttribute('data-opt-id');
+          const sel = !item.skipped && item.selectedIds.includes(optId);
+          optBtn.classList.toggle('selected', sel);
+          optBtn.setAttribute('aria-pressed', sel ? 'true' : 'false');
+          optBtn.disabled = isSubmitting;
+        });
+
+        const otherBtn = secEl.querySelector('.q-opt[data-q-act="toggle-other"]');
+        const otherSel = !item.skipped && Boolean(item.otherSelected);
+        if (otherBtn) {
+          otherBtn.classList.toggle('selected', otherSel);
+          otherBtn.setAttribute('aria-pressed', otherSel ? 'true' : 'false');
+          otherBtn.disabled = isSubmitting;
+        }
+
+        const otherBox = secEl.querySelector('.q-other-box');
+        const otherInput = secEl.querySelector('.q-other-input');
+        if (otherBox) {
+          otherBox.classList.toggle('hidden', !otherSel);
+        }
+        if (otherInput) {
+          otherInput.disabled = isSubmitting;
+          if (document.activeElement !== otherInput && otherInput.value !== item.writeIn) {
+            otherInput.value = item.writeIn;
+          }
+          if (focusOtherIdx === qIdx && otherSel && !isSubmitting) {
+            otherInput.focus();
+          }
+        }
+      });
+
+      const submitBtn = cardEl.querySelector('#btn-q-submit');
+      const skipAllBtn = cardEl.querySelector('#btn-q-skip');
+      const dismissBtn = cardEl.querySelector('#btn-q-dismiss');
+      if (submitBtn) {
+        submitBtn.disabled = isSubmitting || !canSubmitQuestionDraft(pq, draft);
+        submitBtn.textContent = isSubmitting ? 'Submitting…' : 'Submit';
+      }
+      if (skipAllBtn) skipAllBtn.disabled = isSubmitting;
+      if (dismissBtn) dismissBtn.disabled = isSubmitting;
+    }
+
+    async function submitPendingQuestion({ mode = 'submit' } = {}) {
+      const pq = state.pendingQuestion;
+      const targetId = state.activeId;
+      const qKey = getQuestionKey(pq);
+      if (!pq || !targetId || !qKey || state.submittingQuestionKey === qKey) return;
+
+      const draft = ensureQuestionDraft(pq);
+      const questions = Array.isArray(pq.questions) ? pq.questions : [];
+      const cancelled = mode === 'dismiss';
+      const responses = cancelled
+        ? []
+        : questions.map((qSpec, idx) => {
+            const item = draft.items[idx] || { selectedIds: [], otherSelected: false, writeIn: '', skipped: false };
+            if (mode === 'skip-all' || item.skipped) {
+              return {
+                question: qSpec.question,
+                isMultiSelect: Boolean(qSpec.isMultiSelect),
+                options: qSpec.options || [],
+                selectedOptionIds: [],
+                writeInResponse: '',
+                skipped: true,
+              };
+            }
+            return {
+              question: qSpec.question,
+              isMultiSelect: Boolean(qSpec.isMultiSelect),
+              options: qSpec.options || [],
+              selectedOptionIds: qSpec.isMultiSelect
+                ? [...item.selectedIds]
+                : (item.otherSelected ? [] : [...item.selectedIds]),
+              writeInResponse: item.otherSelected ? item.writeIn.trim() : '',
+              skipped: false,
+            };
+          });
+
+      state.submittingQuestionKey = qKey;
+      const cardEl = $('pending-question-card');
+      if (cardEl) syncQuestionCardDomState(cardEl, pq, draft);
+
+      try {
+        const res = await app.callServerTool({
+          name: 'answer_question',
+          arguments: {
+            conversationId: targetId,
+            trajectoryId: pq.trajectoryId,
+            stepIndex: pq.stepIndex,
+            cancelled,
+            responses,
+          },
+        });
+        const sc = res?.structuredContent;
+        if (sc?.ok === false) {
+          throw new Error(sc.error || 'Could not submit response');
+        }
+        delete state.questionDraft[qKey];
+        state.submittingQuestionKey = '';
+        state.pendingQuestion = null;
+        state.sending = !cancelled;
+        state.focus = cancelled ? '' : 'Thinking…';
+        if (state.activeConv) {
+          state.activeConv.waitingForAnswer = false;
+          if (!cancelled) state.activeConv.runState = 'RUN_STATE_RUNNING';
+        }
+        const railEntry = state.conversations.find((c) => c.id === targetId);
+        if (railEntry) {
+          railEntry.waitingForAnswer = false;
+        }
+        renderConvHeader();
+        renderRail();
+        renderMessages(true);
+        loadSession(targetId, true);
+        setTimeout(() => {
+          refreshList();
+          if (state.activeId === targetId) loadSession(targetId, true);
+        }, 550);
+      } catch (err) {
+        state.submittingQuestionKey = '';
+        const liveCard = $('pending-question-card');
+        if (liveCard && state.pendingQuestion) {
+          syncQuestionCardDomState(liveCard, state.pendingQuestion, ensureQuestionDraft(state.pendingQuestion));
+        }
+        toast(`Could not submit answer: ${err.message}`);
+      }
+    }
+
+    function renderPendingQuestionSlot() {
+      const slot = $('pending-question-slot');
+      const pq = state.pendingQuestion;
+      const qKey = getQuestionKey(pq);
+      if (!pq || !qKey || !Array.isArray(pq.questions) || pq.questions.length === 0) {
+        if (slot.innerHTML !== '') slot.innerHTML = '';
+        return;
+      }
+
+      // Guardrail: never recreate or touch DOM if the exact same trajectoryId:stepIndex card is already mounted
+      const existingCard = $('pending-question-card');
+      if (existingCard && existingCard.getAttribute('data-qkey') === qKey) {
+        return;
+      }
+
+      const draft = ensureQuestionDraft(pq);
+      const questions = pq.questions;
+      const multiQ = questions.length > 1;
+
+      const sectionsHtml = questions.map((qSpec, qIdx) => {
+        const item = draft.items[qIdx];
+        const indClass = qSpec.isMultiSelect ? 'q-ind q-ind--check' : 'q-ind q-ind--radio';
+        const indInner = qSpec.isMultiSelect ? '&#10003;' : '';
+        const opts = Array.isArray(qSpec.options) ? qSpec.options : [];
+
+        const presetHtml = opts.map((opt, oIdx) => {
+          const parsed = parseOptionDisplay(opt.text);
+          const isSel = !item.skipped && item.selectedIds.includes(opt.id);
+          return `
+            <button type="button" class="q-opt ${isSel ? 'selected' : ''}" data-q-idx="${qIdx}" data-opt-id="${esc(opt.id)}" aria-pressed="${isSel ? 'true' : 'false'}">
+              <span class="${indClass}">${indInner}</span>
+              <span class="q-opt__idx">${oIdx + 1}.</span>
+              <span class="q-opt__label-wrap">
+                <span class="q-opt__label">${fmtInline(parsed.label)}</span>
+                ${parsed.recommended ? '<span class="q-rec-badge">Recommended</span>' : ''}
+              </span>
+            </button>
+          `;
+        }).join('');
+
+        const otherNum = opts.length + 1;
+        const otherSel = !item.skipped && Boolean(item.otherSelected);
+        const otherHtml = `
+          <button type="button" class="q-opt ${otherSel ? 'selected' : ''}" data-q-idx="${qIdx}" data-q-act="toggle-other" aria-pressed="${otherSel ? 'true' : 'false'}">
+            <span class="${indClass}">${indInner}</span>
+            <span class="q-opt__idx">${otherNum}.</span>
+            <span class="q-opt__label-wrap">
+              <span class="q-opt__label">Other</span>
+            </span>
+          </button>
+          <div class="q-other-box ${otherSel ? '' : 'hidden'}">
+            <input type="text" class="q-other-input" data-q-idx="${qIdx}" value="${esc(item.writeIn)}" placeholder="Type your answer…" autocomplete="off" />
+          </div>
+        `;
+
+        return `
+          <div class="q-sec ${item.skipped ? 'is-skipped' : ''}" data-q-idx="${qIdx}">
+            <div class="q-sec__top">
+              <div class="q-sec__title-wrap">
+                <p class="q-sec__prompt">${multiQ ? `<span class="q-sec__num">${qIdx + 1}.</span>` : ''}${fmtInline(qSpec.question)}</p>
+                ${qSpec.isMultiSelect ? '<span class="q-sec__sub">Select all that apply</span>' : ''}
+              </div>
+              ${multiQ ? `<button type="button" class="q-sec__skip-btn ${item.skipped ? 'active' : ''}" data-q-idx="${qIdx}" data-q-act="toggle-skip">${item.skipped ? 'Skipped' : 'Skip'}</button>` : ''}
+            </div>
+            <div class="q-opts">
+              ${presetHtml}
+              ${otherHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      slot.innerHTML = `
+        <div id="pending-question-card" class="q-card" data-qkey="${esc(qKey)}">
+          <div class="q-card__hdr">
+            <div class="q-card__hdr-left">
+              <span class="filament-dot filament-dot--pulse"></span>
+              <span class="q-card__eyebrow">${multiQ ? 'Questions from AmpTailor' : 'Question from AmpTailor'}</span>
+            </div>
+            ${multiQ ? `<span class="q-card__count">${questions.length} questions</span>` : ''}
+          </div>
+          <div class="q-card__body">
+            ${sectionsHtml}
+          </div>
+          <div class="q-card__ftr">
+            <div class="q-card__ftr-left">
+              <button id="btn-q-dismiss" type="button" class="q-ghost-btn" data-q-act="dismiss">Dismiss</button>
+              <button id="btn-q-skip" type="button" class="q-ghost-btn" data-q-act="skip-all">${multiQ ? 'Skip All' : 'Skip'}</button>
+            </div>
+            <button id="btn-q-submit" type="button" class="q-submit-btn" data-q-act="submit">Submit</button>
+          </div>
+        </div>
+      `;
+
+      const cardEl = $('pending-question-card');
+      syncQuestionCardDomState(cardEl, pq, draft);
+
+      cardEl.addEventListener('click', (e) => {
+        const curPq = state.pendingQuestion;
+        if (!curPq || getQuestionKey(curPq) !== qKey) return;
+        const curDraft = ensureQuestionDraft(curPq);
+
+        const optBtn = e.target.closest('.q-opt[data-opt-id]');
+        if (optBtn) {
+          const qIdx = Number(optBtn.getAttribute('data-q-idx'));
+          const optId = optBtn.getAttribute('data-opt-id');
+          const qSpec = curPq.questions[qIdx];
+          const item = curDraft.items[qIdx];
+          if (!qSpec || !item) return;
+          item.skipped = false;
+          if (qSpec.isMultiSelect) {
+            if (item.selectedIds.includes(optId)) {
+              item.selectedIds = item.selectedIds.filter((x) => x !== optId);
+            } else {
+              item.selectedIds = [...item.selectedIds, optId];
+            }
+          } else {
+            item.selectedIds = [optId];
+            item.otherSelected = false;
+          }
+          syncQuestionCardDomState(cardEl, curPq, curDraft);
+          return;
+        }
+
+        const actBtn = e.target.closest('[data-q-act]');
+        if (!actBtn) return;
+        const act = actBtn.getAttribute('data-q-act');
+
+        if (act === 'toggle-other') {
+          const qIdx = Number(actBtn.getAttribute('data-q-idx'));
+          const qSpec = curPq.questions[qIdx];
+          const item = curDraft.items[qIdx];
+          if (!qSpec || !item) return;
+          item.skipped = false;
+          if (qSpec.isMultiSelect) {
+            item.otherSelected = !item.otherSelected;
+          } else {
+            item.otherSelected = true;
+            item.selectedIds = [];
+          }
+          syncQuestionCardDomState(cardEl, curPq, curDraft, {
+            focusOtherIdx: item.otherSelected ? qIdx : -1,
+          });
+          return;
+        }
+
+        if (act === 'toggle-skip') {
+          const qIdx = Number(actBtn.getAttribute('data-q-idx'));
+          const item = curDraft.items[qIdx];
+          if (!item) return;
+          item.skipped = !item.skipped;
+          syncQuestionCardDomState(cardEl, curPq, curDraft);
+          return;
+        }
+
+        if (act === 'submit') {
+          submitPendingQuestion({ mode: 'submit' });
+        } else if (act === 'skip-all') {
+          submitPendingQuestion({ mode: 'skip-all' });
+        } else if (act === 'dismiss') {
+          submitPendingQuestion({ mode: 'dismiss' });
+        }
+      });
+
+      cardEl.addEventListener('input', (e) => {
+        const inp = e.target.closest('.q-other-input');
+        if (!inp) return;
+        const curPq = state.pendingQuestion;
+        if (!curPq || getQuestionKey(curPq) !== qKey) return;
+        const curDraft = ensureQuestionDraft(curPq);
+        const qIdx = Number(inp.getAttribute('data-q-idx'));
+        const item = curDraft.items[qIdx];
+        if (!item) return;
+        item.writeIn = inp.value;
+        item.skipped = false;
+        const submitBtn = cardEl.querySelector('#btn-q-submit');
+        if (submitBtn) {
+          submitBtn.disabled =
+            state.submittingQuestionKey === qKey || !canSubmitQuestionDraft(curPq, curDraft);
+        }
+      });
+
+      cardEl.addEventListener('keydown', (e) => {
+        const inp = e.target.closest('.q-other-input');
+        if (!inp) return;
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          const curPq = state.pendingQuestion;
+          if (!curPq || getQuestionKey(curPq) !== qKey) return;
+          const curDraft = ensureQuestionDraft(curPq);
+          if (canSubmitQuestionDraft(curPq, curDraft)) {
+            submitPendingQuestion({ mode: 'submit' });
+          }
+        }
+      });
+    }
+
+    function renderQuestionSummaryBubble(m) {
+      const questions = Array.isArray(m.questions) ? m.questions : [];
+      const allSkipped = !m.cancelled && questions.length > 0 && questions.every((q) => q.skipped);
+      const muted = Boolean(m.cancelled || allSkipped);
+      const badgeLabel = m.cancelled ? 'Dismissed' : (allSkipped ? 'Skipped' : 'Answered');
+      const badgeIcon = m.cancelled ? '&#10005;' : (allSkipped ? '&#8594;' : '&#10003;');
+
+      const rowsHtml = questions.map((q) => {
+        const pills = [];
+        if (m.cancelled) {
+          pills.push('<span class="q-summary-pill q-summary-pill--skipped">Dismissed</span>');
+        } else if (q.skipped) {
+          pills.push('<span class="q-summary-pill q-summary-pill--skipped">Skipped</span>');
+        } else {
+          for (const rawAns of q.selectedAnswers || []) {
+            const parsed = parseOptionDisplay(rawAns);
+            pills.push(`<span class="q-summary-pill">${esc(parsed.label)}</span>`);
+          }
+          if (q.writeInResponse) {
+            pills.push(`<span class="q-summary-pill">${esc(q.writeInResponse)}</span>`);
+          }
+          if (pills.length === 0) {
+            pills.push('<span class="q-summary-pill q-summary-pill--skipped">Skipped</span>');
+          }
+        }
+        return `
+          <div class="q-summary-row">
+            <div class="q-summary-q">${fmtInline(q.question)}</div>
+            <div class="q-summary-ans-list">${pills.join('')}</div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="q-summary-card ${muted ? 'q-summary-card--muted' : ''}">
+          <div class="q-summary-card__hdr">
+            <span class="q-summary-card__badge"><span>${badgeIcon}</span><span>${badgeLabel}</span></span>
+            <span>${m.createdAt ? esc(relTime(m.createdAt)) : ''}</span>
+          </div>
+          <div class="q-summary-rows">${rowsHtml}</div>
+        </div>
+      `;
+    }
+
     function renderMessages(snapToBottom = false) {
       const sc = $('msgs-scroll');
+      const emptySlot = $('msgs-empty-slot');
+      const historyEl = $('msgs-history');
+      const activitySlot = $('msgs-activity-slot');
       const wasNearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 95;
+      const hasPendingQ = Boolean(
+        state.pendingQuestion &&
+          Array.isArray(state.pendingQuestion.questions) &&
+          state.pendingQuestion.questions.length > 0
+      );
       const working = state.activeConv?.runState === 'RUN_STATE_RUNNING' || state.sending;
 
-      if (!state.messages.length && !working) {
+      if (!state.messages.length && !working && !hasPendingQ) {
         const title = state.activeConv ? 'New Conversation' : 'AmpTailor';
         const sub = state.activeConv
           ? 'Send a message below to get started.'
           : 'Select a conversation or send a message below to begin.';
-        sc.innerHTML = `
+        emptySlot.innerHTML = `
           <div class="conv-empty-card">
             <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbXBUYWlsb3IgR3VpbGQgQ3Jlc3QiPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJ3YWxudXRCZyIgY3g9IjUwJSIgY3k9IjQyJSIgcj0iNTglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzNBMjYxQSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiMyNDE4MTEiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzE2MEUwOSIgLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJyYXNzUmltIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YxRDU5MiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0OCUiIHN0b3AtY29sb3I9IiNDNDlBNDUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzhDNjcyMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InR1YmVHbG93IiBjeD0iNTAlIiBjeT0iNDglIiByPSI0OCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGMkM2IiBzdG9wLW9wYWNpdHk9IjAuOTUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuNjUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzczMUUyNSIgc3RvcC1vcGFjaXR5PSIwIiAvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3NCb2R5IiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4zMiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wOCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI3NSUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjREZCQTZCIiBzdG9wLW9wYWNpdHk9IjAuMjgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSBPdXRlciBCcmFzcyBNZWRhbGxpb24gJiBSdWJiZWQgV2FsbnV0IEZpZWxkICgxMCUgcGFkZGluZyBhcm91bmQgMjU2eDI1NikgLS0+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSIxMDYiIGZpbGw9InVybCgjd2FsbnV0QmcpIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjciIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSI5NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzMxRTI1IiBzdHJva2Utd2lkdGg9IjMuNSIgLz4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9IjkwIiBmaWxsPSJub25lIiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtZGFzaGFycmF5PSI0IDQiIG9wYWNpdHk9IjAuNzUiIC8+CgogIDwhLS0gU3VidGxlIFRhaWxvcidzIFN0aXRjaGVkIEFjb3VzdGljIFdhdmUgQWNyb3NzIENlbnRlciAtLT4KICA8cGF0aCBkPSJNIDQ2IDEzNiBRIDY2IDExNCwgODYgMTM2IFQgMTI4IDEzNiBUIDE3MCAxMzYgVCAyMTAgMTM2IgogICAgICAgIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0M0OUE0NSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1kYXNoYXJyYXk9IjUgNCIgb3BhY2l0eT0iMC42NSIgLz4KCiAgPCEtLSBDcm9zc2VkIEx1dGhpZXIgQ2FsaXBlciBBcmNzIC8gVGFpbG9yJ3MgU2hlYXJzIFdpbmdzIEJlaGluZCBUdWJlIC0tPgogIDxwYXRoIGQ9Ik0gNjggMTc2IEwgMTA2IDEzMCBNIDE4OCAxNzYgTCAxNTAgMTMwIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjQuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxjaXJjbGUgY3g9IjY0IiBjeT0iMTgyIiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjMuOCIgLz4KICA8Y2lyY2xlIGN4PSIxOTIiIGN5PSIxODIiIHI9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNicmFzc1JpbSkiIHN0cm9rZS13aWR0aD0iMy44IiAvPgoKICA8IS0tIFdhcm0gRmlsYW1lbnQgR2xvdyAtLT4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMTYiIHI9IjQ2IiBmaWxsPSJ1cmwoI3R1YmVHbG93KSIgLz4KCiAgPCEtLSBHb2xkZW4tQWdlIFZhY3V1bSBUdWJlIEVudmVsb3BlICgxMkFYNyAvIDY1NTAgU2lsaG91ZXR0ZSkgLS0+CiAgPHBhdGggZD0iTSAxMjggNDYgTCAxMzMgNTggQyAxNDkgNjAsIDE1OCA3MiwgMTU4IDkwIEwgMTU4IDE1NCBDIDE1OCAxNjAsIDE1MyAxNjQsIDE0NyAxNjQgTCAxMDkgMTY0IEMgMTAzIDE2NCwgOTggMTYwLCA5OCAxNTQgTCA5OCA5MCBDIDk4IDcyLCAxMDcgNjAsIDEyMyA1OCBaIgogICAgICAgIGZpbGw9InVybCgjZ2xhc3NCb2R5KSIgc3Ryb2tlPSIjRjJFOEQyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz4KCiAgPCEtLSBJbnRlcm5hbCBUdWJlIFBsYXRlcyAmIEdsb3dpbmcgVHJpb2RlIEhlYXRlciAtLT4KICA8cmVjdCB4PSIxMTIiIHk9Ijg0IiB3aWR0aD0iMzIiIGhlaWdodD0iNTQiIHJ4PSIzIiBmaWxsPSIjMkExQjEyIiBzdHJva2U9IiNDNDlBNDUiIHN0cm9rZS13aWR0aD0iMiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iOTIiIHgyPSIxMzgiIHkyPSI5MiIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iMTA0IiB4Mj0iMTM4IiB5Mj0iMTA0IiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS42IiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxMTYiIHgyPSIxMzgiIHkyPSIxMTYiIHN0cm9rZT0iI0RGQkE2QiIgc3Ryb2tlLXdpZHRoPSIxLjYiIC8+CiAgPGxpbmUgeDE9IjExOCIgeTE9IjEyOCIgeDI9IjEzOCIgeTI9IjEyOCIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8cGF0aCBkPSJNIDEyMSAxMzggTCAxMjggOTYgTCAxMzUgMTM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkUyOUEiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTA4IiByPSI1IiBmaWxsPSIjRkZGNkQ2IiAvPgoKICA8IS0tIEJyYXNzIFR1YmUgQmFzZSBDb2xsYXIgJiBDb250YWN0IFBpbnMgLS0+CiAgPHJlY3QgeD0iOTYiIHk9IjE2MiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0idXJsKCNicmFzc1JpbSkiIHN0cm9rZT0iIzE5MTEwQyIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+CiAgPGxpbmUgeDE9IjEwOCIgeTE9IjE4MCIgeDI9IjEwOCIgeTI9IjE5NiIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxODAiIHgyPSIxMTgiIHkyPSIxOTkiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8bGluZSB4MT0iMTI4IiB5MT0iMTgwIiB4Mj0iMTI4IiB5Mj0iMjAxIiBzdHJva2U9IiNGMUQ1OTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIC8+CiAgPGxpbmUgeDE9IjEzOCIgeTE9IjE4MCIgeDI9IjEzOCIgeTI9IjE5OSIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxNDgiIHkxPSIxODAiIHgyPSIxNDgiIHkyPSIxOTYiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KPC9zdmc+Cg==" alt="" width="44" height="44" style="opacity:0.92;" />
             <h3 class="conv-empty-card__title">${esc(title)}</h3>
             <p class="conv-empty-card__sub">${esc(sub)}</p>
           </div>
         `;
+        if (historyEl.innerHTML !== '') {
+          historyEl.innerHTML = '';
+          state.lastHistoryHtml = '';
+        }
+        renderPendingQuestionSlot();
+        if (activitySlot.innerHTML !== '') {
+          activitySlot.innerHTML = '';
+          state.lastActivityHtml = '';
+        }
         return;
       }
 
+      if (emptySlot.innerHTML !== '') {
+        emptySlot.innerHTML = '';
+      }
+
       const bubblesHtml = state.messages.map((m) => {
+        if (m.role === 'question_summary') {
+          return renderQuestionSummaryBubble(m);
+        }
         const u = m.role === 'user';
         const modelLabel = !u && m.model ? ` &bull; ${esc(formatModelShort(m.model))}` : '';
         const toolsHtml = !u && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0
@@ -2278,8 +3243,15 @@ const McpAppClass = A2;
         `;
       }).join('');
 
+      if (bubblesHtml !== state.lastHistoryHtml) {
+        historyEl.innerHTML = bubblesHtml;
+        state.lastHistoryHtml = bubblesHtml;
+      }
+
+      renderPendingQuestionSlot();
+
       let activityHtml = '';
-      if (working) {
+      if (working && !hasPendingQ) {
         const stepsList = Array.isArray(state.steps) && state.steps.length > 0
           ? `<div class="activity-steps">${state.steps.slice(0, 6).map((st) => {
               const icon = st.status === 'done' ? '&#10003;' : (st.status === 'in_progress' ? '&#9679;' : '&#9675;');
@@ -2302,7 +3274,11 @@ const McpAppClass = A2;
         `;
       }
 
-      sc.innerHTML = bubblesHtml + activityHtml;
+      if (activityHtml !== state.lastActivityHtml) {
+        activitySlot.innerHTML = activityHtml;
+        state.lastActivityHtml = activityHtml;
+      }
+
       if (snapToBottom || wasNearBottom) {
         sc.scrollTop = sc.scrollHeight;
       }
@@ -2428,7 +3404,99 @@ const McpAppClass = A2;
         conversations: [],
         active: null,
       });
-      if (new URLSearchParams(window.location.search).get('openPicker') === '1') {
+      const qp = new URLSearchParams(window.location.search);
+      if (qp.get('demoQuestion') === '1') {
+        const demoConv = {
+          id: 'demo-session-59-tele',
+          title: "'59 Telecaster Studio Fit",
+          summary: 'Dialing in Deluxe Tweed scenes for vintage single-coils',
+          runState: 'RUN_STATE_RUNNING',
+          waitingForAnswer: true,
+          updateTime: new Date().toISOString(),
+          pinned: true,
+          archived: false,
+        };
+        const demoPending = {
+          trajectoryId: 'demo-traj-1',
+          stepIndex: 4,
+          questions: [
+            {
+              question: 'Which pickup position are we voicing first?',
+              isMultiSelect: false,
+              options: [
+                { id: '1', text: '(Recommended) Bridge single-coil' },
+                { id: '2', text: 'Middle (both pickups in parallel)' },
+                { id: '3', text: 'Neck rhythm pickup' },
+              ],
+            },
+            {
+              question: 'Which scenes should we prepare in this preset?',
+              isMultiSelect: true,
+              options: [
+                { id: '1', text: '(Recommended) Edge-of-Breakup Clean' },
+                { id: '2', text: 'Pushed Tweed Crunch' },
+                { id: '3', text: 'Octave Fuzz Lead' },
+              ],
+            },
+          ],
+        };
+        state.questionDraft['demo-traj-1:4'] = {
+          items: [
+            {
+              selectedIds: [],
+              otherSelected: true,
+              writeIn: 'Bridge + Neck series mod (4-way switch)',
+              skipped: false,
+            },
+            {
+              selectedIds: ['1', '2'],
+              otherSelected: false,
+              writeIn: '',
+              skipped: false,
+            },
+          ],
+        };
+        applyInitial({
+          ok: true,
+          ampTailorActiveCount: 1,
+          ampTailorArchivedCount: 0,
+          runningCount: 1,
+          waitingForAnswerCount: 1,
+          conversations: [demoConv],
+          active: {
+            ok: true,
+            conversation: demoConv,
+            messages: [
+              {
+                id: 'step-0',
+                role: 'user',
+                text: "Let's voice a three-scene studio preset for my '59 Telecaster.",
+                createdAt: new Date(Date.now() - 120000).toISOString(),
+              },
+              {
+                id: 'ask-step-2',
+                role: 'question_summary',
+                stepIndex: 2,
+                cancelled: false,
+                createdAt: new Date(Date.now() - 60000).toISOString(),
+                questions: [
+                  {
+                    question: 'Target monitoring output?',
+                    isMultiSelect: false,
+                    skipped: false,
+                    selectedAnswers: ['(Recommended) Studio Monitors (FRFR)'],
+                    writeInResponse: '',
+                  },
+                ],
+              },
+            ],
+            pendingQuestion: demoPending,
+            askStateKey: 'demo-traj-1:4:1',
+            mtimeMs: Date.now(),
+          },
+        });
+      }
+      if (qp.get('openPicker') === '1') {
         openModelMenu();
       }
     }
