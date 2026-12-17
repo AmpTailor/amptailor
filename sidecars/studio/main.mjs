@@ -4,9 +4,10 @@
  * Thin, zero-duplication layer over Antigravity's native `product.v1.ConversationService`,
  * `agentapi`, and live `brain/<convId>/.system_generated/logs/transcript.jsonl`.
  *
- * Every conversation created or linked here is a real first-class Antigravity
- * conversation tagged `"amptailor"`, appearing both in AmpTailor's session rail
- * and in Antigravity's own conversation session manager & history.
+ * Every conversation created here is a real first-class Antigravity conversation
+ * created with immutable `metadata.tags: ["amptailor", "amptailor-created"]` and backed
+ * by a dedicated local side-data record in `~/.gemini/antigravity/plugin_data/amptailor/sessions/<id>.json`.
+ * Pre-existing non-AmpTailor conversations never appear in AmpTailor's session rail.
  */
 
 import { execFile } from 'node:child_process';
@@ -26,6 +27,8 @@ const STATIC_FILES = {
 };
 
 const VALID_CONV_ID_RE = /^[A-Za-z0-9_./@-]{8,180}$/;
+const VALID_SESSION_FILE_ID_RE = /^[A-Za-z0-9_@-]{8,180}$/;
+const AMPTAILOR_CREATION_TAGS = ['amptailor', 'amptailor-created'];
 
 function resolveAppDataDir() {
   if (process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR) {
@@ -40,6 +43,94 @@ function resolveAppDataDir() {
     }
   }
   return join(homedir(), '.gemini', 'antigravity');
+}
+
+// ---------------------------------------------------------------------------
+// AmpTailor Session Side-Data Registry (`plugin_data/amptailor/sessions/<id>.json`)
+// ---------------------------------------------------------------------------
+
+function resolveSessionsDir() {
+  const dir = resolvePath(resolveAppDataDir(), 'plugin_data', 'amptailor', 'sessions');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getSafeSessionSideDataPath(conversationId) {
+  if (
+    typeof conversationId !== 'string' ||
+    !VALID_SESSION_FILE_ID_RE.test(conversationId) ||
+    conversationId.includes('..')
+  ) {
+    return null;
+  }
+  const sessionsRoot = resolvePath(resolveAppDataDir(), 'plugin_data', 'amptailor', 'sessions');
+  const target = resolvePath(sessionsRoot, `${conversationId}.json`);
+  if (!target.startsWith(sessionsRoot + sep)) return null;
+  return target;
+}
+
+function readSessionSideData(conversationId) {
+  const target = getSafeSessionSideDataPath(conversationId);
+  if (!target || !existsSync(target)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(target, 'utf-8'));
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.version !== 1 ||
+      parsed.conversationId !== conversationId ||
+      parsed.createdVia !== 'amptailor' ||
+      !parsed.sideData ||
+      typeof parsed.sideData !== 'object' ||
+      Array.isArray(parsed.sideData)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function hasValidSessionSideData(conversationId) {
+  return readSessionSideData(conversationId) !== null;
+}
+
+function writeNewSessionSideData(conversationId, initialSideData = {}) {
+  resolveSessionsDir();
+  const target = getSafeSessionSideDataPath(conversationId);
+  if (!target) {
+    throw new Error('Invalid conversationId for AmpTailor session side data');
+  }
+  const cleanSideData =
+    initialSideData && typeof initialSideData === 'object' && !Array.isArray(initialSideData)
+      ? initialSideData
+      : {};
+  const record = {
+    version: 1,
+    conversationId,
+    createdAt: new Date().toISOString(),
+    createdVia: 'amptailor',
+    sideData: cleanSideData,
+  };
+  writeFileSync(target, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
+  return record;
+}
+
+function updateSessionSideData(conversationId, sideDataPatch = {}) {
+  const existing = readSessionSideData(conversationId);
+  if (!existing) {
+    throw new Error('Conversation was not created through AmpTailor');
+  }
+  const target = getSafeSessionSideDataPath(conversationId);
+  if (!target) {
+    throw new Error('Invalid conversationId for AmpTailor session side data');
+  }
+  if (sideDataPatch && typeof sideDataPatch === 'object' && !Array.isArray(sideDataPatch)) {
+    existing.sideData = { ...existing.sideData, ...sideDataPatch };
+  }
+  writeFileSync(target, JSON.stringify(existing, null, 2) + '\n', { mode: 0o600 });
+  return existing;
 }
 
 function getSafeConvLogsDir(conversationId) {
@@ -633,13 +724,14 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
 // Conversation Normalization & Business Logic
 // ---------------------------------------------------------------------------
 
-function normalizeConversation(c) {
+function normalizeConversation(c, sideRecord = undefined) {
+  const record = sideRecord !== undefined ? sideRecord : (c?.id ? readSessionSideData(c.id) : null);
   const metaTags = Array.isArray(c?.metadata?.tags) ? c.metadata.tags : [];
   const annTags = Array.isArray(c?.annotations?.tags) ? c.annotations.tags : [];
   const allTags = Array.from(new Set([...metaTags, ...annTags])).filter(
     (t) => typeof t === 'string' && t.trim()
   );
-  const isAmpTailor = allTags.some((t) => t.toLowerCase() === 'amptailor');
+  const isAmpTailor = Boolean(record);
   const title =
     (c?.annotations?.title && c.annotations.title.trim()) ||
     (c?.state?.summary && c.state.summary.trim().slice(0, 76)) ||
@@ -658,22 +750,38 @@ function normalizeConversation(c) {
     starred: Boolean(c?.annotations?.starred),
     tags: allTags,
     isAmpTailor,
+    sideData: record ? record.sideData : null,
   };
 }
 
 async function handleListConversations(data = {}) {
   const showArchived = data.archived === '1' || data.archived === 'true' || data.archived === true;
 
-  const resp = await callConversationService('ListConversations', {
-    pageSize: 100,
-    includeArchived: true,
-  });
-  const raw = Array.isArray(resp?.conversations) ? resp.conversations : [];
-  // Strictly scope to AmpTailor conversations only
-  const ampTailorConvs = raw
-    .filter((c) => c && c.id && !c?.metadata?.parentConversationId)
-    .map(normalizeConversation)
-    .filter((c) => c.isAmpTailor);
+  const allRaw = [];
+  let pageToken = '';
+  for (let page = 0; page < 5; page++) {
+    const resp = await callConversationService('ListConversations', {
+      pageSize: 100,
+      includeArchived: true,
+      tags: AMPTAILOR_CREATION_TAGS,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    const batch = Array.isArray(resp?.conversations) ? resp.conversations : [];
+    allRaw.push(...batch);
+    pageToken = typeof resp?.nextPageToken === 'string' ? resp.nextPageToken : '';
+    if (!pageToken || batch.length === 0) break;
+  }
+
+  // Strictly scope to conversations created through AmpTailor with valid local side data
+  const seenIds = new Set();
+  const ampTailorConvs = [];
+  for (const c of allRaw) {
+    if (!c || !c.id || seenIds.has(c.id) || c?.metadata?.parentConversationId) continue;
+    seenIds.add(c.id);
+    const sideRecord = readSessionSideData(c.id);
+    if (!sideRecord) continue;
+    ampTailorConvs.push(normalizeConversation(c, sideRecord));
+  }
 
   const ampTailorActiveCount = ampTailorConvs.filter((c) => !c.archived).length;
   const ampTailorArchivedCount = ampTailorConvs.filter((c) => c.archived).length;
@@ -704,8 +812,17 @@ async function handleGetConversation(data = {}) {
     return { ok: false, error: 'Valid conversation id is required' };
   }
 
+  const sideRecord = readSessionSideData(convId);
+  if (!sideRecord) {
+    return {
+      ok: false,
+      notAmpTailor: true,
+      error: 'Conversation was not created through AmpTailor',
+    };
+  }
+
   const raw = await callConversationService('GetConversation', { conversationId: convId });
-  const conversation = normalizeConversation(raw);
+  const conversation = normalizeConversation(raw, sideRecord);
 
   const logsDir = getSafeConvLogsDir(convId);
   const compactPath = logsDir ? join(logsDir, 'transcript.jsonl') : '';
@@ -723,6 +840,7 @@ async function handleGetConversation(data = {}) {
       ok: true,
       unchanged: true,
       conversation,
+      sideData: sideRecord.sideData,
       mtimeMs: curMtime,
     };
   }
@@ -732,6 +850,7 @@ async function handleGetConversation(data = {}) {
     ok: true,
     unchanged: false,
     conversation,
+    sideData: sideRecord.sideData,
     ...transcript,
   };
 }
@@ -750,7 +869,7 @@ async function handleCreateConversation(data = {}) {
   const envProj = process.env.ANTIGRAVITY_PROJECT_ID || '';
 
   const payload = {
-    tags: ['amptailor'],
+    tags: [...AMPTAILOR_CREATION_TAGS],
   };
   if (title) payload.title = title;
   if (model) payload.model = model;
@@ -763,28 +882,18 @@ async function handleCreateConversation(data = {}) {
 
   const created = await callConversationService('CreateConversation', payload);
   const rawConv = created?.conversation || created;
-  if (rawConv?.id) {
-    try {
-      await callConversationService('UpdateConversation', {
-        conversationId: rawConv.id,
-        annotations: {
-          ...(title ? { title } : {}),
-          tags: ['amptailor'],
-        },
-      });
-    } catch {}
+  if (!rawConv?.id) {
+    throw new Error('ConversationService did not return a conversation ID');
   }
 
-  const conversation = normalizeConversation(rawConv);
-  conversation.isAmpTailor = true;
-  if (!conversation.tags.includes('amptailor')) conversation.tags.push('amptailor');
-  const transcript = rawConv?.id
-    ? readConversationTranscript(rawConv.id)
-    : { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+  const sideRecord = writeNewSessionSideData(rawConv.id, data.sideData);
+  const conversation = normalizeConversation(rawConv, sideRecord);
+  const transcript = readConversationTranscript(rawConv.id);
 
   return {
     ok: true,
     conversation,
+    sideData: sideRecord.sideData,
     ...transcript,
   };
 }
@@ -799,20 +908,15 @@ async function handleSendMessage(data = {}) {
   if (!message) {
     throw new Error('Message cannot be empty');
   }
+  if (!hasValidSessionSideData(convId)) {
+    throw new Error('Conversation was not created through AmpTailor');
+  }
 
-  // Look up conversation projectId & tags first so send-message works across any project
+  // Look up conversation projectId so send-message works across any project
   let convProjectId = '';
   try {
     const existing = await callConversationService('GetConversation', { conversationId: convId });
     convProjectId = existing?.metadata?.projectId || '';
-    const prevTags = Array.isArray(existing?.annotations?.tags) ? existing.annotations.tags : [];
-    const metaTags = Array.isArray(existing?.metadata?.tags) ? existing.metadata.tags : [];
-    if (!prevTags.includes('amptailor') && !metaTags.includes('amptailor')) {
-      await callConversationService('UpdateConversation', {
-        conversationId: convId,
-        annotations: { tags: Array.from(new Set([...prevTags, 'amptailor'])) },
-      });
-    }
   } catch {}
 
   await sendUserMessageToAgent(convId, message, { model, projectId: convProjectId });
@@ -824,6 +928,14 @@ async function handleUpdateConversation(data = {}) {
   if (!convId || !VALID_CONV_ID_RE.test(convId)) {
     throw new Error('Invalid conversationId');
   }
+  let sideRecord = readSessionSideData(convId);
+  if (!sideRecord) {
+    throw new Error('Conversation was not created through AmpTailor');
+  }
+
+  if (data.sideData && typeof data.sideData === 'object' && !Array.isArray(data.sideData)) {
+    sideRecord = updateSessionSideData(convId, data.sideData);
+  }
 
   const annotations = {};
   if (typeof data.title === 'string') annotations.title = data.title.trim();
@@ -831,24 +943,18 @@ async function handleUpdateConversation(data = {}) {
   if (typeof data.pinned === 'boolean') annotations.pinned = data.pinned;
   if (typeof data.starred === 'boolean') annotations.starred = data.starred;
 
-  if (data.linkToAmpTailor === true || data.unlinkFromAmpTailor === true) {
-    const existing = await callConversationService('GetConversation', { conversationId: convId });
-    const prevTags = Array.isArray(existing?.annotations?.tags) ? existing.annotations.tags : [];
-    if (data.linkToAmpTailor) {
-      annotations.tags = Array.from(new Set([...prevTags, 'amptailor']));
-    } else {
-      annotations.tags = prevTags.filter((t) => String(t).toLowerCase() !== 'amptailor');
-    }
-  }
-
-  const updated = await callConversationService('UpdateConversation', {
-    conversationId: convId,
-    annotations,
-  });
+  const updated =
+    Object.keys(annotations).length > 0
+      ? await callConversationService('UpdateConversation', {
+          conversationId: convId,
+          annotations,
+        })
+      : await callConversationService('GetConversation', { conversationId: convId });
 
   return {
     ok: true,
-    conversation: normalizeConversation(updated),
+    conversation: normalizeConversation(updated, sideRecord),
+    sideData: sideRecord.sideData,
   };
 }
 

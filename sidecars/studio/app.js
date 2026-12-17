@@ -21,7 +21,7 @@
     tab: 'active', // 'active' | 'archived'
     search: '',
     conversations: [],
-    activeId: '',
+    activeId: null,
     activeConv: null,
     splitOpenId: '',
     focus: '',
@@ -126,7 +126,16 @@
     try {
       const res = await apiFetch(`/api/conversation?${qs.toString()}`);
       const data = await res.json();
-      if (!data.ok || state.activeId !== reqId) return;
+      if (state.activeId !== reqId) return;
+      if (!data.ok) {
+        if (data.notAmpTailor) {
+          state.activeId = null;
+          state.activeConv = null;
+          renderSidebarList();
+          renderStageState();
+        }
+        return;
+      }
 
       state.activeConv = data.conversation;
       state.knownRunState = data.conversation.runState || 'RUN_STATE_IDLE';
@@ -204,7 +213,7 @@
         state.activeConv = data.conversation;
         if (patch.archived === true && state.tab !== 'archived') {
           closeNativeChatSplit();
-          state.activeId = '';
+          state.activeId = null;
           state.activeConv = null;
         }
         renderStageState();
@@ -261,9 +270,7 @@
           ? 'Tailor is working…'
           : c.summary
           ? escHtml(c.summary.slice(0, 84))
-          : c.isAmpTailor
-          ? 'AmpTailor session'
-          : 'Untagged Antigravity chat';
+          : 'AmpTailor session';
 
         return `
           <div class="conv-item ${isActive ? 'active' : ''}" data-id="${escHtml(c.id)}" role="listitem">
@@ -424,9 +431,10 @@
   }
 
   refreshConversationList().then(() => {
-    // If embedded inside an aux_pane attached to a specific conversation, auto-bind to it
-    if (window.sidecar?.conversationId) {
-      selectConversation(window.sidecar.conversationId, { openSplit: false });
+    // Only auto-bind in aux_pane if the host conversation itself was created through AmpTailor
+    const hostConvId = window.sidecar?.conversationId;
+    if (hostConvId && state.conversations.some((c) => c.id === hostConvId)) {
+      selectConversation(hostConvId, { openSplit: false });
     }
     state.pollTimer = setTimeout(pollLoop, 2500);
   });

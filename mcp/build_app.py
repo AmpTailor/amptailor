@@ -5,7 +5,7 @@ import base64
 import os
 import re
 
-ROOT = "/Users/danielcolchete/.gemini/antigravity/scratch/amptailor"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT_APPS_PATH = os.path.join(ROOT, "mcp", "vendor", "ext-apps.mjs")
 LOGO_PATH = os.path.join(ROOT, "assets", "logo.svg")
 STYLES_PATH = os.path.join(ROOT, "sidecars", "studio", "styles.css")
@@ -709,7 +709,7 @@ __SDK_INLINE__
       tab: 'active',
       search: '',
       conversations: [],
-      activeId: '',
+      activeId: null,
       activeConv: null,
       messages: [],
       focus: '',
@@ -1064,7 +1064,7 @@ __SDK_INLINE__
       $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
       updateRunningBadge(sc.runningCount || 0);
 
-      if (sc.active && sc.active.conversation) {
+      if (sc.active && sc.active.ok !== false && sc.active.conversation) {
         state.activeId = sc.active.conversation.id;
         state.activeConv = sc.active.conversation;
         state.messages = sc.active.messages || [];
@@ -1073,9 +1073,24 @@ __SDK_INLINE__
         state.activeTools = sc.active.activeTools || [];
         state.knownMtimeMs = sc.active.mtimeMs || 0;
         syncModelForConversation(state.activeId, sc.active.lastModel);
-      } else if (!state.activeId && state.conversations.length > 0) {
-        state.activeId = state.conversations[0].id;
-        state.activeConv = state.conversations[0];
+      } else if (state.conversations.length > 0) {
+        if (!state.activeId || !state.conversations.some((c) => c.id === state.activeId)) {
+          state.activeId = state.conversations[0].id;
+          state.activeConv = state.conversations[0];
+          state.messages = [];
+          state.focus = '';
+          state.steps = [];
+          state.activeTools = [];
+          state.knownMtimeMs = 0;
+        }
+      } else {
+        state.activeId = null;
+        state.activeConv = null;
+        state.messages = [];
+        state.focus = '';
+        state.steps = [];
+        state.activeTools = [];
+        state.knownMtimeMs = 0;
       }
       renderAll(true);
     }
@@ -1143,7 +1158,20 @@ __SDK_INLINE__
           },
         });
         const sc = res?.structuredContent;
-        if (!sc?.ok || state.activeId !== convId) return;
+        if (state.activeId !== convId) return;
+        if (!sc?.ok) {
+          if (sc?.notAmpTailor) {
+            state.activeId = null;
+            state.activeConv = null;
+            state.messages = [];
+            state.focus = '';
+            state.steps = [];
+            state.activeTools = [];
+            state.knownMtimeMs = 0;
+            renderAll(false);
+          }
+          return;
+        }
         if (sc.unchanged) {
           if (sc.conversation && state.activeConv) {
             const prevState = state.activeConv.runState;
@@ -1192,7 +1220,28 @@ __SDK_INLINE__
           throw new Error(sc.error || 'Update rejected');
         }
         await refreshList();
-        if (state.activeId === convId) await loadSession(convId, true);
+        const movedOutOfTab =
+          typeof patch.archived === 'boolean' &&
+          ((state.tab === 'active' && patch.archived === true) ||
+            (state.tab === 'archived' && patch.archived === false));
+        if (state.activeId === convId) {
+          if (movedOutOfTab) {
+            if (state.conversations.length > 0) {
+              await loadSession(state.conversations[0].id, true);
+            } else {
+              state.activeId = null;
+              state.activeConv = null;
+              state.messages = [];
+              state.focus = '';
+              state.steps = [];
+              state.activeTools = [];
+              state.knownMtimeMs = 0;
+              renderAll(false);
+            }
+          } else {
+            await loadSession(convId, true);
+          }
+        }
         if (msg) toast(msg);
       } catch (e) {
         toast(`Update failed: ${e.message}`);
@@ -1625,9 +1674,9 @@ __SDK_INLINE__
       state.connected = true;
       applyInitial({
         ok: true,
-        ampTailorActiveCount: 2,
+        ampTailorActiveCount: 0,
         ampTailorArchivedCount: 0,
-        runningCount: 1,
+        runningCount: 0,
         modelsCatalog: {
           ok: true,
           defaultModelId: 'gemini-4-neon-high',
@@ -1663,43 +1712,8 @@ __SDK_INLINE__
             },
           ],
         },
-        conversations: [
-          {
-            id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
-            title: 'FM9 Edit and Guitar Tones',
-            summary: 'Sweet Child O’ Mine Scene 4 (#36 Brit AFS100 2) fitted to Epiphone Les Paul Antiquity PAFs',
-            runState: 'RUN_STATE_IDLE',
-            updateTime: new Date().toISOString(),
-            isAmpTailor: true,
-            pinned: true,
-            archived: false,
-          },
-          {
-            id: 'a91c4200-1122-4f90-88bc-112233445566',
-            title: 'November Rain Neck PAF (#34)',
-            summary: 'Scene 2 neck pickup warm singing sustain setup',
-            runState: 'RUN_STATE_IDLE',
-            updateTime: new Date(Date.now() - 1800000).toISOString(),
-            isAmpTailor: true,
-            pinned: false,
-            archived: false,
-          },
-        ],
-        active: {
-          conversation: {
-            id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
-            title: 'FM9 Edit and Guitar Tones',
-            runState: 'RUN_STATE_IDLE',
-            isAmpTailor: true,
-            pinned: true,
-            archived: false,
-          },
-          lastModel: 'gemini-4-neon-high',
-          messages: [
-            { role: 'user', text: 'Read my latest Google Docs on guitar tones and help me match Sweet Child O’ Mine on Scene 4.', createdAt: new Date(Date.now() - 3600000).toISOString() },
-            { role: 'assistant', model: 'gemini-4-neon-high', text: 'Loaded **Preset #119 (`My Guns v6.0`)** on Scene 4 (`Brit AFS100 2` + `4x12 Silver Jubilee`). Balloon/pick grit is down to **`-15.43 dB`** (`0.7 dB` cleaner than Slash’s studio stem) and verified in permanent FM9 Flash.', createdAt: new Date().toISOString(), toolsUsed: ['FM9 SysEx', 'Spectral Grit Meter'] },
-          ],
-        },
+        conversations: [],
+        active: null,
       });
       if (new URLSearchParams(window.location.search).get('openPicker') === '1') {
         openModelMenu();

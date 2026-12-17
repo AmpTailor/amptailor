@@ -4,9 +4,9 @@
  *
  * Connects to AmpTailor's own `amptailor/studio` sidecar (`studio_endpoint.json`)
  * so that even in Full-Screen `global` view (where host iframe `ui/message` is omitted),
- * clicking `+ New Conversation`, sending prompts, renaming, pinning, tagging, and
+ * clicking `+ New Conversation`, sending prompts, renaming, pinning, and
  * archiving all execute 100% on the real Antigravity harness (`ConversationService`
- * + `agentapi send-message --as-user`).
+ * + `agentapi send-message --as-user`), strictly scoped to AmpTailor-created sessions.
  */
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -127,7 +127,7 @@ const TOOLS = [
       properties: {
         conversationId: {
           type: 'string',
-          description: 'Optional conversation ID to focus immediately.',
+          description: 'Optional AmpTailor-created conversation ID to focus immediately.',
         },
       },
     },
@@ -178,13 +178,15 @@ const TOOLS = [
   {
     name: 'create_session',
     title: 'Start New AmpTailor Conversation',
-    description: 'Create a brand-new native Antigravity conversation tagged with amptailor.',
+    description:
+      'Create a brand-new native Antigravity conversation through AmpTailor with dedicated session side-data.',
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string' },
         initialMessage: { type: 'string' },
         model: { type: 'string' },
+        sideData: { type: 'object' },
       },
     },
     _meta: { ui: { visibility: ['app'] } },
@@ -206,8 +208,8 @@ const TOOLS = [
   },
   {
     name: 'update_session',
-    title: 'Update Conversation Metadata',
-    description: 'Rename, pin, archive/restore, or tag an Antigravity conversation.',
+    title: 'Update AmpTailor Conversation Metadata',
+    description: 'Rename, pin, archive/restore, or update side-data for an AmpTailor-created conversation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -215,8 +217,7 @@ const TOOLS = [
         title: { type: 'string' },
         pinned: { type: 'boolean' },
         archived: { type: 'boolean' },
-        linkToAmpTailor: { type: 'boolean' },
-        isAmpTailor: { type: 'boolean' },
+        sideData: { type: 'object' },
       },
       required: ['conversationId'],
     },
@@ -231,17 +232,22 @@ async function handleToolCall(name, args = {}) {
         callSidecar('GET', '/api/conversations?archived=0'),
         callSidecar('GET', '/api/models'),
       ]);
-      const targetId =
-        args.conversationId ||
-        (Array.isArray(list.conversations) && list.conversations.length > 0
-          ? list.conversations[0].id
-          : '');
+      const validConvs = Array.isArray(list.conversations) ? list.conversations : [];
+      const requestedId =
+        typeof args.conversationId === 'string' &&
+        validConvs.some((c) => c.id === args.conversationId)
+          ? args.conversationId
+          : '';
+      const targetId = requestedId || (validConvs.length > 0 ? validConvs[0].id : '');
       let active = null;
       if (targetId) {
-        active = await callSidecar(
+        const fetched = await callSidecar(
           'GET',
           `/api/conversation?id=${encodeURIComponent(targetId)}&knownMtime=0`
         );
+        if (fetched && fetched.ok) {
+          active = fetched;
+        }
       }
       return {
         content: [
@@ -300,6 +306,7 @@ async function handleToolCall(name, args = {}) {
       title: args.title || '',
       initialMessage: args.initialMessage || '',
       model: args.model || 'default',
+      ...(args.sideData && typeof args.sideData === 'object' ? { sideData: args.sideData } : {}),
     });
     return {
       content: [{ type: 'text', text: `Created conversation ${data.conversation?.id || ''}` }],
@@ -320,22 +327,15 @@ async function handleToolCall(name, args = {}) {
   }
 
   if (name === 'update_session') {
-    const linkFlag =
-      typeof args.linkToAmpTailor === 'boolean'
-        ? args.linkToAmpTailor
-        : typeof args.isAmpTailor === 'boolean'
-          ? args.isAmpTailor
-          : undefined;
     const data = await callSidecar('POST', '/api/conversations/update', {
       conversationId: args.conversationId,
       ...(typeof args.title === 'string' ? { title: args.title } : {}),
       ...(typeof args.pinned === 'boolean' ? { pinned: args.pinned } : {}),
       ...(typeof args.archived === 'boolean' ? { archived: args.archived } : {}),
-      ...(linkFlag === true ? { linkToAmpTailor: true } : {}),
-      ...(linkFlag === false ? { unlinkFromAmpTailor: true } : {}),
+      ...(args.sideData && typeof args.sideData === 'object' ? { sideData: args.sideData } : {}),
     });
     return {
-      content: [{ type: 'text', text: 'Updated conversation.' }],
+      content: [{ type: 'text', text: 'Updated AmpTailor conversation.' }],
       structuredContent: data,
     };
   }
