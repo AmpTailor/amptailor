@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="AmpTailor Guild Crest">
+  <defs>
+    <radialGradient id="walnutBg" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#3A261A" />
+      <stop offset="65%" stop-color="#241811" />
+      <stop offset="100%" stop-color="#160E09" />
+    </radialGradient>
+    <linearGradient id="brassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F1D592" />
+      <stop offset="48%" stop-color="#C49A45" />
+      <stop offset="100%" stop-color="#8C6723" />
+    </linearGradient>
+    <radialGradient id="tubeGlow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#FFF2C6" stop-opacity="0.95" />
+      <stop offset="45%" stop-color="#F59E0B" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#731E25" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="glassBody" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F4ECD8" stop-opacity="0.32" />
+      <stop offset="30%" stop-color="#F4ECD8" stop-opacity="0.08" />
+      <stop offset="75%" stop-color="#F4ECD8" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#DFBA6B" stop-opacity="0.28" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Brass Medallion & Rubbed Walnut Field (10% padding around 256x256) -->
+  <circle cx="128" cy="128" r="106" fill="url(#walnutBg)" stroke="url(#brassRim)" stroke-width="7" />
+  <circle cx="128" cy="128" r="95" fill="none" stroke="#731E25" stroke-width="3.5" />
+  <circle cx="128" cy="128" r="90" fill="none" stroke="#DFBA6B" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.75" />
+
+  <!-- Subtle Tailor's Stitched Acoustic Wave Across Center -->
+  <path d="M 46 136 Q 66 114, 86 136 T 128 136 T 170 136 T 210 136"
+        fill="none" stroke="#C49A45" stroke-width="2.2" stroke-dasharray="5 4" opacity="0.65" />
+
+  <!-- Crossed Luthier Caliper Arcs / Tailor's Shears Wings Behind Tube -->
+  <path d="M 68 176 L 106 130 M 188 176 L 150 130" stroke="url(#brassRim)" stroke-width="4.5" stroke-linecap="round" />
+  <circle cx="64" cy="182" r="9" fill="none" stroke="url(#brassRim)" stroke-width="3.8" />
+  <circle cx="192" cy="182" r="9" fill="none" stroke="url(#brassRim)" stroke-width="3.8" />
+
+  <!-- Warm Filament Glow -->
+  <circle cx="128" cy="116" r="46" fill="url(#tubeGlow)" />
+
+  <!-- Golden-Age Vacuum Tube Envelope (12AX7 / 6550 Silhouette) -->
+  <path d="M 128 46 L 133 58 C 149 60, 158 72, 158 90 L 158 154 C 158 160, 153 164, 147 164 L 109 164 C 103 164, 98 160, 98 154 L 98 90 C 98 72, 107 60, 123 58 Z"
+        fill="url(#glassBody)" stroke="#F2E8D2" stroke-width="3.2" stroke-linejoin="round" />
+
+  <!-- Internal Tube Plates & Glowing Triode Heater -->
+  <rect x="112" y="84" width="32" height="54" rx="3" fill="#2A1B12" stroke="#C49A45" stroke-width="2" />
+  <line x1="118" y1="92" x2="138" y2="92" stroke="#DFBA6B" stroke-width="1.6" />
+  <line x1="118" y1="104" x2="138" y2="104" stroke="#DFBA6B" stroke-width="1.6" />
+  <line x1="118" y1="116" x2="138" y2="116" stroke="#DFBA6B" stroke-width="1.6" />
+  <line x1="118" y1="128" x2="138" y2="128" stroke="#DFBA6B" stroke-width="1.6" />
+  <path d="M 121 138 L 128 96 L 135 138" fill="none" stroke="#FFE29A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="128" cy="108" r="5" fill="#FFF6D6" />
+
+  <!-- Brass Tube Base Collar & Contact Pins -->
+  <rect x="96" y="162" width="64" height="18" rx="3" fill="url(#brassRim)" stroke="#19110C" stroke-width="1.8" />
+  <line x1="108" y1="180" x2="108" y2="196" stroke="#F1D592" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="118" y1="180" x2="118" y2="199" stroke="#F1D592" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="128" y1="180" x2="128" y2="201" stroke="#F1D592" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="138" y1="180" x2="138" y2="199" stroke="#F1D592" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="148" y1="180" x2="148" y2="196" stroke="#F1D592" stroke-width="3.2" stroke-linecap="round" />
+</svg>

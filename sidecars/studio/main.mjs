@@ -1,0 +1,625 @@
+/**
+ * AmpTailor Studio — Full-Screen Sidecar Backend
+ *
+ * Thin, zero-duplication layer over Antigravity's native `product.v1.ConversationService`,
+ * `agentapi`, and live `brain/<convId>/.system_generated/logs/transcript.jsonl`.
+ *
+ * Every conversation created or linked here is a real first-class Antigravity
+ * conversation tagged `"amptailor"`, appearing both in AmpTailor's session rail
+ * and in Antigravity's own conversation session manager & history.
+ */
+
+import { execFile } from 'node:child_process';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const LOGO_PATH = resolvePath(__dirname, '..', '..', 'assets', 'logo.svg');
+
+const STATIC_FILES = {
+  '/styles.css': [join(__dirname, 'styles.css'), 'text/css; charset=utf-8'],
+  '/app.js': [join(__dirname, 'app.js'), 'application/javascript; charset=utf-8'],
+  '/logo.svg': [LOGO_PATH, 'image/svg+xml'],
+};
+
+const VALID_CONV_ID_RE = /^[A-Za-z0-9_./@-]{8,180}$/;
+
+function resolveAppDataDir() {
+  if (process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR) {
+    return process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR;
+  }
+  const execData = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || '';
+  if (execData) {
+    for (let d = execData; d !== dirname(d); d = dirname(d)) {
+      if (basename(d) === 'sidecar_data') {
+        return dirname(d);
+      }
+    }
+  }
+  return join(homedir(), '.gemini', 'antigravity');
+}
+
+function getSafeConvLogsDir(conversationId) {
+  if (
+    typeof conversationId !== 'string' ||
+    !VALID_CONV_ID_RE.test(conversationId) ||
+    conversationId.includes('..')
+  ) {
+    return null;
+  }
+  const brainRoot = resolvePath(resolveAppDataDir(), 'brain');
+  const target = resolvePath(brainRoot, ...conversationId.split('/'), '.system_generated', 'logs');
+  if (!target.startsWith(brainRoot + sep)) return null;
+  return target;
+}
+
+// ---------------------------------------------------------------------------
+// Native Connect HTTP+JSON Client (`product.v1.ConversationService`)
+// ---------------------------------------------------------------------------
+
+function callConversationService(method, payload = {}) {
+  const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS || '';
+  const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN || '';
+  if (!lsAddress || !csrfToken) {
+    return Promise.reject(
+      new Error('Missing ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN in sidecar environment.')
+    );
+  }
+
+  const lastColon = lsAddress.lastIndexOf(':');
+  const hostname = lastColon > 0 ? lsAddress.slice(0, lastColon) : '127.0.0.1';
+  const port = lastColon > 0 ? parseInt(lsAddress.slice(lastColon + 1), 10) : 5387;
+  const bodyStr = JSON.stringify(payload);
+
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        hostname,
+        port,
+        path: `/product.v1.ConversationService/${method}`,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Connect-Protocol-Version': '1',
+          'x-antigravity-csrf-token': csrfToken,
+          'Content-Length': Buffer.byteLength(bodyStr),
+        },
+        timeout: 10000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf-8');
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              resolve(raw.trim() ? JSON.parse(raw) : {});
+            } catch (e) {
+              reject(new Error(`Invalid JSON from ConversationService/${method}: ${e.message}`));
+            }
+          } else {
+            reject(
+              new Error(`ConversationService/${method} HTTP ${res.statusCode}: ${raw.slice(0, 280)}`)
+            );
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error(`ConversationService/${method} timed out`)));
+    req.on('error', reject);
+    req.write(bodyStr);
+    req.end();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Send Real User Turn via Official `agentapi send-message --as-user`
+// ---------------------------------------------------------------------------
+
+function sendUserMessageToAgent(conversationId, message, { model, projectId } = {}) {
+  const exe = process.env.ANTIGRAVITY_AGENTAPI_EXE || '';
+  const file = exe || 'agentapi';
+  const args = [];
+  if (exe) args.push('agentapi');
+  args.push('send-message', '--as-user');
+  if (model && model !== 'default') {
+    args.push(`--model=${model}`);
+  }
+  args.push(conversationId, message);
+
+  const env = { ...process.env };
+  env.ANTIGRAVITY_PROJECT_ID =
+    projectId || process.env.ANTIGRAVITY_PROJECT_ID || 'outside-of-project';
+
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { encoding: 'utf-8', timeout: 15000, env }, (err, stdout, stderr) => {
+      if (err) {
+        reject(new Error((stderr && stderr.trim()) || err.message));
+        return;
+      }
+      try {
+        resolve(stdout.trim() ? JSON.parse(stdout) : { ok: true });
+      } catch {
+        resolve({ ok: true });
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Live Transcript Reader (`transcript.jsonl` + `transcript_full.jsonl` fallback)
+// ---------------------------------------------------------------------------
+
+function cleanUserText(raw) {
+  if (typeof raw !== 'string') return '';
+  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(raw);
+  if (m) return m[1].trim();
+  return raw
+    .replace(/<CONTEXT_SUMMARY>[\s\S]*?<\/CONTEXT_SUMMARY>/gi, '')
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+    .trim();
+}
+
+function readFullLineAt(fullPath, targetLineIdx) {
+  if (!existsSync(fullPath)) return null;
+  try {
+    const content = readFileSync(fullPath, 'utf-8');
+    let start = 0;
+    let lineNo = 0;
+    while (start < content.length) {
+      let end = content.indexOf('\n', start);
+      if (end === -1) end = content.length;
+      if (lineNo === targetLineIdx) {
+        return JSON.parse(content.slice(start, end));
+      }
+      lineNo++;
+      start = end + 1;
+    }
+  } catch {}
+  return null;
+}
+
+function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) {
+  const logsDir = getSafeConvLogsDir(conversationId);
+  if (!logsDir) {
+    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+  }
+
+  const compactPath = join(logsDir, 'transcript.jsonl');
+  const fullPath = join(logsDir, 'transcript_full.jsonl');
+  if (!existsSync(compactPath)) {
+    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+  }
+
+  let st;
+  try {
+    st = statSync(compactPath);
+  } catch {
+    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+  }
+
+  let rawText = '';
+  let skippedPrefix = false;
+  const MAX_READ_BYTES = 1536 * 1024;
+  try {
+    if (st.size > MAX_READ_BYTES) {
+      const fd = openSync(compactPath, 'r');
+      try {
+        const buf = Buffer.alloc(MAX_READ_BYTES);
+        readSync(fd, buf, 0, MAX_READ_BYTES, st.size - MAX_READ_BYTES);
+        rawText = buf.toString('utf-8');
+        const firstNl = rawText.indexOf('\n');
+        if (firstNl !== -1) rawText = rawText.slice(firstNl + 1);
+        skippedPrefix = true;
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      rawText = readFileSync(compactPath, 'utf-8');
+    }
+  } catch {
+    return { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: Math.round(st.mtimeMs) };
+  }
+
+  const lines = rawText.split('\n').filter((l) => l.trim().length > 0);
+  const messages = [];
+  let latestFocus = '';
+  let latestSteps = [];
+  let pendingTools = [];
+  let lastStepIndex = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    let step;
+    try {
+      step = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (typeof step.step_index === 'number') {
+      lastStepIndex = step.step_index;
+    }
+
+    if (step.type === 'USER_INPUT') {
+      let rawContent = step.content || '';
+      if (
+        !skippedPrefix &&
+        Array.isArray(step.truncated_fields) &&
+        step.truncated_fields.includes('content')
+      ) {
+        const fullStep = readFullLineAt(fullPath, i);
+        if (fullStep && typeof fullStep.content === 'string') {
+          rawContent = fullStep.content;
+        }
+      }
+      const text = cleanUserText(rawContent);
+      if (text) {
+        pendingTools = [];
+        latestFocus = '';
+        messages.push({
+          id: `step-${step.step_index ?? i}`,
+          role: 'user',
+          text,
+          createdAt: step.created_at || '',
+        });
+      }
+    } else if (step.type === 'PLANNER_RESPONSE') {
+      if (Array.isArray(step.tool_calls)) {
+        for (const tc of step.tool_calls) {
+          if (!tc || typeof tc.name !== 'string') continue;
+          if (tc.name === 'update_focus' && tc.args?.focus) {
+            latestFocus = String(tc.args.focus).replace(/^"|"$/g, '');
+          } else if (tc.name === 'update_steps' && Array.isArray(tc.args?.steps)) {
+            latestSteps = tc.args.steps;
+          } else {
+            const label =
+              (tc.args?.toolSummary && String(tc.args.toolSummary).replace(/^"|"$/g, '')) ||
+              tc.name;
+            pendingTools.push(label);
+          }
+        }
+      }
+
+      let replyText = typeof step.content === 'string' ? step.content.trim() : '';
+      if (
+        replyText &&
+        !skippedPrefix &&
+        Array.isArray(step.truncated_fields) &&
+        step.truncated_fields.includes('content')
+      ) {
+        const fullStep = readFullLineAt(fullPath, i);
+        if (fullStep && typeof fullStep.content === 'string') {
+          replyText = fullStep.content.trim();
+        }
+      }
+
+      if (replyText) {
+        messages.push({
+          id: `step-${step.step_index ?? i}`,
+          role: 'assistant',
+          text: replyText,
+          model: step.model || '',
+          createdAt: step.created_at || '',
+          toolsUsed: pendingTools.slice(-6),
+        });
+        pendingTools = [];
+      }
+    }
+  }
+
+  return {
+    messages: messages.slice(-maxMessages),
+    focus: latestFocus,
+    steps: latestSteps,
+    activeTools: pendingTools.slice(-5),
+    stepCount: lastStepIndex + 1,
+    mtimeMs: Math.round(st.mtimeMs),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Conversation Normalization & Business Logic
+// ---------------------------------------------------------------------------
+
+function normalizeConversation(c) {
+  const metaTags = Array.isArray(c?.metadata?.tags) ? c.metadata.tags : [];
+  const annTags = Array.isArray(c?.annotations?.tags) ? c.annotations.tags : [];
+  const allTags = Array.from(new Set([...metaTags, ...annTags])).filter(
+    (t) => typeof t === 'string' && t.trim()
+  );
+  const isAmpTailor = allTags.some((t) => t.toLowerCase() === 'amptailor');
+  const title =
+    (c?.annotations?.title && c.annotations.title.trim()) ||
+    (c?.state?.summary && c.state.summary.trim().slice(0, 76)) ||
+    'Untitled Fitting Session';
+
+  return {
+    id: c.id,
+    title,
+    summary: c?.state?.summary || '',
+    runState: c?.state?.runState || 'RUN_STATE_IDLE',
+    updateTime: c?.state?.updateTime || c?.metadata?.createTime || '',
+    createTime: c?.metadata?.createTime || '',
+    projectId: c?.metadata?.projectId || '',
+    archived: Boolean(c?.annotations?.archived),
+    pinned: Boolean(c?.annotations?.pinned),
+    starred: Boolean(c?.annotations?.starred),
+    tags: allTags,
+    isAmpTailor,
+  };
+}
+
+async function handleListConversations(data = {}) {
+  const filterMode = data.filter === 'all' ? 'all' : 'amptailor';
+  const showArchived = data.archived === '1' || data.archived === 'true' || data.archived === true;
+
+  const resp = await callConversationService('ListConversations', {
+    pageSize: 100,
+    includeArchived: true,
+  });
+  const raw = Array.isArray(resp?.conversations) ? resp.conversations : [];
+  const topLevel = raw
+    .filter((c) => c && c.id && !c?.metadata?.parentConversationId)
+    .map(normalizeConversation);
+
+  const ampTailorActiveCount = topLevel.filter((c) => c.isAmpTailor && !c.archived).length;
+  const ampTailorArchivedCount = topLevel.filter((c) => c.isAmpTailor && c.archived).length;
+  const runningCount = topLevel.filter(
+    (c) => (filterMode === 'all' || c.isAmpTailor) && !c.archived && c.runState === 'RUN_STATE_RUNNING'
+  ).length;
+
+  const visible = topLevel.filter((c) => {
+    if (filterMode === 'amptailor' && !c.isAmpTailor) return false;
+    if (showArchived ? !c.archived : c.archived) return false;
+    return true;
+  });
+
+  visible.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return String(b.updateTime).localeCompare(String(a.updateTime));
+  });
+
+  return {
+    ok: true,
+    filterMode,
+    showArchived,
+    conversations: visible,
+    ampTailorActiveCount,
+    ampTailorArchivedCount,
+    totalJetskiCount: topLevel.filter((c) => !c.archived).length,
+    runningCount,
+  };
+}
+
+async function handleGetConversation(data = {}) {
+  const convId = String(data.id || data.conversationId || '').trim();
+  if (!convId || !VALID_CONV_ID_RE.test(convId)) {
+    return { ok: false, error: 'Valid conversation id is required' };
+  }
+
+  const raw = await callConversationService('GetConversation', { conversationId: convId });
+  const conversation = normalizeConversation(raw);
+
+  const logsDir = getSafeConvLogsDir(convId);
+  const compactPath = logsDir ? join(logsDir, 'transcript.jsonl') : '';
+  let curMtime = 0;
+  try {
+    if (compactPath && existsSync(compactPath)) {
+      curMtime = Math.round(statSync(compactPath).mtimeMs);
+    }
+  } catch {}
+
+  const knownMtime = Number(data.knownMtime || 0);
+  const knownRunState = String(data.knownRunState || '');
+  if (knownMtime > 0 && knownMtime === curMtime && knownRunState === conversation.runState) {
+    return {
+      ok: true,
+      unchanged: true,
+      conversation,
+      mtimeMs: curMtime,
+    };
+  }
+
+  const transcript = readConversationTranscript(convId);
+  return {
+    ok: true,
+    unchanged: false,
+    conversation,
+    ...transcript,
+  };
+}
+
+async function handleCreateConversation(data = {}) {
+  const title = typeof data.title === 'string' ? data.title.trim() : '';
+  const initialMessage = typeof data.initialMessage === 'string' ? data.initialMessage.trim() : '';
+  const model = typeof data.model === 'string' && data.model !== 'default' ? data.model.trim() : '';
+  const envProj = process.env.ANTIGRAVITY_PROJECT_ID || '';
+
+  const payload = {
+    tags: ['amptailor'],
+  };
+  if (title) payload.title = title;
+  if (model) payload.model = model;
+  if (envProj && envProj !== 'outside-of-project') {
+    payload.projectId = envProj;
+  }
+  if (initialMessage) {
+    payload.prompt = [{ text: initialMessage }];
+  }
+
+  const created = await callConversationService('CreateConversation', payload);
+  const rawConv = created?.conversation || created;
+  if (rawConv?.id) {
+    try {
+      await callConversationService('UpdateConversation', {
+        conversationId: rawConv.id,
+        annotations: {
+          ...(title ? { title } : {}),
+          tags: ['amptailor'],
+        },
+      });
+    } catch {}
+  }
+
+  const conversation = normalizeConversation(rawConv);
+  conversation.isAmpTailor = true;
+  if (!conversation.tags.includes('amptailor')) conversation.tags.push('amptailor');
+  const transcript = rawConv?.id
+    ? readConversationTranscript(rawConv.id)
+    : { messages: [], focus: '', steps: [], activeTools: [], stepCount: 0, mtimeMs: 0 };
+
+  return {
+    ok: true,
+    conversation,
+    ...transcript,
+  };
+}
+
+async function handleSendMessage(data = {}) {
+  const convId = String(data.conversationId || '').trim();
+  const message = String(data.message || '').trim();
+  const model = typeof data.model === 'string' ? data.model.trim() : '';
+  if (!convId || !VALID_CONV_ID_RE.test(convId)) {
+    throw new Error('Invalid conversationId');
+  }
+  if (!message) {
+    throw new Error('Message cannot be empty');
+  }
+
+  // Look up conversation projectId & tags first so send-message works across any project
+  let convProjectId = '';
+  try {
+    const existing = await callConversationService('GetConversation', { conversationId: convId });
+    convProjectId = existing?.metadata?.projectId || '';
+    const prevTags = Array.isArray(existing?.annotations?.tags) ? existing.annotations.tags : [];
+    const metaTags = Array.isArray(existing?.metadata?.tags) ? existing.metadata.tags : [];
+    if (!prevTags.includes('amptailor') && !metaTags.includes('amptailor')) {
+      await callConversationService('UpdateConversation', {
+        conversationId: convId,
+        annotations: { tags: Array.from(new Set([...prevTags, 'amptailor'])) },
+      });
+    }
+  } catch {}
+
+  await sendUserMessageToAgent(convId, message, { model, projectId: convProjectId });
+  return { ok: true, conversationId: convId };
+}
+
+async function handleUpdateConversation(data = {}) {
+  const convId = String(data.conversationId || '').trim();
+  if (!convId || !VALID_CONV_ID_RE.test(convId)) {
+    throw new Error('Invalid conversationId');
+  }
+
+  const annotations = {};
+  if (typeof data.title === 'string') annotations.title = data.title.trim();
+  if (typeof data.archived === 'boolean') annotations.archived = data.archived;
+  if (typeof data.pinned === 'boolean') annotations.pinned = data.pinned;
+  if (typeof data.starred === 'boolean') annotations.starred = data.starred;
+
+  if (data.linkToAmpTailor === true || data.unlinkFromAmpTailor === true) {
+    const existing = await callConversationService('GetConversation', { conversationId: convId });
+    const prevTags = Array.isArray(existing?.annotations?.tags) ? existing.annotations.tags : [];
+    if (data.linkToAmpTailor) {
+      annotations.tags = Array.from(new Set([...prevTags, 'amptailor']));
+    } else {
+      annotations.tags = prevTags.filter((t) => String(t).toLowerCase() !== 'amptailor');
+    }
+  }
+
+  const updated = await callConversationService('UpdateConversation', {
+    conversationId: convId,
+    annotations,
+  });
+
+  return {
+    ok: true,
+    conversation: normalizeConversation(updated),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Server Bootstrap: Native `sidecar_sdk` Runtime OR Standalone QA Mode
+// ---------------------------------------------------------------------------
+
+const standaloneArg = process.argv.find((a) => a.startsWith('--standalone-port='));
+
+if (!standaloneArg) {
+  const { SidecarApp, Response } = await import('sidecar_sdk');
+  const app = new SidecarApp();
+
+  app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+  for (const [route, [filePath, mime]] of Object.entries(STATIC_FILES)) {
+    app.page(
+      route,
+      () =>
+        new Response(readFileSync(filePath), {
+          contentType: mime,
+          headers: { 'Cache-Control': 'no-store' },
+        })
+    );
+  }
+
+  app.api('/api/conversations', handleListConversations, 'GET');
+  app.api('/api/conversation', handleGetConversation, 'GET');
+  app.api('/api/conversations/create', handleCreateConversation, 'POST');
+  app.api('/api/conversations/send', handleSendMessage, 'POST');
+  app.api('/api/conversations/update', handleUpdateConversation, 'POST');
+
+  app.run();
+} else {
+  // Local loopback QA mode (127.0.0.1 only) for automated headless visual verification
+  const port = parseInt(standaloneArg.split('=')[1], 10) || 18940;
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, `http://127.0.0.1:${port}`);
+    if (req.method === 'GET' && u.pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+      return;
+    }
+    if (req.method === 'GET' && u.pathname === '/preload.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end('window.sidecar = window.sidecar || { fetch: window.fetch.bind(window), ui: {} };');
+      return;
+    }
+    if (req.method === 'GET' && STATIC_FILES[u.pathname]) {
+      const [fp, mime] = STATIC_FILES[u.pathname];
+      res.writeHead(200, { 'Content-Type': mime });
+      res.end(readFileSync(fp));
+      return;
+    }
+
+    const routes = {
+      'GET /api/conversations': handleListConversations,
+      'GET /api/conversation': handleGetConversation,
+      'POST /api/conversations/create': handleCreateConversation,
+      'POST /api/conversations/send': handleSendMessage,
+      'POST /api/conversations/update': handleUpdateConversation,
+    };
+    const handler = routes[`${req.method} ${u.pathname}`];
+    if (!handler) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', async () => {
+      try {
+        const data = Object.fromEntries(u.searchParams.entries());
+        if (body) Object.assign(data, JSON.parse(body));
+        const out = await handler(data);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(out));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+  });
+  srv.listen(port, '127.0.0.1', () => {
+    console.log(`[amptailor-qa] listening on 127.0.0.1:${port}`);
+  });
+}

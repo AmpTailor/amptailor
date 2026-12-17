@@ -1,0 +1,26 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "AmpTailor",
+  "description": "Full-screen AmpTailor studio workspace managing native Antigravity conversations alongside a 50/50 studio workbench stage.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": true
+  },
+  "ui_config": {
+    "display_name": "AmpTailor",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_FULL_PANE",
+        "title": "AmpTailor"
+      },
+      {
+        "path": "/?surface=aux",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "AmpTailor Bench"
+      }
+    ]
+  }
+}
