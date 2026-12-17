@@ -142,13 +142,19 @@ const TOOLS = [
     },
   },
   {
+    name: 'list_models',
+    title: 'List Available Models & Effort Levels',
+    description: 'Fetch live Antigravity model families and thinking-effort variants.',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'list_sessions',
     title: 'List AmpTailor Conversations',
-    description: 'List active or archived AmpTailor and Antigravity conversations.',
+    description: 'List active or archived AmpTailor conversations.',
     inputSchema: {
       type: 'object',
       properties: {
-        filterMode: { type: 'string', enum: ['amptailor', 'all'] },
         includeArchived: { type: 'boolean' },
       },
     },
@@ -221,7 +227,10 @@ const TOOLS = [
 async function handleToolCall(name, args = {}) {
   if (name === 'open_amptailor') {
     try {
-      const list = await callSidecar('GET', '/api/conversations?filter=amptailor&archived=0');
+      const [list, modelsCatalog] = await Promise.all([
+        callSidecar('GET', '/api/conversations?archived=0'),
+        callSidecar('GET', '/api/models'),
+      ]);
       const targetId =
         args.conversationId ||
         (Array.isArray(list.conversations) && list.conversations.length > 0
@@ -244,6 +253,7 @@ async function handleToolCall(name, args = {}) {
         structuredContent: {
           ok: true,
           ...list,
+          modelsCatalog,
           active,
         },
       };
@@ -255,12 +265,19 @@ async function handleToolCall(name, args = {}) {
     }
   }
 
-  if (name === 'list_sessions') {
-    const filter = args.filterMode === 'all' ? 'all' : 'amptailor';
-    const arch = args.includeArchived ? '1' : '0';
-    const data = await callSidecar('GET', `/api/conversations?filter=${filter}&archived=${arch}`);
+  if (name === 'list_models') {
+    const data = await callSidecar('GET', '/api/models');
     return {
-      content: [{ type: 'text', text: `Listed ${data.conversations?.length ?? 0} conversations.` }],
+      content: [{ type: 'text', text: `Loaded ${data.families?.length ?? 0} model families.` }],
+      structuredContent: data,
+    };
+  }
+
+  if (name === 'list_sessions') {
+    const arch = args.includeArchived ? '1' : '0';
+    const data = await callSidecar('GET', `/api/conversations?archived=${arch}`);
+    return {
+      content: [{ type: 'text', text: `Listed ${data.conversations?.length ?? 0} AmpTailor conversations.` }],
       structuredContent: data,
     };
   }

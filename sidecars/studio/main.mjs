@@ -57,10 +57,10 @@ function getSafeConvLogsDir(conversationId) {
 }
 
 // ---------------------------------------------------------------------------
-// Native Connect HTTP+JSON Client (`product.v1.ConversationService`)
+// Native Connect HTTP+JSON Client (`ConversationService` & `LanguageServerService`)
 // ---------------------------------------------------------------------------
 
-function callConversationService(method, payload = {}) {
+function callLanguageServerRpc(servicePath, payload = {}) {
   const lsAddress = process.env.ANTIGRAVITY_LS_ADDRESS || '';
   const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN || '';
   if (!lsAddress || !csrfToken) {
@@ -79,12 +79,13 @@ function callConversationService(method, payload = {}) {
       {
         hostname,
         port,
-        path: `/product.v1.ConversationService/${method}`,
+        path: servicePath,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Connect-Protocol-Version': '1',
           'x-antigravity-csrf-token': csrfToken,
+          'x-codeium-csrf-token': csrfToken,
           'Content-Length': Buffer.byteLength(bodyStr),
         },
         timeout: 10000,
@@ -98,21 +99,325 @@ function callConversationService(method, payload = {}) {
             try {
               resolve(raw.trim() ? JSON.parse(raw) : {});
             } catch (e) {
-              reject(new Error(`Invalid JSON from ConversationService/${method}: ${e.message}`));
+              reject(new Error(`Invalid JSON from ${servicePath}: ${e.message}`));
             }
           } else {
-            reject(
-              new Error(`ConversationService/${method} HTTP ${res.statusCode}: ${raw.slice(0, 280)}`)
-            );
+            reject(new Error(`${servicePath} HTTP ${res.statusCode}: ${raw.slice(0, 280)}`));
           }
         });
       }
     );
-    req.on('timeout', () => req.destroy(new Error(`ConversationService/${method} timed out`)));
+    req.on('timeout', () => req.destroy(new Error(`${servicePath} timed out`)));
     req.on('error', reject);
     req.write(bodyStr);
     req.end();
   });
+}
+
+function callConversationService(method, payload = {}) {
+  return callLanguageServerRpc(`/product.v1.ConversationService/${method}`, payload);
+}
+
+// ---------------------------------------------------------------------------
+// Live Model & Thinking-Effort Catalog (`LanguageServerService/GetUserStatus`)
+// ---------------------------------------------------------------------------
+
+let cachedModelsCatalog = null;
+let cachedModelsAt = 0;
+
+function normalizeEffortDisplay(suffix, displayName) {
+  const s = String(suffix || '').toLowerCase();
+  if (s === 'xhigh') return { label: displayName || 'Extra High', shortLabel: 'Extra' };
+  if (s === 'high') return { label: displayName || 'High', shortLabel: 'High' };
+  if (s === 'medium') return { label: displayName || 'Medium', shortLabel: 'Medium' };
+  if (s === 'low') return { label: displayName || 'Low', shortLabel: 'Low' };
+  const clean = displayName || suffix || 'Default';
+  return { label: clean, shortLabel: clean };
+}
+
+function buildModelsCatalogFromStatus(resp) {
+  const mcfg = resp?.userStatus?.cascadeModelConfigData || {};
+  const configs = Array.isArray(mcfg.clientModelConfigs) ? mcfg.clientModelConfigs : [];
+  const grouped = mcfg.groupedModels && typeof mcfg.groupedModels === 'object' ? mcfg.groupedModels : {};
+  const defaultPlaceholder = mcfg?.defaultOverrideModelConfig?.modelOrAlias?.model || '';
+
+  const byModelId = new Map();
+  const byLabel = new Map();
+  let defaultModelId = '';
+
+  for (const c of configs) {
+    if (!c || !c.modelId) continue;
+    byModelId.set(c.modelId, c);
+    if (c.label) byLabel.set(c.label, c);
+    if (defaultPlaceholder && c?.modelOrAlias?.model === defaultPlaceholder) {
+      defaultModelId = c.modelId;
+    }
+  }
+
+  // Determine Antigravity's recommended sort order of model labels
+  const sortedLabels = [];
+  const sorts = Array.isArray(mcfg.clientModelSorts) ? mcfg.clientModelSorts : [];
+  for (const s of sorts) {
+    for (const g of s?.groups || []) {
+      for (const lbl of g?.modelLabels || []) {
+        if (!sortedLabels.includes(lbl)) sortedLabels.push(lbl);
+      }
+    }
+  }
+  for (const c of configs) {
+    if (c?.label && !sortedLabels.includes(c.label)) sortedLabels.push(c.label);
+  }
+
+  const orderedConfigs = sortedLabels
+    .map((lbl) => byLabel.get(lbl))
+    .filter(Boolean);
+
+  if (!defaultModelId && orderedConfigs.length > 0) {
+    defaultModelId = orderedConfigs[0].modelId;
+  }
+
+  const groupKeysDesc = Object.keys(grouped).sort((a, b) => b.length - a.length);
+  const familiesMap = new Map();
+  const familyOrder = [];
+
+  function ensureFamily(id, init) {
+    if (!familiesMap.has(id)) {
+      familiesMap.set(id, init);
+      familyOrder.push(id);
+    }
+    return familiesMap.get(id);
+  }
+
+  for (const cfg of orderedConfigs) {
+    const modelId = cfg.modelId;
+    const label = cfg.label || modelId;
+    const provider = modelId.startsWith('claude') ? 'claude' : 'gemini';
+    const remainingFraction =
+      typeof cfg?.quotaInfo?.remainingFraction === 'number' ? cfg.quotaInfo.remainingFraction : null;
+
+    // 1. Check official `groupedModels` families (Gemini 4 Neon/Carbon/Hydrogen, Claude Opus/Sonnet, etc.)
+    const matchedGroupKey = groupKeysDesc.find((gk) => modelId === gk || modelId.startsWith(`${gk}-`));
+    if (matchedGroupKey) {
+      const gInfo = grouped[matchedGroupKey];
+      const fam = ensureFamily(matchedGroupKey, {
+        id: matchedGroupKey,
+        label: gInfo.displayName || matchedGroupKey,
+        provider,
+        tagTitle: cfg.tagTitle || '',
+        description: cfg.tagDescription || '',
+        submenuLabel: 'Thinking Effort',
+        firstSeenModelId: modelId,
+        efforts: [],
+      });
+      if (!fam.tagTitle && cfg.tagTitle) fam.tagTitle = cfg.tagTitle;
+      if (!fam.description && cfg.tagDescription) fam.description = cfg.tagDescription;
+      continue;
+    }
+
+    // 2. Check Orchestrator planner variants (`Orchestrator (Neon)`, `Orchestrator (Carbon)`, etc.)
+    const orchMatch = /^Orchestrator\s*\((.+)\)$/i.exec(label);
+    if (orchMatch || modelId.includes('orchestrator')) {
+      const plannerName = orchMatch ? orchMatch[1].trim() : label;
+      const fam = ensureFamily('orchestrator', {
+        id: 'orchestrator',
+        label: 'Orchestrator',
+        provider: 'orchestrator',
+        tagTitle: cfg.tagTitle || '',
+        description: cfg.tagDescription || 'Pairs a planner model with a faster executor model',
+        submenuLabel: 'Planner Model',
+        firstSeenModelId: modelId,
+        efforts: [],
+      });
+      fam.efforts.push({
+        modelId,
+        effortKey: plannerName.toLowerCase(),
+        label: plannerName,
+        shortLabel: plannerName,
+        fullLabel: label,
+        remainingFraction,
+      });
+      continue;
+    }
+
+    // 3. Fallback: standalone or `(Low|Medium|High|XHigh)` suffixed model
+    const parenMatch = /^(.+?)\s*\((Low|Medium|High|XHigh|Extra(?:\s+High)?)\)$/i.exec(label);
+    if (parenMatch) {
+      const baseName = parenMatch[1].trim();
+      const effRaw = parenMatch[2].trim();
+      const famId = baseName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const norm = normalizeEffortDisplay(effRaw.toLowerCase(), effRaw);
+      const fam = ensureFamily(famId, {
+        id: famId,
+        label: baseName,
+        provider,
+        tagTitle: cfg.tagTitle || '',
+        description: cfg.tagDescription || '',
+        submenuLabel: 'Thinking Effort',
+        firstSeenModelId: modelId,
+        efforts: [],
+      });
+      fam.efforts.push({
+        modelId,
+        effortKey: effRaw.toLowerCase(),
+        label: norm.label,
+        shortLabel: norm.shortLabel,
+        fullLabel: label,
+        remainingFraction,
+      });
+    } else {
+      ensureFamily(modelId, {
+        id: modelId,
+        label,
+        provider,
+        tagTitle: cfg.tagTitle || '',
+        description: cfg.tagDescription || '',
+        submenuLabel: '',
+        firstSeenModelId: modelId,
+        efforts: [
+          {
+            modelId,
+            effortKey: 'default',
+            label: 'Standard',
+            shortLabel: '',
+            fullLabel: label,
+            remainingFraction,
+          },
+        ],
+      });
+    }
+  }
+
+  // Populate efforts for official `groupedModels` in canonical Low -> Medium -> High -> Extra High order
+  for (const gk of Object.keys(grouped)) {
+    const fam = familiesMap.get(gk);
+    if (!fam) continue;
+    const levels = Array.isArray(grouped[gk]?.supportedThinkingLevels)
+      ? grouped[gk].supportedThinkingLevels
+      : [];
+    for (const lvl of levels) {
+      const suffix = lvl.thinkingSuffix;
+      const candidateId = `${gk}-${suffix}`;
+      const cfg = byModelId.get(candidateId);
+      if (!cfg) continue;
+      const norm = normalizeEffortDisplay(suffix, lvl.thinkingDisplayName);
+      fam.efforts.push({
+        modelId: cfg.modelId,
+        effortKey: suffix,
+        label: norm.label,
+        shortLabel: norm.shortLabel,
+        fullLabel: cfg.label || `${fam.label} (${norm.shortLabel})`,
+        remainingFraction:
+          typeof cfg?.quotaInfo?.remainingFraction === 'number'
+            ? cfg.quotaInfo.remainingFraction
+            : null,
+      });
+    }
+  }
+
+  const families = familyOrder
+    .map((id) => familiesMap.get(id))
+    .filter((f) => f && f.efforts.length > 0)
+    .map((f) => {
+      const hasDefault = f.efforts.some((e) => e.modelId === defaultModelId);
+      const firstSeen = f.efforts.find((e) => e.modelId === f.firstSeenModelId);
+      const highOrMed =
+        f.efforts.find((e) => e.effortKey === 'high') ||
+        f.efforts.find((e) => e.effortKey === 'medium');
+      const preferred = hasDefault
+        ? defaultModelId
+        : firstSeen && firstSeen.effortKey !== 'low'
+          ? firstSeen.modelId
+          : (highOrMed?.modelId || firstSeen?.modelId || f.efforts[f.efforts.length - 1].modelId);
+      return {
+        id: f.id,
+        label: f.label,
+        provider: f.provider,
+        tagTitle: f.tagTitle,
+        description: f.description,
+        submenuLabel: f.submenuLabel,
+        defaultModelId: preferred,
+        efforts: f.efforts,
+      };
+    });
+
+  return {
+    ok: true,
+    defaultModelId: defaultModelId || (families[0]?.defaultModelId ?? 'pro'),
+    families,
+  };
+}
+
+async function handleListModels() {
+  const now = Date.now();
+  if (cachedModelsCatalog && now - cachedModelsAt < 45000) {
+    return cachedModelsCatalog;
+  }
+  try {
+    const resp = await callLanguageServerRpc(
+      '/exa.language_server_pb.LanguageServerService/GetUserStatus',
+      {}
+    );
+    const catalog = buildModelsCatalogFromStatus(resp);
+    if (catalog.families.length > 0) {
+      cachedModelsCatalog = catalog;
+      cachedModelsAt = now;
+      return catalog;
+    }
+  } catch (err) {
+    console.error('[amptailor] GetUserStatus model fetch fallback:', err.message);
+  }
+  return (
+    cachedModelsCatalog || {
+      ok: true,
+      defaultModelId: 'gemini-4-neon-high',
+      families: [
+        {
+          id: 'gemini-4-neon',
+          label: 'Gemini 4 Neon',
+          provider: 'gemini',
+          tagTitle: 'New',
+          description: 'For most deep reasoning and complex problems',
+          submenuLabel: 'Thinking Effort',
+          defaultModelId: 'gemini-4-neon-high',
+          efforts: [
+            { modelId: 'gemini-4-neon-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Neon (Low)' },
+            { modelId: 'gemini-4-neon-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Neon (Medium)' },
+            { modelId: 'gemini-4-neon-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Neon (High)' },
+            { modelId: 'gemini-4-neon-xhigh', effortKey: 'xhigh', label: 'Extra High', shortLabel: 'Extra', fullLabel: 'Gemini 4 Neon (XHigh)' },
+          ],
+        },
+        {
+          id: 'gemini-4-carbon',
+          label: 'Gemini 4 Carbon',
+          provider: 'gemini',
+          tagTitle: '',
+          description: 'For your hardest, long-horizon tasks',
+          submenuLabel: 'Thinking Effort',
+          defaultModelId: 'gemini-4-carbon-high',
+          efforts: [
+            { modelId: 'gemini-4-carbon-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Carbon (Low)' },
+            { modelId: 'gemini-4-carbon-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Carbon (Medium)' },
+            { modelId: 'gemini-4-carbon-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Carbon (High)' },
+          ],
+        },
+        {
+          id: 'gemini-4-hydrogen',
+          label: 'Gemini 4 Hydrogen',
+          provider: 'gemini',
+          tagTitle: '',
+          description: 'For speed and efficiency in execution tasks',
+          submenuLabel: 'Thinking Effort',
+          defaultModelId: 'gemini-4-hydrogen-high',
+          efforts: [
+            { modelId: 'gemini-4-hydrogen-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Hydrogen (Low)' },
+            { modelId: 'gemini-4-hydrogen-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Hydrogen (Medium)' },
+            { modelId: 'gemini-4-hydrogen-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Hydrogen (High)' },
+            { modelId: 'gemini-4-hydrogen-xhigh', effortKey: 'xhigh', label: 'Extra High', shortLabel: 'Extra', fullLabel: 'Gemini 4 Hydrogen (XHigh)' },
+          ],
+        },
+      ],
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -230,6 +535,7 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
   let latestSteps = [];
   let pendingTools = [];
   let lastStepIndex = 0;
+  let lastModel = '';
 
   for (let i = 0; i < lines.length; i++) {
     let step;
@@ -240,6 +546,9 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
     }
     if (typeof step.step_index === 'number') {
       lastStepIndex = step.step_index;
+    }
+    if (step.type === 'PLANNER_RESPONSE' && typeof step.model === 'string' && step.model.trim()) {
+      lastModel = step.model.trim();
     }
 
     if (step.type === 'USER_INPUT') {
@@ -316,6 +625,7 @@ function readConversationTranscript(conversationId, { maxMessages = 150 } = {}) 
     activeTools: pendingTools.slice(-5),
     stepCount: lastStepIndex + 1,
     mtimeMs: Math.round(st.mtimeMs),
+    lastModel,
   };
 }
 
@@ -352,7 +662,6 @@ function normalizeConversation(c) {
 }
 
 async function handleListConversations(data = {}) {
-  const filterMode = data.filter === 'all' ? 'all' : 'amptailor';
   const showArchived = data.archived === '1' || data.archived === 'true' || data.archived === true;
 
   const resp = await callConversationService('ListConversations', {
@@ -360,21 +669,19 @@ async function handleListConversations(data = {}) {
     includeArchived: true,
   });
   const raw = Array.isArray(resp?.conversations) ? resp.conversations : [];
-  const topLevel = raw
+  // Strictly scope to AmpTailor conversations only
+  const ampTailorConvs = raw
     .filter((c) => c && c.id && !c?.metadata?.parentConversationId)
-    .map(normalizeConversation);
+    .map(normalizeConversation)
+    .filter((c) => c.isAmpTailor);
 
-  const ampTailorActiveCount = topLevel.filter((c) => c.isAmpTailor && !c.archived).length;
-  const ampTailorArchivedCount = topLevel.filter((c) => c.isAmpTailor && c.archived).length;
-  const runningCount = topLevel.filter(
-    (c) => (filterMode === 'all' || c.isAmpTailor) && !c.archived && c.runState === 'RUN_STATE_RUNNING'
+  const ampTailorActiveCount = ampTailorConvs.filter((c) => !c.archived).length;
+  const ampTailorArchivedCount = ampTailorConvs.filter((c) => c.archived).length;
+  const runningCount = ampTailorConvs.filter(
+    (c) => !c.archived && c.runState === 'RUN_STATE_RUNNING'
   ).length;
 
-  const visible = topLevel.filter((c) => {
-    if (filterMode === 'amptailor' && !c.isAmpTailor) return false;
-    if (showArchived ? !c.archived : c.archived) return false;
-    return true;
-  });
+  const visible = ampTailorConvs.filter((c) => (showArchived ? c.archived : !c.archived));
 
   visible.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -383,12 +690,10 @@ async function handleListConversations(data = {}) {
 
   return {
     ok: true,
-    filterMode,
     showArchived,
     conversations: visible,
     ampTailorActiveCount,
     ampTailorArchivedCount,
-    totalJetskiCount: topLevel.filter((c) => !c.archived).length,
     runningCount,
   };
 }
@@ -434,10 +739,14 @@ async function handleGetConversation(data = {}) {
 async function handleCreateConversation(data = {}) {
   const title = typeof data.title === 'string' ? data.title.trim() : '';
   const initialMessage = typeof data.initialMessage === 'string' ? data.initialMessage.trim() : '';
-  const model =
+  let model =
     typeof data.model === 'string' && data.model.trim() && data.model !== 'default'
       ? data.model.trim()
-      : 'pro';
+      : '';
+  if (!model) {
+    const catalog = await handleListModels();
+    model = catalog?.defaultModelId || 'pro';
+  }
   const envProj = process.env.ANTIGRAVITY_PROJECT_ID || '';
 
   const payload = {
@@ -565,6 +874,7 @@ if (!standaloneArg) {
     );
   }
 
+  app.api('/api/models', handleListModels, 'GET');
   app.api('/api/conversations', handleListConversations, 'GET');
   app.api('/api/conversation', handleGetConversation, 'GET');
   app.api('/api/conversations/create', handleCreateConversation, 'POST');
@@ -621,6 +931,7 @@ if (!standaloneArg) {
     }
 
     const routes = {
+      'GET /api/models': handleListModels,
       'GET /api/conversations': handleListConversations,
       'GET /api/conversation': handleGetConversation,
       'POST /api/conversations/create': handleCreateConversation,

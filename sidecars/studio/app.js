@@ -18,7 +18,7 @@
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    tab: 'amptailor', // 'amptailor' | 'all' | 'archived'
+    tab: 'active', // 'active' | 'archived'
     search: '',
     conversations: [],
     activeId: '',
@@ -86,16 +86,14 @@
   // -------------------------------------------------------------------------
 
   async function refreshConversationList() {
-    const filter = state.tab === 'all' ? 'all' : 'amptailor';
     const archived = state.tab === 'archived' ? '1' : '0';
     try {
-      const res = await apiFetch(`/api/conversations?filter=${filter}&archived=${archived}`);
+      const res = await apiFetch(`/api/conversations?archived=${archived}`);
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Failed to load sessions');
 
       state.conversations = data.conversations || [];
-      $('count-amptailor').textContent = String(data.ampTailorActiveCount ?? 0);
-      $('count-all').textContent = String(data.totalJetskiCount ?? 0);
+      $('count-active').textContent = String(data.ampTailorActiveCount ?? 0);
       $('count-archived').textContent = String(data.ampTailorArchivedCount ?? 0);
 
       const runningPill = $('running-pill');
@@ -176,8 +174,8 @@
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Could not create conversation');
 
-      if (state.tab === 'archived') {
-        setTab('amptailor');
+      if (state.tab !== 'active') {
+        setTab('active');
       }
       state.activeId = data.conversation.id;
       state.activeConv = data.conversation;
@@ -242,19 +240,10 @@
     });
 
     if (items.length === 0) {
-      if (state.tab === 'amptailor') {
-        box.innerHTML = `
-          <div class="rail-empty">
-            <div>No AmpTailor-tagged conversations yet.</div>
-            <div style="margin-top:5px;opacity:0.82">Click <b>New Conversation</b> above, or switch to <b>All Chats</b> to tag any existing Antigravity session.</div>
-            <button type="button" id="btn-rail-all" class="rail-empty__btn">Browse All Chats</button>
-          </div>
-        `;
-        $('btn-rail-all')?.addEventListener('click', () => setTab('all'));
-      } else if (state.tab === 'archived') {
-        box.innerHTML = `<div class="rail-empty">No archived AmpTailor conversations.</div>`;
+      if (state.tab === 'active') {
+        box.innerHTML = `<div class="rail-empty">No active AmpTailor sessions yet. Click <b>New Conversation</b> above to start.</div>`;
       } else {
-        box.innerHTML = `<div class="rail-empty">No matching conversations found.</div>`;
+        box.innerHTML = `<div class="rail-empty">No archived AmpTailor conversations.</div>`;
       }
       return;
     }
@@ -287,11 +276,6 @@
             </div>
             <div class="conv-item__preview">${preview}</div>
             <div class="conv-item__actions">
-              ${
-                !c.isAmpTailor
-                  ? `<button type="button" class="mini-act-btn" data-act="tag" data-id="${escHtml(c.id)}" title="Tag as AmpTailor">+Tag</button>`
-                  : ''
-              }
               <button type="button" class="mini-act-btn" data-act="pin" data-id="${escHtml(c.id)}" title="${c.pinned ? 'Unpin' : 'Pin'}">
                 ${c.pinned ? '&#9733;' : '&#9734;'}
               </button>
@@ -316,9 +300,7 @@
           const act = btn.getAttribute('data-act');
           const conv = state.conversations.find((x) => x.id === id);
           if (!conv) return;
-          if (act === 'tag') {
-            updateConv(id, { linkToAmpTailor: true }, 'Tagged as an AmpTailor session');
-          } else if (act === 'pin') {
+          if (act === 'pin') {
             updateConv(id, { pinned: !conv.pinned }, conv.pinned ? 'Unpinned' : 'Pinned');
           } else if (act === 'rename') {
             promptRename(conv);
@@ -364,19 +346,10 @@
       focusPill.classList.add('hidden');
     }
 
-    const tagBtn = $('btn-tag-active');
-    if (!c.isAmpTailor) {
-      tagBtn.classList.remove('hidden');
-    } else {
-      tagBtn.classList.add('hidden');
-    }
-
     $('btn-pin-active').innerHTML = c.pinned ? '&#9733;' : '&#9734;';
     $('btn-archive-active').textContent = c.archived ? 'Restore' : 'Archive';
 
-    $('stage-session-meta').textContent =
-      `Conversation ID: ${c.id} • Status: ${isRunning ? 'Working' : 'Idle'}` +
-      (c.isAmpTailor ? ' • Tagged: amptailor' : '');
+    $('stage-session-meta').textContent = `Conversation ID: ${c.id} • Status: ${isRunning ? 'Working' : 'Idle'}`;
   }
 
   function setTab(nextTab) {
@@ -397,7 +370,6 @@
 
   $('btn-new-conv').addEventListener('click', createNewSession);
   $('btn-stage-new').addEventListener('click', createNewSession);
-  $('btn-stage-browse-all').addEventListener('click', () => setTab('all'));
 
   $('rail-search').addEventListener('input', (e) => {
     state.search = e.target.value;
@@ -410,12 +382,6 @@
 
   $('active-conv-title').addEventListener('click', () => promptRename(state.activeConv));
   $('btn-rename-active').addEventListener('click', () => promptRename(state.activeConv));
-
-  $('btn-tag-active').addEventListener('click', () => {
-    if (state.activeConv) {
-      updateConv(state.activeConv.id, { linkToAmpTailor: true }, 'Tagged as an AmpTailor session');
-    }
-  });
 
   $('btn-pin-active').addEventListener('click', () => {
     if (state.activeConv) {

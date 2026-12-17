@@ -301,7 +301,7 @@ html, body {
 
 .rail-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   background: var(--walnut-void);
   padding: 3px;
@@ -745,6 +745,11 @@ html, body {
 }
 
 
+/* AmpTailor-Only 2-Tab Rail (Active / Archived) */
+.rail-tabs--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 /* 50/50 Split Inside Full-Screen MCP App (Left 50% Live Conversation / Right 50% Stage) */
 .remainder-50-50 {
   flex: 1;
@@ -926,27 +931,253 @@ html, body {
 .composer-left-controls {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-width: 0;
 }
-.model-select {
+
+/* ==========================================================================
+   Model & Thinking-Effort Submenu Picker
+   ========================================================================== */
+.model-picker {
+  position: relative;
+  display: inline-flex;
+}
+.model-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 8px;
+  border-radius: 7px;
   background: var(--walnut-bench);
   border: 1px solid var(--brass-rule);
-  border-radius: 6px;
-  color: var(--cream-muted-dark);
-  font-family: var(--font-stamp);
-  font-size: 11px;
-  padding: 3px 8px;
-  outline: none;
-  cursor: pointer;
-}
-.model-select:focus {
-  border-color: var(--brass-bright);
   color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
 }
+.model-picker-btn:hover,
+.model-picker.open .model-picker-btn {
+  border-color: var(--brass-bright);
+  background: var(--walnut-panel);
+}
+.mp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--brass-bright);
+}
+.mp-dot--gemini { background: #60A5FA; box-shadow: 0 0 5px rgba(96, 165, 250, 0.55); }
+.mp-dot--orchestrator { background: var(--brass-bright); box-shadow: 0 0 5px rgba(223, 186, 107, 0.6); }
+.mp-dot--claude { background: #E07A5F; box-shadow: 0 0 5px rgba(224, 122, 95, 0.55); }
+
+.mp-btn-family {
+  white-space: nowrap;
+}
+.mp-btn-effort {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(223, 186, 107, 0.15);
+  border: 1px solid rgba(223, 186, 107, 0.38);
+  color: var(--brass-bright);
+  white-space: nowrap;
+}
+.mp-caret {
+  font-size: 9px;
+  color: var(--cream-faint-dark);
+  margin-left: 1px;
+  transition: transform 0.14s ease;
+}
+.model-picker.open .mp-caret {
+  transform: rotate(180deg);
+  color: var(--brass-bright);
+}
+
+.model-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  width: 238px;
+  padding: 6px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #271A12 0%, #1C130D 100%);
+  border: 1px solid var(--brass-leaf);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 235, 190, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.model-menu__hdr {
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+  margin-bottom: 3px;
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--cream-faint-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.m-fam-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s ease;
+}
+.m-fam-row:hover,
+.m-fam-row.submenu-open {
+  background: rgba(255, 238, 205, 0.08);
+}
+.m-fam-row.active {
+  background: rgba(223, 186, 107, 0.13);
+  border: 1px solid rgba(223, 186, 107, 0.34);
+  padding: 6px 8px;
+}
+.m-fam-row__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.m-fam-row__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-fam-tag {
+  font-family: var(--font-stamp);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--oxblood-deep);
+  border: 1px solid rgba(223, 186, 107, 0.4);
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+.m-fam-row__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.m-fam-cur-effort {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  color: var(--brass-bright);
+}
+.m-fam-arrow {
+  font-size: 11px;
+  color: var(--cream-faint-dark);
+}
+.m-fam-row:hover .m-fam-arrow,
+.m-fam-row.submenu-open .m-fam-arrow {
+  color: var(--brass-bright);
+}
+
+/* Slide-out Effort / Planner Submenu */
+.m-effort-submenu {
+  display: none;
+  position: absolute;
+  left: calc(100% + 7px);
+  top: -6px;
+  z-index: 90;
+  width: 188px;
+  padding: 6px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2A1C13 0%, #1D130D 100%);
+  border: 1px solid var(--brass-bright);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 235, 190, 0.1);
+  flex-direction: column;
+  gap: 2px;
+}
+/* Invisible hover bridge across the 7px gap so diagonal mouse moves never close submenu */
+.m-effort-submenu::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -11px;
+  width: 12px;
+}
+.m-fam-row.submenu-open > .m-effort-submenu {
+  display: flex;
+}
+.m-effort-submenu__hdr {
+  padding: 3px 8px 5px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+  margin-bottom: 2px;
+  font-family: var(--font-stamp);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--brass-bright);
+}
+.m-effort-submenu__desc {
+  padding: 2px 8px 5px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--cream-faint-dark);
+  border-bottom: 1px solid rgba(196, 154, 69, 0.13);
+  margin-bottom: 3px;
+}
+.m-effort-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+.m-effort-opt:hover {
+  background: rgba(255, 238, 205, 0.1);
+}
+.m-effort-opt.selected {
+  background: rgba(223, 186, 107, 0.16);
+  border-color: rgba(223, 186, 107, 0.44);
+  color: var(--brass-bright);
+  font-weight: 700;
+}
+.m-effort-check {
+  font-size: 11px;
+  color: var(--brass-bright);
+}
+
 .composer-hint {
   font-family: var(--font-stamp);
   font-size: 10.5px;
   color: var(--cream-faint-dark);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brass-cta-btn:disabled,
 .pill-action-btn:disabled {
@@ -995,7 +1226,7 @@ html, body {
     </header>
 
     <div class="workspace-body">
-      <aside id="history-rail" class="history-rail" aria-label="Conversation history">
+      <aside id="history-rail" class="history-rail" aria-label="AmpTailor conversation history">
         <div class="rail-actions">
           <button id="btn-new-conv" type="button" class="brass-cta-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -1008,15 +1239,12 @@ html, body {
             <svg class="rail-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" />
             </svg>
-            <input id="rail-search" type="search" class="rail-search" placeholder="Filter sessions..." autocomplete="off" />
+            <input id="rail-search" type="search" class="rail-search" placeholder="Filter AmpTailor sessions..." autocomplete="off" />
           </div>
 
-          <div class="rail-tabs" role="tablist">
-            <button type="button" data-filter="amptailor" class="rail-tab active">
-              AmpTailor <span id="count-amptailor" class="rail-tab__count">0</span>
-            </button>
-            <button type="button" data-filter="all" class="rail-tab">
-              All Chats <span id="count-all" class="rail-tab__count">0</span>
+          <div class="rail-tabs rail-tabs--two" role="tablist">
+            <button type="button" data-filter="active" class="rail-tab active">
+              Active <span id="count-active" class="rail-tab__count">0</span>
             </button>
             <button type="button" data-filter="archived" class="rail-tab">
               Archived <span id="count-archived" class="rail-tab__count">0</span>
@@ -1038,7 +1266,6 @@ html, body {
               <span id="focus-badge" class="focus-pill hidden"></span>
             </div>
             <div class="session-bar__right">
-              <button id="btn-tag" type="button" class="pill-action-btn pill-action-btn--accent hidden">+ Tag AmpTailor</button>
               <button id="btn-pin" type="button" class="ghost-icon-btn" title="Pin conversation">&#9734;</button>
               <button id="btn-archive" type="button" class="pill-action-btn">Archive</button>
             </div>
@@ -1051,10 +1278,15 @@ html, body {
               <textarea id="composer-ta" class="composer-ta" rows="2" placeholder="Message AmpTailor (runs natively on Antigravity)…"></textarea>
               <div class="composer-row">
                 <div class="composer-left-controls">
-                  <select id="model-select" class="model-select" title="Antigravity model tier">
-                    <option value="pro" selected>Model: Pro</option>
-                    <option value="flash">Model: Flash</option>
-                  </select>
+                  <div id="model-picker" class="model-picker">
+                    <button id="model-picker-btn" type="button" class="model-picker-btn" aria-haspopup="true" aria-expanded="false" title="Choose model and thinking effort">
+                      <span id="mp-btn-dot" class="mp-dot mp-dot--gemini"></span>
+                      <span id="mp-btn-family" class="mp-btn-family">Gemini 4 Neon</span>
+                      <span id="mp-btn-effort" class="mp-btn-effort">High</span>
+                      <span class="mp-caret">&#9652;</span>
+                    </button>
+                    <div id="model-menu" class="model-menu hidden" role="menu" aria-label="Model and effort selector"></div>
+                  </div>
                   <span class="composer-hint">Enter to send &bull; Shift+Enter for newline</span>
                 </div>
                 <button id="btn-send" type="submit" class="pill-action-btn pill-action-btn--gold">Send &#8594;</button>
@@ -1084,7 +1316,7 @@ html, body {
                 <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbXBUYWlsb3IgR3VpbGQgQ3Jlc3QiPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJ3YWxudXRCZyIgY3g9IjUwJSIgY3k9IjQyJSIgcj0iNTglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzNBMjYxQSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiMyNDE4MTEiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzE2MEUwOSIgLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJyYXNzUmltIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YxRDU5MiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0OCUiIHN0b3AtY29sb3I9IiNDNDlBNDUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzhDNjcyMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InR1YmVHbG93IiBjeD0iNTAlIiBjeT0iNDglIiByPSI0OCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGMkM2IiBzdG9wLW9wYWNpdHk9IjAuOTUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuNjUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzczMUUyNSIgc3RvcC1vcGFjaXR5PSIwIiAvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3NCb2R5IiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4zMiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wOCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI3NSUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjREZCQTZCIiBzdG9wLW9wYWNpdHk9IjAuMjgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSBPdXRlciBCcmFzcyBNZWRhbGxpb24gJiBSdWJiZWQgV2FsbnV0IEZpZWxkICgxMCUgcGFkZGluZyBhcm91bmQgMjU2eDI1NikgLS0+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSIxMDYiIGZpbGw9InVybCgjd2FsbnV0QmcpIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjciIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSI5NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzMxRTI1IiBzdHJva2Utd2lkdGg9IjMuNSIgLz4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9IjkwIiBmaWxsPSJub25lIiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtZGFzaGFycmF5PSI0IDQiIG9wYWNpdHk9IjAuNzUiIC8+CgogIDwhLS0gU3VidGxlIFRhaWxvcidzIFN0aXRjaGVkIEFjb3VzdGljIFdhdmUgQWNyb3NzIENlbnRlciAtLT4KICA8cGF0aCBkPSJNIDQ2IDEzNiBRIDY2IDExNCwgODYgMTM2IFQgMTI4IDEzNiBUIDE3MCAxMzYgVCAyMTAgMTM2IgogICAgICAgIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0M0OUE0NSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1kYXNoYXJyYXk9IjUgNCIgb3BhY2l0eT0iMC42NSIgLz4KCiAgPCEtLSBDcm9zc2VkIEx1dGhpZXIgQ2FsaXBlciBBcmNzIC8gVGFpbG9yJ3MgU2hlYXJzIFdpbmdzIEJlaGluZCBUdWJlIC0tPgogIDxwYXRoIGQ9Ik0gNjggMTc2IEwgMTA2IDEzMCBNIDE4OCAxNzYgTCAxNTAgMTMwIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjQuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxjaXJjbGUgY3g9IjY0IiBjeT0iMTgyIiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjMuOCIgLz4KICA8Y2lyY2xlIGN4PSIxOTIiIGN5PSIxODIiIHI9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNicmFzc1JpbSkiIHN0cm9rZS13aWR0aD0iMy44IiAvPgoKICA8IS0tIFdhcm0gRmlsYW1lbnQgR2xvdyAtLT4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMTYiIHI9IjQ2IiBmaWxsPSJ1cmwoI3R1YmVHbG93KSIgLz4KCiAgPCEtLSBHb2xkZW4tQWdlIFZhY3V1bSBUdWJlIEVudmVsb3BlICgxMkFYNyAvIDY1NTAgU2lsaG91ZXR0ZSkgLS0+CiAgPHBhdGggZD0iTSAxMjggNDYgTCAxMzMgNTggQyAxNDkgNjAsIDE1OCA3MiwgMTU4IDkwIEwgMTU4IDE1NCBDIDE1OCAxNjAsIDE1MyAxNjQsIDE0NyAxNjQgTCAxMDkgMTY0IEMgMTAzIDE2NCwgOTggMTYwLCA5OCAxNTQgTCA5OCA5MCBDIDk4IDcyLCAxMDcgNjAsIDEyMyA1OCBaIgogICAgICAgIGZpbGw9InVybCgjZ2xhc3NCb2R5KSIgc3Ryb2tlPSIjRjJFOEQyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz4KCiAgPCEtLSBJbnRlcm5hbCBUdWJlIFBsYXRlcyAmIEdsb3dpbmcgVHJpb2RlIEhlYXRlciAtLT4KICA8cmVjdCB4PSIxMTIiIHk9Ijg0IiB3aWR0aD0iMzIiIGhlaWdodD0iNTQiIHJ4PSIzIiBmaWxsPSIjMkExQjEyIiBzdHJva2U9IiNDNDlBNDUiIHN0cm9rZS13aWR0aD0iMiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iOTIiIHgyPSIxMzgiIHkyPSI5MiIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iMTA0IiB4Mj0iMTM4IiB5Mj0iMTA0IiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS42IiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxMTYiIHgyPSIxMzgiIHkyPSIxMTYiIHN0cm9rZT0iI0RGQkE2QiIgc3Ryb2tlLXdpZHRoPSIxLjYiIC8+CiAgPGxpbmUgeDE9IjExOCIgeTE9IjEyOCIgeDI9IjEzOCIgeTI9IjEyOCIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8cGF0aCBkPSJNIDEyMSAxMzggTCAxMjggOTYgTCAxMzUgMTM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkUyOUEiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTA4IiByPSI1IiBmaWxsPSIjRkZGNkQ2IiAvPgoKICA8IS0tIEJyYXNzIFR1YmUgQmFzZSBDb2xsYXIgJiBDb250YWN0IFBpbnMgLS0+CiAgPHJlY3QgeD0iOTYiIHk9IjE2MiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0idXJsKCNicmFzc1JpbSkiIHN0cm9rZT0iIzE5MTEwQyIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+CiAgPGxpbmUgeDE9IjEwOCIgeTE9IjE4MCIgeDI9IjEwOCIgeTI9IjE5NiIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxODAiIHgyPSIxMTgiIHkyPSIxOTkiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8bGluZSB4MT0iMTI4IiB5MT0iMTgwIiB4Mj0iMTI4IiB5Mj0iMjAxIiBzdHJva2U9IiNGMUQ1OTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIC8+CiAgPGxpbmUgeDE9IjEzOCIgeTE9IjE4MCIgeDI9IjEzOCIgeTI9IjE5OSIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxNDgiIHkxPSIxODAiIHgyPSIxNDgiIHkyPSIxOTYiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KPC9zdmc+Cg==" alt="AmpTailor Crest" width="66" height="66" class="stage-plaque__crest" />
                 <h2 id="stage-title" class="stage-plaque__title">AmpTailor Workbench Stage</h2>
                 <p class="stage-plaque__desc">
-                  Reserved 50% studio canvas paired to the selected Antigravity conversation on the left—ready for the rig controls, signal analysis, and tone-fitting panels we add next.
+                  Reserved 50% studio canvas paired to the selected AmpTailor conversation on the left—ready for the rig controls, signal analysis, and tone-fitting panels we add next.
                 </p>
                 <div id="stage-meta" class="stage-binding">Waiting for session selection…</div>
               </div>
@@ -1201,14 +1433,80 @@ container holding the app. Specify either width or maxWidth, and either height o
 const McpAppClass = A2;
 
 
+    const DEFAULT_FALLBACK_FAMILIES = [
+      {
+        id: 'gemini-4-neon',
+        label: 'Gemini 4 Neon',
+        provider: 'gemini',
+        tagTitle: 'New',
+        description: 'For most deep reasoning and complex problems',
+        submenuLabel: 'Thinking Effort',
+        defaultModelId: 'gemini-4-neon-high',
+        efforts: [
+          { modelId: 'gemini-4-neon-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Neon (Low)' },
+          { modelId: 'gemini-4-neon-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Neon (Medium)' },
+          { modelId: 'gemini-4-neon-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Neon (High)' },
+          { modelId: 'gemini-4-neon-xhigh', effortKey: 'xhigh', label: 'Extra High', shortLabel: 'Extra', fullLabel: 'Gemini 4 Neon (XHigh)' },
+        ],
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'Gemini 4 Carbon',
+        provider: 'gemini',
+        tagTitle: '',
+        description: 'For your hardest, long-horizon tasks',
+        submenuLabel: 'Thinking Effort',
+        defaultModelId: 'gemini-4-carbon-high',
+        efforts: [
+          { modelId: 'gemini-4-carbon-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Carbon (Low)' },
+          { modelId: 'gemini-4-carbon-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Carbon (Medium)' },
+          { modelId: 'gemini-4-carbon-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Carbon (High)' },
+        ],
+      },
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        provider: 'gemini',
+        tagTitle: '',
+        description: 'For speed and efficiency in execution tasks',
+        submenuLabel: 'Thinking Effort',
+        defaultModelId: 'gemini-4-hydrogen-high',
+        efforts: [
+          { modelId: 'gemini-4-hydrogen-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Gemini 4 Hydrogen (Low)' },
+          { modelId: 'gemini-4-hydrogen-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Gemini 4 Hydrogen (Medium)' },
+          { modelId: 'gemini-4-hydrogen-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Gemini 4 Hydrogen (High)' },
+          { modelId: 'gemini-4-hydrogen-xhigh', effortKey: 'xhigh', label: 'Extra High', shortLabel: 'Extra', fullLabel: 'Gemini 4 Hydrogen (XHigh)' },
+        ],
+      },
+      {
+        id: 'orchestrator',
+        label: 'Orchestrator',
+        provider: 'orchestrator',
+        tagTitle: 'New',
+        description: 'Pairs a planner model with a faster executor model',
+        submenuLabel: 'Planner Model',
+        defaultModelId: 'gemini-pro-orchestrator-neon',
+        efforts: [
+          { modelId: 'gemini-pro-orchestrator-neon', effortKey: 'neon', label: 'Neon', shortLabel: 'Neon', fullLabel: 'Orchestrator (Neon)' },
+          { modelId: 'gemini-pro-orchestrator', effortKey: 'carbon', label: 'Carbon', shortLabel: 'Carbon', fullLabel: 'Orchestrator (Carbon)' },
+        ],
+      },
+    ];
+
     const $ = (id) => document.getElementById(id);
     const state = {
       connected: false,
       creating: false,
       sending: false,
       renaming: false,
-      model: 'pro',
-      tab: 'amptailor',
+      pickerOpen: false,
+      openSubmenuFamilyId: '',
+      model: 'gemini-4-neon-high',
+      defaultModelId: 'gemini-4-neon-high',
+      modelFamilies: DEFAULT_FALLBACK_FAMILIES,
+      modelByConv: {},
+      userOverrodeModelForConv: {},
+      tab: 'active',
       search: '',
       conversations: [],
       activeId: '',
@@ -1285,19 +1583,284 @@ const McpAppClass = A2;
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(toastT);
-      toastT = setTimeout(() => el.classList.add('hidden'), 3400);
+      toastT = setTimeout(() => el.classList.add('hidden'), 3200);
     }
 
+    // -----------------------------------------------------------------------
+    // Model & Effort Catalog Lookup + Submenu Picker Logic
+    // -----------------------------------------------------------------------
+
+    function resolveModelEntry(modelId) {
+      for (const fam of state.modelFamilies) {
+        for (const eff of fam.efforts || []) {
+          if (eff.modelId === modelId) {
+            return { family: fam, effort: eff };
+          }
+        }
+      }
+      return null;
+    }
+
+    function formatModelShort(modelId) {
+      if (!modelId) return '';
+      const hit = resolveModelEntry(modelId);
+      if (hit) {
+        return hit.effort.shortLabel
+          ? `${hit.family.label} (${hit.effort.shortLabel})`
+          : hit.family.label;
+      }
+      return modelId;
+    }
+
+    function applyModelsCatalog(cat) {
+      if (!cat || !Array.isArray(cat.families) || cat.families.length === 0) return;
+      state.modelFamilies = cat.families;
+      if (cat.defaultModelId) {
+        state.defaultModelId = cat.defaultModelId;
+      }
+      if (!resolveModelEntry(state.model)) {
+        state.model = state.defaultModelId || cat.families[0].defaultModelId;
+      }
+      renderModelPickerButton();
+      if (state.pickerOpen) renderModelMenu();
+    }
+
+    function selectModelId(modelId, { announce = true } = {}) {
+      if (!modelId) return;
+      state.model = modelId;
+      if (state.activeId) {
+        state.modelByConv[state.activeId] = modelId;
+        if (announce) {
+          state.userOverrodeModelForConv[state.activeId] = true;
+        }
+      }
+      renderModelPickerButton();
+      if (state.pickerOpen) {
+        closeModelMenu();
+      }
+      if (announce) {
+        const hit = resolveModelEntry(modelId);
+        const label = hit
+          ? (hit.effort.label && hit.family.efforts.length > 1
+              ? `${hit.family.label} • ${hit.effort.label}`
+              : hit.family.label)
+          : modelId;
+        toast(`Model: ${label}`);
+      }
+    }
+
+    function renderModelPickerButton() {
+      const hit = resolveModelEntry(state.model) || resolveModelEntry(state.defaultModelId);
+      const famLabel = hit ? hit.family.label : 'Gemini 4 Neon';
+      const effShort = hit ? (hit.effort.shortLabel || '') : 'High';
+      const provider = hit ? (hit.family.provider || 'gemini') : 'gemini';
+
+      $('mp-btn-dot').className = `mp-dot mp-dot--${provider}`;
+      $('mp-btn-family').textContent = famLabel;
+      const effEl = $('mp-btn-effort');
+      if (effShort) {
+        effEl.textContent = effShort;
+        effEl.classList.remove('hidden');
+      } else {
+        effEl.classList.add('hidden');
+      }
+    }
+
+    function openModelMenu() {
+      state.pickerOpen = true;
+      const curHit = resolveModelEntry(state.model);
+      state.openSubmenuFamilyId = curHit ? curHit.family.id : (state.modelFamilies[0]?.id || '');
+      $('model-picker').classList.add('open');
+      $('model-picker-btn').setAttribute('aria-expanded', 'true');
+      $('model-menu').classList.remove('hidden');
+      renderModelMenu();
+    }
+
+    function closeModelMenu() {
+      if (!state.pickerOpen) return;
+      state.pickerOpen = false;
+      $('model-picker').classList.remove('open');
+      $('model-picker-btn').setAttribute('aria-expanded', 'false');
+      $('model-menu').classList.add('hidden');
+    }
+
+    function clampSubmenuPosition(rowEl) {
+      const sub = rowEl?.querySelector('.m-effort-submenu');
+      if (!sub) return;
+      sub.style.top = '-6px';
+      sub.style.bottom = 'auto';
+      sub.style.left = 'calc(100% + 7px)';
+      sub.style.right = 'auto';
+      const rect = sub.getBoundingClientRect();
+      const maxBottom = window.innerHeight - 12;
+      if (rect.bottom > maxBottom) {
+        const shiftUp = rect.bottom - maxBottom;
+        sub.style.top = `${-6 - shiftUp}px`;
+      }
+      if (rect.right > window.innerWidth - 10) {
+        sub.style.left = 'auto';
+        sub.style.right = 'calc(100% + 7px)';
+      }
+    }
+
+    function setOpenSubmenu(famId) {
+      state.openSubmenuFamilyId = famId;
+      const menu = $('model-menu');
+      menu.querySelectorAll('.m-fam-row').forEach((row) => {
+        const match = row.getAttribute('data-fam-id') === famId;
+        row.classList.toggle('submenu-open', match);
+        if (match) clampSubmenuPosition(row);
+      });
+    }
+
+    function renderModelMenu() {
+      const menu = $('model-menu');
+      const curHit = resolveModelEntry(state.model);
+      const activeFamId = curHit ? curHit.family.id : '';
+
+      const rowsHtml = state.modelFamilies.map((fam) => {
+        const isFamActive = fam.id === activeFamId;
+        const isSubOpen = fam.id === state.openSubmenuFamilyId;
+        const hasSubmenu = Array.isArray(fam.efforts) && fam.efforts.length > 1;
+        const activeEff = isFamActive && curHit ? curHit.effort : null;
+
+        const submenuHtml = hasSubmenu
+          ? `
+            <div class="m-effort-submenu" role="menu" aria-label="${esc(fam.label)} ${esc(fam.submenuLabel || 'Effort')}">
+              <div class="m-effort-submenu__hdr">${esc(fam.submenuLabel || 'Thinking Effort')}</div>
+              ${fam.description ? `<div class="m-effort-submenu__desc">${esc(fam.description)}</div>` : ''}
+              ${fam.efforts.map((eff) => {
+                const isSel = eff.modelId === state.model;
+                return `
+                  <button type="button" class="m-effort-opt ${isSel ? 'selected' : ''}" data-select-model="${esc(eff.modelId)}">
+                    <span>${esc(eff.label)}</span>
+                    <span class="m-effort-check">${isSel ? '&#10003;' : ''}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `
+          : '';
+
+        return `
+          <div class="m-fam-row ${isFamActive ? 'active' : ''} ${isSubOpen && hasSubmenu ? 'submenu-open' : ''}" data-fam-id="${esc(fam.id)}" role="menuitem" tabindex="0">
+            <div class="m-fam-row__left">
+              <span class="mp-dot mp-dot--${esc(fam.provider || 'gemini')}"></span>
+              <span class="m-fam-row__name">${esc(fam.label)}</span>
+              ${fam.tagTitle ? `<span class="m-fam-tag">${esc(fam.tagTitle)}</span>` : ''}
+            </div>
+            <div class="m-fam-row__right">
+              ${activeEff && activeEff.shortLabel ? `<span class="m-fam-cur-effort">${esc(activeEff.shortLabel)}</span>` : ''}
+              ${hasSubmenu ? `<span class="m-fam-arrow">&#9656;</span>` : ''}
+            </div>
+            ${submenuHtml}
+          </div>
+        `;
+      }).join('');
+
+      menu.innerHTML = `
+        <div class="model-menu__hdr">
+          <span>Select Model</span>
+          <span>Effort &#9656;</span>
+        </div>
+        ${rowsHtml}
+      `;
+
+      menu.querySelectorAll('.m-fam-row').forEach((row) => {
+        const famId = row.getAttribute('data-fam-id');
+        const fam = state.modelFamilies.find((f) => f.id === famId);
+        if (!fam) return;
+
+        row.addEventListener('mouseenter', () => {
+          setOpenSubmenu(famId);
+        });
+
+        row.addEventListener('click', (e) => {
+          const effBtn = e.target.closest('[data-select-model]');
+          if (effBtn) {
+            e.stopPropagation();
+            selectModelId(effBtn.getAttribute('data-select-model'));
+            return;
+          }
+          // Clicking a single-option family selects it immediately;
+          // clicking a multi-effort family opens its submenu if closed, or selects its active/default effort if already open.
+          if (!fam.efforts || fam.efforts.length <= 1) {
+            selectModelId(fam.defaultModelId || fam.efforts?.[0]?.modelId);
+          } else if (state.openSubmenuFamilyId !== famId) {
+            setOpenSubmenu(famId);
+          } else {
+            const curInFam = fam.efforts.find((x) => x.modelId === state.model);
+            selectModelId(curInFam ? curInFam.modelId : fam.defaultModelId);
+          }
+        });
+      });
+
+      const initiallyOpen = menu.querySelector('.m-fam-row.submenu-open');
+      if (initiallyOpen) clampSubmenuPosition(initiallyOpen);
+    }
+
+    $('model-picker-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.pickerOpen) closeModelMenu();
+      else openModelMenu();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (state.pickerOpen && !e.target.closest('#model-picker')) {
+        closeModelMenu();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.pickerOpen) {
+        e.preventDefault();
+        closeModelMenu();
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // MCP App Connection & AmpTailor-Only Session State
+    // -----------------------------------------------------------------------
+
     const app = new McpAppClass({ name: 'AmpTailor', version: '0.1.0' }, {});
+
+    async function refreshModels() {
+      if (!state.connected) return;
+      try {
+        const res = await app.callServerTool({ name: 'list_models', arguments: {} });
+        if (res?.structuredContent?.ok) {
+          applyModelsCatalog(res.structuredContent);
+        }
+      } catch (e) {
+        console.error('list_models error:', e);
+      }
+    }
+
+    function syncModelForConversation(convId, transcriptLastModel) {
+      if (!convId) return;
+      if (state.userOverrodeModelForConv[convId] && state.modelByConv[convId]) {
+        state.model = state.modelByConv[convId];
+      } else if (transcriptLastModel && resolveModelEntry(transcriptLastModel)) {
+        state.modelByConv[convId] = transcriptLastModel;
+        state.model = transcriptLastModel;
+      } else if (state.modelByConv[convId]) {
+        state.model = state.modelByConv[convId];
+      } else {
+        state.model = state.defaultModelId || state.model;
+      }
+      renderModelPickerButton();
+    }
 
     function applyInitial(sc) {
       if (!sc || typeof sc !== 'object') return;
       if (sc.ok === false && sc.error) {
         toast(sc.error);
       }
+      if (sc.modelsCatalog) {
+        applyModelsCatalog(sc.modelsCatalog);
+      }
       state.conversations = sc.conversations || [];
-      $('count-amptailor').textContent = String(sc.ampTailorActiveCount ?? 0);
-      $('count-all').textContent = String(sc.totalJetskiCount ?? 0);
+      $('count-active').textContent = String(sc.ampTailorActiveCount ?? 0);
       $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
       updateRunningBadge(sc.runningCount || 0);
 
@@ -1309,6 +1872,7 @@ const McpAppClass = A2;
         state.steps = sc.active.steps || [];
         state.activeTools = sc.active.activeTools || [];
         state.knownMtimeMs = sc.active.mtimeMs || 0;
+        syncModelForConversation(state.activeId, sc.active.lastModel);
       } else if (!state.activeId && state.conversations.length > 0) {
         state.activeId = state.conversations[0].id;
         state.activeConv = state.conversations[0];
@@ -1332,15 +1896,13 @@ const McpAppClass = A2;
         const res = await app.callServerTool({
           name: 'list_sessions',
           arguments: {
-            filterMode: state.tab === 'all' ? 'all' : 'amptailor',
             includeArchived: state.tab === 'archived',
           },
         });
         const sc = res?.structuredContent;
         if (!sc?.ok) return;
         state.conversations = sc.conversations || [];
-        $('count-amptailor').textContent = String(sc.ampTailorActiveCount ?? 0);
-        $('count-all').textContent = String(sc.totalJetskiCount ?? 0);
+        $('count-active').textContent = String(sc.ampTailorActiveCount ?? 0);
         $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
         updateRunningBadge(sc.runningCount || 0);
         if (state.activeId) {
@@ -1364,6 +1926,10 @@ const McpAppClass = A2;
       if (cached) state.activeConv = cached;
       if (switching) {
         cancelInlineRename();
+        if (state.modelByConv[convId]) {
+          state.model = state.modelByConv[convId];
+          renderModelPickerButton();
+        }
         renderRail();
         renderConvHeader();
       }
@@ -1393,7 +1959,6 @@ const McpAppClass = A2;
         const prevRunState = state.activeConv?.runState || '';
         state.activeConv = sc.conversation;
         const incoming = sc.messages || [];
-        // Keep optimistic user message until transcript.jsonl writes USER_INPUT
         if (state.sending && incoming.length < prevCount) {
           // Wait one more poll tick for transcript flush
         } else {
@@ -1406,6 +1971,7 @@ const McpAppClass = A2;
         state.steps = sc.steps || [];
         state.activeTools = sc.activeTools || [];
         state.knownMtimeMs = sc.mtimeMs || 0;
+        syncModelForConversation(convId, sc.lastModel);
         renderConvHeader();
         const shouldSnap = switching || force || state.messages.length !== prevCount || prevRunState !== state.activeConv?.runState;
         renderMessages(shouldSnap);
@@ -1434,7 +2000,7 @@ const McpAppClass = A2;
     }
 
     // -----------------------------------------------------------------------
-    // Inline Rename (Zero window.prompt — Works Inside Sandboxed Iframes!)
+    // Inline Rename (Zero window.prompt)
     // -----------------------------------------------------------------------
 
     function startInlineRename(targetId = '') {
@@ -1504,16 +2070,17 @@ const McpAppClass = A2;
       lbl.textContent = 'Starting…';
       try {
         if (state.tab === 'archived') {
-          state.tab = 'amptailor';
+          state.tab = 'active';
           document.querySelectorAll('.rail-tab').forEach((b) =>
-            b.classList.toggle('active', b.getAttribute('data-filter') === 'amptailor')
+            b.classList.toggle('active', b.getAttribute('data-filter') === 'active')
           );
         }
+        const chosenModel = state.model || state.defaultModelId;
         const res = await app.callServerTool({
           name: 'create_session',
           arguments: {
             initialMessage,
-            model: state.model,
+            model: chosenModel,
           },
         });
         const sc = res?.structuredContent;
@@ -1523,6 +2090,8 @@ const McpAppClass = A2;
         const newConv = sc.conversation;
         state.activeId = newConv.id;
         state.activeConv = newConv;
+        state.modelByConv[newConv.id] = chosenModel;
+        state.userOverrodeModelForConv[newConv.id] = true;
         state.messages = initialMessage
           ? [{ id: 'opt-0', role: 'user', text: initialMessage, createdAt: new Date().toISOString() }]
           : (sc.messages || []);
@@ -1570,6 +2139,8 @@ const McpAppClass = A2;
       }
 
       const targetId = state.activeId;
+      const chosenModel = state.model || state.defaultModelId;
+      state.modelByConv[targetId] = chosenModel;
       state.sending = true;
       state.messages = [
         ...state.messages,
@@ -1578,7 +2149,7 @@ const McpAppClass = A2;
       if (state.activeConv) {
         state.activeConv.runState = 'RUN_STATE_RUNNING';
       }
-      state.focus = 'Sending to Antigravity harness…';
+      state.focus = `Running on ${formatModelShort(chosenModel)}…`;
       renderConvHeader();
       renderRail();
       renderMessages(true);
@@ -1590,16 +2161,13 @@ const McpAppClass = A2;
           arguments: {
             conversationId: targetId,
             message: txt,
-            model: state.model,
+            model: chosenModel,
           },
         });
         const sc = res?.structuredContent;
         if (sc?.ok === false) {
           throw new Error(sc.error || 'Failed to dispatch message');
         }
-        state.focus = 'AmpTailor is thinking…';
-        renderConvHeader();
-        renderMessages(true);
         setTimeout(() => {
           refreshList();
           if (state.activeId === targetId) loadSession(targetId, true);
@@ -1625,10 +2193,9 @@ const McpAppClass = A2;
       );
 
       if (items.length === 0) {
-        box.innerHTML = state.tab === 'amptailor'
-          ? `<div class="rail-empty"><div>No AmpTailor sessions yet. Click <b>+ New Conversation</b> above or adopt an existing chat.</div><button type="button" id="btn-see-all" class="rail-empty__btn">Browse All Antigravity Chats</button></div>`
-          : `<div class="rail-empty">No matching sessions.</div>`;
-        $('btn-see-all')?.addEventListener('click', () => switchTab('all'));
+        box.innerHTML = state.tab === 'active'
+          ? `<div class="rail-empty">No active AmpTailor sessions yet. Click <b>+ New Conversation</b> above to start.</div>`
+          : `<div class="rail-empty">No archived AmpTailor sessions.</div>`;
         return;
       }
 
@@ -1650,7 +2217,6 @@ const McpAppClass = A2;
             </div>
             <div class="conv-item__preview">${esc(preview)}</div>
             <div class="conv-item__actions">
-              ${!c.isAmpTailor ? `<button type="button" class="mini-act-btn" title="Tag as AmpTailor" data-act="tag" data-id="${esc(c.id)}">+Tag</button>` : ''}
               <button type="button" class="mini-act-btn" title="${c.pinned ? 'Unpin' : 'Pin'}" data-act="pin" data-id="${esc(c.id)}">${c.pinned ? '&#9733;' : '&#9734;'}</button>
               <button type="button" class="mini-act-btn" title="Rename" data-act="rename" data-id="${esc(c.id)}">&#9998;</button>
               <button type="button" class="mini-act-btn" title="${c.archived ? 'Restore' : 'Archive'}" data-act="archive" data-id="${esc(c.id)}">${c.archived ? '&#8617;' : '&#128451;'}</button>
@@ -1668,10 +2234,9 @@ const McpAppClass = A2;
             const act = b.getAttribute('data-act');
             const c = state.conversations.find((x) => x.id === id);
             if (!c) return;
-            if (act === 'tag') patchSession(id, { linkToAmpTailor: true }, 'Tagged as AmpTailor session');
-            else if (act === 'pin') patchSession(id, { pinned: !c.pinned }, c.pinned ? 'Unpinned' : 'Pinned');
+            if (act === 'pin') patchSession(id, { pinned: !c.pinned }, c.pinned ? 'Unpinned' : 'Pinned');
             else if (act === 'rename') startInlineRename(id);
-            else if (act === 'archive') patchSession(id, { archived: !c.archived, linkToAmpTailor: true }, c.archived ? 'Restored' : 'Archived');
+            else if (act === 'archive') patchSession(id, { archived: !c.archived }, c.archived ? 'Restored' : 'Archived');
             return;
           }
           const nextId = row.getAttribute('data-id');
@@ -1693,7 +2258,6 @@ const McpAppClass = A2;
         $('btn-rename').classList.add('hidden');
         $('btn-pin').classList.add('hidden');
         $('btn-archive').classList.add('hidden');
-        $('btn-tag').classList.add('hidden');
         return;
       }
       if (!state.renaming) {
@@ -1706,13 +2270,12 @@ const McpAppClass = A2;
       $('active-dot').className = working ? 'filament-dot filament-dot--pulse' : 'filament-dot filament-dot--pinned';
       $('active-title').textContent = c.title;
       $('stage-title').textContent = c.title;
-      $('stage-meta').textContent = `Session ${c.id.slice(0, 8)} • ${working ? 'Working' : 'Idle'}${c.isAmpTailor ? ' • AmpTailor' : ''}`;
+      $('stage-meta').textContent = `Session ${c.id.slice(0, 8)} • ${working ? 'Working' : 'Idle'}`;
 
       const fb = $('focus-badge');
       if (working && state.focus) { fb.textContent = state.focus; fb.classList.remove('hidden'); }
       else { fb.classList.add('hidden'); }
 
-      $('btn-tag').classList.toggle('hidden', Boolean(c.isAmpTailor));
       $('btn-pin').innerHTML = c.pinned ? '&#9733;' : '&#9734;';
       $('btn-archive').textContent = c.archived ? 'Restore' : 'Archive';
     }
@@ -1725,8 +2288,8 @@ const McpAppClass = A2;
       if (!state.messages.length && !working) {
         const title = state.activeConv ? 'New AmpTailor Session Ready' : 'Start an AmpTailor Session';
         const sub = state.activeConv
-          ? 'This conversation runs directly on your Antigravity agent harness. Send your first message below to begin.'
-          : 'Click + New Conversation or type below to start a native Antigravity session right inside AmpTailor.';
+          ? 'This session runs directly on your Antigravity harness. Choose a model & effort below and send your first message.'
+          : 'Click + New Conversation or type below to start a native AmpTailor session.';
         sc.innerHTML = `
           <div class="conv-empty-card">
             <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbXBUYWlsb3IgR3VpbGQgQ3Jlc3QiPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJ3YWxudXRCZyIgY3g9IjUwJSIgY3k9IjQyJSIgcj0iNTglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzNBMjYxQSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiMyNDE4MTEiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzE2MEUwOSIgLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJyYXNzUmltIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YxRDU5MiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0OCUiIHN0b3AtY29sb3I9IiNDNDlBNDUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzhDNjcyMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InR1YmVHbG93IiBjeD0iNTAlIiBjeT0iNDglIiByPSI0OCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGMkM2IiBzdG9wLW9wYWNpdHk9IjAuOTUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuNjUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzczMUUyNSIgc3RvcC1vcGFjaXR5PSIwIiAvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3NCb2R5IiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4zMiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wOCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI3NSUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjREZCQTZCIiBzdG9wLW9wYWNpdHk9IjAuMjgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSBPdXRlciBCcmFzcyBNZWRhbGxpb24gJiBSdWJiZWQgV2FsbnV0IEZpZWxkICgxMCUgcGFkZGluZyBhcm91bmQgMjU2eDI1NikgLS0+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSIxMDYiIGZpbGw9InVybCgjd2FsbnV0QmcpIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjciIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSI5NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzMxRTI1IiBzdHJva2Utd2lkdGg9IjMuNSIgLz4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9IjkwIiBmaWxsPSJub25lIiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtZGFzaGFycmF5PSI0IDQiIG9wYWNpdHk9IjAuNzUiIC8+CgogIDwhLS0gU3VidGxlIFRhaWxvcidzIFN0aXRjaGVkIEFjb3VzdGljIFdhdmUgQWNyb3NzIENlbnRlciAtLT4KICA8cGF0aCBkPSJNIDQ2IDEzNiBRIDY2IDExNCwgODYgMTM2IFQgMTI4IDEzNiBUIDE3MCAxMzYgVCAyMTAgMTM2IgogICAgICAgIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0M0OUE0NSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1kYXNoYXJyYXk9IjUgNCIgb3BhY2l0eT0iMC42NSIgLz4KCiAgPCEtLSBDcm9zc2VkIEx1dGhpZXIgQ2FsaXBlciBBcmNzIC8gVGFpbG9yJ3MgU2hlYXJzIFdpbmdzIEJlaGluZCBUdWJlIC0tPgogIDxwYXRoIGQ9Ik0gNjggMTc2IEwgMTA2IDEzMCBNIDE4OCAxNzYgTCAxNTAgMTMwIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjQuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxjaXJjbGUgY3g9IjY0IiBjeT0iMTgyIiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjMuOCIgLz4KICA8Y2lyY2xlIGN4PSIxOTIiIGN5PSIxODIiIHI9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNicmFzc1JpbSkiIHN0cm9rZS13aWR0aD0iMy44IiAvPgoKICA8IS0tIFdhcm0gRmlsYW1lbnQgR2xvdyAtLT4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMTYiIHI9IjQ2IiBmaWxsPSJ1cmwoI3R1YmVHbG93KSIgLz4KCiAgPCEtLSBHb2xkZW4tQWdlIFZhY3V1bSBUdWJlIEVudmVsb3BlICgxMkFYNyAvIDY1NTAgU2lsaG91ZXR0ZSkgLS0+CiAgPHBhdGggZD0iTSAxMjggNDYgTCAxMzMgNTggQyAxNDkgNjAsIDE1OCA3MiwgMTU4IDkwIEwgMTU4IDE1NCBDIDE1OCAxNjAsIDE1MyAxNjQsIDE0NyAxNjQgTCAxMDkgMTY0IEMgMTAzIDE2NCwgOTggMTYwLCA5OCAxNTQgTCA5OCA5MCBDIDk4IDcyLCAxMDcgNjAsIDEyMyA1OCBaIgogICAgICAgIGZpbGw9InVybCgjZ2xhc3NCb2R5KSIgc3Ryb2tlPSIjRjJFOEQyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz4KCiAgPCEtLSBJbnRlcm5hbCBUdWJlIFBsYXRlcyAmIEdsb3dpbmcgVHJpb2RlIEhlYXRlciAtLT4KICA8cmVjdCB4PSIxMTIiIHk9Ijg0IiB3aWR0aD0iMzIiIGhlaWdodD0iNTQiIHJ4PSIzIiBmaWxsPSIjMkExQjEyIiBzdHJva2U9IiNDNDlBNDUiIHN0cm9rZS13aWR0aD0iMiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iOTIiIHgyPSIxMzgiIHkyPSI5MiIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iMTA0IiB4Mj0iMTM4IiB5Mj0iMTA0IiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS42IiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxMTYiIHgyPSIxMzgiIHkyPSIxMTYiIHN0cm9rZT0iI0RGQkE2QiIgc3Ryb2tlLXdpZHRoPSIxLjYiIC8+CiAgPGxpbmUgeDE9IjExOCIgeTE9IjEyOCIgeDI9IjEzOCIgeTI9IjEyOCIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8cGF0aCBkPSJNIDEyMSAxMzggTCAxMjggOTYgTCAxMzUgMTM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkUyOUEiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTA4IiByPSI1IiBmaWxsPSIjRkZGNkQ2IiAvPgoKICA8IS0tIEJyYXNzIFR1YmUgQmFzZSBDb2xsYXIgJiBDb250YWN0IFBpbnMgLS0+CiAgPHJlY3QgeD0iOTYiIHk9IjE2MiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0idXJsKCNicmFzc1JpbSkiIHN0cm9rZT0iIzE5MTEwQyIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+CiAgPGxpbmUgeDE9IjEwOCIgeTE9IjE4MCIgeDI9IjEwOCIgeTI9IjE5NiIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxODAiIHgyPSIxMTgiIHkyPSIxOTkiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8bGluZSB4MT0iMTI4IiB5MT0iMTgwIiB4Mj0iMTI4IiB5Mj0iMjAxIiBzdHJva2U9IiNGMUQ1OTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIC8+CiAgPGxpbmUgeDE9IjEzOCIgeTE9IjE4MCIgeDI9IjEzOCIgeTI9IjE5OSIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxNDgiIHkxPSIxODAiIHgyPSIxNDgiIHkyPSIxOTYiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KPC9zdmc+Cg==" alt="" width="44" height="44" style="opacity:0.92;" />
@@ -1739,12 +2302,13 @@ const McpAppClass = A2;
 
       const bubblesHtml = state.messages.map((m) => {
         const u = m.role === 'user';
+        const modelLabel = !u && m.model ? ` &bull; ${esc(formatModelShort(m.model))}` : '';
         const toolsHtml = !u && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0
           ? `<div class="m-tools">${m.toolsUsed.map((t) => `<span class="m-tool-pill">${esc(t)}</span>`).join('')}</div>`
           : '';
         return `
           <div class="m-row ${u ? 'm-row--user' : 'm-row--assistant'}">
-            <div class="m-meta">${u ? 'You' : 'AmpTailor'}${m.createdAt ? ' &bull; ' + esc(relTime(m.createdAt)) : ''}</div>
+            <div class="m-meta">${u ? 'You' : 'AmpTailor'}${modelLabel}${m.createdAt ? ' &bull; ' + esc(relTime(m.createdAt)) : ''}</div>
             <div class="m-bub">${renderMd(m.text)}</div>
             ${toolsHtml}
           </div>
@@ -1782,6 +2346,7 @@ const McpAppClass = A2;
     }
 
     function renderAll(snap = false) {
+      renderModelPickerButton();
       renderRail();
       renderConvHeader();
       renderMessages(snap);
@@ -1809,15 +2374,10 @@ const McpAppClass = A2;
 
     $('active-title').addEventListener('click', () => startInlineRename());
     $('btn-rename').addEventListener('click', () => startInlineRename());
-    $('btn-tag').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { linkToAmpTailor: true }, 'Tagged as AmpTailor'));
     $('btn-pin').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { pinned: !state.activeConv.pinned }, state.activeConv.pinned ? 'Unpinned' : 'Pinned'));
-    $('btn-archive').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { archived: !state.activeConv.archived, linkToAmpTailor: true }, state.activeConv.archived ? 'Restored' : 'Archived'));
+    $('btn-archive').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { archived: !state.activeConv.archived }, state.activeConv.archived ? 'Restored' : 'Archived'));
 
     $('btn-new-conv').addEventListener('click', () => createNewConversation(''));
-
-    $('model-select').addEventListener('change', (e) => {
-      state.model = e.target.value || 'pro';
-    });
 
     $('composer-ta').addEventListener('input', autoSizeTextarea);
     $('composer-ta').addEventListener('keydown', (e) => {
@@ -1840,7 +2400,7 @@ const McpAppClass = A2;
       app.connect().then(() => {
         state.connected = true;
         $('surface-badge-text').textContent = 'Antigravity Harness • Live';
-        refreshList().then(() => {
+        Promise.all([refreshModels(), refreshList()]).then(() => {
           if (state.activeId) loadSession(state.activeId, true);
         });
         let lastListPoll = 0;
@@ -1861,20 +2421,54 @@ const McpAppClass = A2;
         toast(`Connection error: ${err.message}`);
       });
     } else {
-      // Standalone QA preview mode
+      // Standalone QA preview mode (supports ?openPicker=1 for visual verification)
       state.connected = true;
       applyInitial({
         ok: true,
         ampTailorActiveCount: 2,
-        totalJetskiCount: 10,
         ampTailorArchivedCount: 0,
         runningCount: 1,
+        modelsCatalog: {
+          ok: true,
+          defaultModelId: 'gemini-4-neon-high',
+          families: [
+            ...DEFAULT_FALLBACK_FAMILIES,
+            {
+              id: 'claude-opus-5-5',
+              label: 'Claude Opus 5.5',
+              provider: 'claude',
+              tagTitle: '',
+              description: '',
+              submenuLabel: 'Thinking Effort',
+              defaultModelId: 'claude-opus-5-5-high',
+              efforts: [
+                { modelId: 'claude-opus-5-5-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Claude Opus 5.5 (Low)' },
+                { modelId: 'claude-opus-5-5-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Claude Opus 5.5 (Medium)' },
+                { modelId: 'claude-opus-5-5-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Claude Opus 5.5 (High)' },
+              ],
+            },
+            {
+              id: 'claude-sonnet-5-5',
+              label: 'Claude Sonnet 5.5',
+              provider: 'claude',
+              tagTitle: '',
+              description: '',
+              submenuLabel: 'Thinking Effort',
+              defaultModelId: 'claude-sonnet-5-5-high',
+              efforts: [
+                { modelId: 'claude-sonnet-5-5-low', effortKey: 'low', label: 'Low', shortLabel: 'Low', fullLabel: 'Claude Sonnet 5.5 (Low)' },
+                { modelId: 'claude-sonnet-5-5-medium', effortKey: 'medium', label: 'Medium', shortLabel: 'Medium', fullLabel: 'Claude Sonnet 5.5 (Medium)' },
+                { modelId: 'claude-sonnet-5-5-high', effortKey: 'high', label: 'High', shortLabel: 'High', fullLabel: 'Claude Sonnet 5.5 (High)' },
+              ],
+            },
+          ],
+        },
         conversations: [
           {
             id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
             title: 'FM9 Edit and Guitar Tones',
             summary: 'Sweet Child O’ Mine Scene 4 (#36 Brit AFS100 2) fitted to Epiphone Les Paul Antiquity PAFs',
-            runState: 'RUN_STATE_RUNNING',
+            runState: 'RUN_STATE_IDLE',
             updateTime: new Date().toISOString(),
             isAmpTailor: true,
             pinned: true,
@@ -1895,23 +2489,21 @@ const McpAppClass = A2;
           conversation: {
             id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
             title: 'FM9 Edit and Guitar Tones',
-            runState: 'RUN_STATE_RUNNING',
+            runState: 'RUN_STATE_IDLE',
             isAmpTailor: true,
             pinned: true,
             archived: false,
           },
-          focus: 'Verifying full-screen AmpTailor conversation bridge',
-          steps: [
-            { title: 'Update MCP App UI for full-screen conversation control', status: 'done' },
-            { title: 'Restart studio sidecar and refresh MCP server', status: 'in_progress' },
-          ],
-          activeTools: ['ConversationService', 'agentapi --as-user'],
+          lastModel: 'gemini-4-neon-high',
           messages: [
             { role: 'user', text: 'Read my latest Google Docs on guitar tones and help me match Sweet Child O’ Mine on Scene 4.', createdAt: new Date(Date.now() - 3600000).toISOString() },
-            { role: 'assistant', text: 'Loaded **Preset #119 (`My Guns v6.0`)** on Scene 4 (`Brit AFS100 2` + `4x12 Silver Jubilee`). Balloon/pick grit is down to **`-15.43 dB`** (`0.7 dB` cleaner than Slash’s studio stem) and verified in permanent FM9 Flash.', createdAt: new Date().toISOString(), toolsUsed: ['FM9 SysEx', 'Spectral Grit Meter'] },
+            { role: 'assistant', model: 'gemini-4-neon-high', text: 'Loaded **Preset #119 (`My Guns v6.0`)** on Scene 4 (`Brit AFS100 2` + `4x12 Silver Jubilee`). Balloon/pick grit is down to **`-15.43 dB`** (`0.7 dB` cleaner than Slash’s studio stem) and verified in permanent FM9 Flash.', createdAt: new Date().toISOString(), toolsUsed: ['FM9 SysEx', 'Spectral Grit Meter'] },
           ],
         },
       });
+      if (new URLSearchParams(window.location.search).get('openPicker') === '1') {
+        openModelMenu();
+      }
     }
   </script>
 </body>
