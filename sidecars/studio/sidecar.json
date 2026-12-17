@@ -17,9 +17,14 @@
         "title": "AmpTailor"
       },
       {
-        "path": "/?surface=aux",
+        "path": "/?view=sidebar",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "AmpTailor"
+      },
+      {
+        "path": "/?view=auxpane",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "AmpTailor Bench"
+        "title": "AmpTailor"
       }
     ]
   }

@@ -719,3 +719,18 @@ html, body {
   font-size: 12px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
+
+/* Narrow Sidebar / Compact Pane Responsive Layout */
+@media (max-width: 620px) {
+  .history-rail {
+    width: 100%;
+    border-right: none;
+  }
+  .history-rail:not(.collapsed) + .stage-column {
+    display: none;
+  }
+  .brand-lockup__motto {
+    display: none;
+  }
+}
+
