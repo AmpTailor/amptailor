@@ -90,7 +90,7 @@
     try {
       const res = await apiFetch(`/api/conversations?archived=${archived}`);
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'Failed to load sessions');
+      if (!data.ok) throw new Error(data.error || 'Failed to load conversations');
 
       state.conversations = data.conversations || [];
       $('count-active').textContent = String(data.ampTailorActiveCount ?? 0);
@@ -101,16 +101,14 @@
         runningPill.classList.remove('hidden');
         $('running-pill-text').textContent =
           data.runningCount === 1
-            ? '1 session working…'
-            : `${data.runningCount} sessions working…`;
+            ? 'Working…'
+            : `${data.runningCount} conversations working…`;
       } else {
         runningPill.classList.add('hidden');
       }
 
-      $('conn-badge-text').textContent = 'Antigravity Harness';
       renderSidebarList();
     } catch (err) {
-      $('conn-badge-text').textContent = 'Offline';
       console.error('List conversations failed:', err);
     }
   }
@@ -178,7 +176,7 @@
     try {
       const res = await apiFetch('/api/conversations/create', {
         method: 'POST',
-        body: JSON.stringify({ title: 'New AmpTailor Session' }),
+        body: JSON.stringify({ title: 'New Conversation' }),
       });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Could not create conversation');
@@ -194,7 +192,6 @@
       await refreshConversationList();
       renderStageState();
       openNativeChatSplit(data.conversation.id, { forceToggle: true });
-      showToast('Started new AmpTailor conversation');
     } catch (err) {
       showToast(`Error creating conversation: ${err.message}`);
     }
@@ -250,9 +247,9 @@
 
     if (items.length === 0) {
       if (state.tab === 'active') {
-        box.innerHTML = `<div class="rail-empty">No active AmpTailor sessions yet. Click <b>New Conversation</b> above to start.</div>`;
+        box.innerHTML = `<div class="rail-empty">No conversations yet.</div>`;
       } else {
-        box.innerHTML = `<div class="rail-empty">No archived AmpTailor conversations.</div>`;
+        box.innerHTML = `<div class="rail-empty">No archived conversations.</div>`;
       }
       return;
     }
@@ -267,10 +264,10 @@
           ? 'filament-dot filament-dot--pinned'
           : 'filament-dot';
         const preview = isRunning
-          ? 'Tailor is working…'
+          ? 'Working…'
           : c.summary
           ? escHtml(c.summary.slice(0, 84))
-          : 'AmpTailor session';
+          : 'No messages yet';
 
         return `
           <div class="conv-item ${isActive ? 'active' : ''}" data-id="${escHtml(c.id)}" role="listitem">
@@ -329,14 +326,12 @@
     const c = state.activeConv;
     if (!c) {
       $('active-session-bar').classList.add('hidden');
-      $('stage-welcome').classList.remove('hidden');
-      $('stage-bound').classList.add('hidden');
+      $('stage-bound-title').textContent = '';
+      $('stage-bound-title').classList.add('hidden');
       return;
     }
 
     $('active-session-bar').classList.remove('hidden');
-    $('stage-welcome').classList.add('hidden');
-    $('stage-bound').classList.remove('hidden');
 
     const isRunning = c.runState === 'RUN_STATE_RUNNING';
     $('active-status-dot').className = isRunning
@@ -344,6 +339,7 @@
       : 'filament-dot filament-dot--pinned';
     $('active-conv-title').textContent = c.title;
     $('stage-bound-title').textContent = c.title;
+    $('stage-bound-title').classList.remove('hidden');
 
     const focusPill = $('active-focus-pill');
     if (isRunning) {
@@ -355,8 +351,6 @@
 
     $('btn-pin-active').innerHTML = c.pinned ? '&#9733;' : '&#9734;';
     $('btn-archive-active').textContent = c.archived ? 'Restore' : 'Archive';
-
-    $('stage-session-meta').textContent = `Conversation ID: ${c.id} • Status: ${isRunning ? 'Working' : 'Idle'}`;
   }
 
   function setTab(nextTab) {
@@ -376,7 +370,6 @@
   });
 
   $('btn-new-conv').addEventListener('click', createNewSession);
-  $('btn-stage-new').addEventListener('click', createNewSession);
 
   $('rail-search').addEventListener('input', (e) => {
     state.search = e.target.value;

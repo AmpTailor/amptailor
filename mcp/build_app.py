@@ -472,14 +472,6 @@ __BASE_CSS__
   color: var(--brass-bright);
 }
 
-.composer-hint {
-  font-family: var(--font-stamp);
-  font-size: 10.5px;
-  color: var(--cream-faint-dark);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .brass-cta-btn:disabled,
 .pill-action-btn:disabled {
   opacity: 0.55;
@@ -489,7 +481,6 @@ __BASE_CSS__
 @media (max-width: 960px) {
   .remainder-50-50 { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .conv-half { border-right: none; border-bottom: 1px solid var(--brass-rule); }
-  .composer-hint { display: none; }
 }
   </style>
 </head>
@@ -497,7 +488,7 @@ __BASE_CSS__
   <div id="app-shell" class="app-shell">
     <header class="topbar">
       <div class="topbar__left">
-        <button id="btn-toggle-rail" type="button" class="icon-btn" title="Toggle conversation history rail">
+        <button id="btn-toggle-rail" type="button" class="icon-btn" title="Toggle sidebar" aria-label="Toggle sidebar">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <rect x="3" y="4" width="18" height="16" rx="2.5" /><line x1="9" y1="4" x2="9" y2="20" />
           </svg>
@@ -517,17 +508,13 @@ __BASE_CSS__
       <div class="topbar__right">
         <div id="running-pill" class="running-pill hidden">
           <span class="filament-dot filament-dot--pulse"></span>
-          <span id="running-pill-text">1 session working…</span>
-        </div>
-        <div class="conn-badge">
-          <span id="conn-dot" class="conn-badge__dot"></span>
-          <span id="surface-badge-text">Antigravity Harness</span>
+          <span id="running-pill-text">Working…</span>
         </div>
       </div>
     </header>
 
     <div class="workspace-body">
-      <aside id="history-rail" class="history-rail" aria-label="AmpTailor conversation history">
+      <aside id="history-rail" class="history-rail" aria-label="Conversations">
         <div class="rail-actions">
           <button id="btn-new-conv" type="button" class="brass-cta-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -540,7 +527,7 @@ __BASE_CSS__
             <svg class="rail-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" />
             </svg>
-            <input id="rail-search" type="search" class="rail-search" placeholder="Filter AmpTailor sessions..." autocomplete="off" />
+            <input id="rail-search" type="search" class="rail-search" placeholder="Search…" autocomplete="off" />
           </div>
 
           <div class="rail-tabs rail-tabs--two" role="tablist">
@@ -561,9 +548,9 @@ __BASE_CSS__
           <header id="conv-bar" class="session-bar">
             <div class="session-bar__left">
               <span id="active-dot" class="filament-dot filament-dot--pinned"></span>
-              <h2 id="active-title" class="session-bar__title" title="Click to rename">Select a Session</h2>
+              <h2 id="active-title" class="session-bar__title">New Conversation</h2>
               <input id="rename-input" type="text" class="rename-inline-input hidden" maxlength="120" aria-label="Rename conversation" />
-              <button id="btn-rename" type="button" class="ghost-icon-btn" title="Rename conversation">&#9998;</button>
+              <button id="btn-rename" type="button" class="ghost-icon-btn hidden" title="Rename conversation">&#9998;</button>
               <span id="focus-badge" class="focus-pill hidden"></span>
             </div>
             <div class="session-bar__right">
@@ -576,7 +563,7 @@ __BASE_CSS__
 
           <form id="composer-dock" class="composer-dock">
             <div class="composer-card">
-              <textarea id="composer-ta" class="composer-ta" rows="2" placeholder="Message AmpTailor (runs natively on Antigravity)…"></textarea>
+              <textarea id="composer-ta" class="composer-ta" rows="2" placeholder="Message AmpTailor…"></textarea>
               <div class="composer-row">
                 <div class="composer-left-controls">
                   <div id="model-picker" class="model-picker">
@@ -588,7 +575,6 @@ __BASE_CSS__
                     </button>
                     <div id="model-menu" class="model-menu hidden" role="menu" aria-label="Model and effort selector"></div>
                   </div>
-                  <span class="composer-hint">Enter to send &bull; Shift+Enter for newline</span>
                 </div>
                 <button id="btn-send" type="submit" class="pill-action-btn pill-action-btn--gold">Send &#8594;</button>
               </div>
@@ -596,7 +582,7 @@ __BASE_CSS__
           </form>
         </section>
 
-        <section class="stage-column" aria-label="AmpTailor Workbench Stage">
+        <section class="stage-column" aria-label="Studio Workspace">
           <div class="stage-pane">
             <div class="stage-frame">
               <span class="stage-corner stage-corner--tl" aria-hidden="true">
@@ -613,13 +599,8 @@ __BASE_CSS__
               </span>
 
               <div class="stage-plaque">
-                <div class="stage-plaque__ledger">50% Workbench Stage &bull; Studio Canvas</div>
-                <img src="__LOGO_B64__" alt="AmpTailor Crest" width="66" height="66" class="stage-plaque__crest" />
-                <h2 id="stage-title" class="stage-plaque__title">AmpTailor Workbench Stage</h2>
-                <p class="stage-plaque__desc">
-                  Reserved 50% studio canvas paired to the selected AmpTailor conversation on the left—ready for the rig controls, signal analysis, and tone-fitting panels we add next.
-                </p>
-                <div id="stage-meta" class="stage-binding">Waiting for session selection…</div>
+                <img src="__LOGO_B64__" alt="AmpTailor" width="68" height="68" class="stage-plaque__crest" />
+                <h2 id="stage-title" class="stage-plaque__title hidden"></h2>
               </div>
             </div>
           </div>
@@ -1099,7 +1080,7 @@ __SDK_INLINE__
       const p = $('running-pill');
       if (n > 0) {
         p.classList.remove('hidden');
-        $('running-pill-text').textContent = n === 1 ? '1 session working…' : `${n} sessions working…`;
+        $('running-pill-text').textContent = n === 1 ? 'Working…' : `${n} conversations working…`;
       } else {
         p.classList.add('hidden');
       }
@@ -1344,7 +1325,7 @@ __SDK_INLINE__
         state.messages = initialMessage
           ? [{ id: 'opt-0', role: 'user', text: initialMessage, createdAt: new Date().toISOString() }]
           : (sc.messages || []);
-        state.focus = initialMessage ? 'Starting Antigravity turn…' : '';
+        state.focus = initialMessage ? 'Thinking…' : '';
         state.steps = [];
         state.activeTools = [];
         state.knownMtimeMs = 0;
@@ -1356,9 +1337,6 @@ __SDK_INLINE__
         renderAll(true);
         await refreshList();
         $('composer-ta').focus();
-        if (!initialMessage) {
-          toast('New AmpTailor conversation ready');
-        }
         return newConv;
       } catch (err) {
         toast(`Could not create conversation: ${err.message}`);
@@ -1375,7 +1353,7 @@ __SDK_INLINE__
       const txt = ta.value.trim();
       if (!txt) return;
       if (!state.connected) {
-        toast('Connecting to Antigravity harness…');
+        toast('Connecting…');
         return;
       }
 
@@ -1398,7 +1376,7 @@ __SDK_INLINE__
       if (state.activeConv) {
         state.activeConv.runState = 'RUN_STATE_RUNNING';
       }
-      state.focus = `Running on ${formatModelShort(chosenModel)}…`;
+      state.focus = 'Thinking…';
       renderConvHeader();
       renderRail();
       renderMessages(true);
@@ -1443,8 +1421,8 @@ __SDK_INLINE__
 
       if (items.length === 0) {
         box.innerHTML = state.tab === 'active'
-          ? `<div class="rail-empty">No active AmpTailor sessions yet. Click <b>+ New Conversation</b> above to start.</div>`
-          : `<div class="rail-empty">No archived AmpTailor sessions.</div>`;
+          ? `<div class="rail-empty">No conversations yet.</div>`
+          : `<div class="rail-empty">No archived conversations.</div>`;
         return;
       }
 
@@ -1453,8 +1431,8 @@ __SDK_INLINE__
         const working = c.runState === 'RUN_STATE_RUNNING' || (active && state.sending);
         const dot = working ? 'filament-dot filament-dot--pulse' : (c.pinned ? 'filament-dot filament-dot--pinned' : 'filament-dot');
         const preview = working
-          ? (active && state.focus ? state.focus : 'Tailor is working…')
-          : (c.summary || 'Ready for message…');
+          ? (active && state.focus ? state.focus : 'Working…')
+          : (c.summary || 'No messages yet');
         return `
           <div class="conv-item ${active ? 'active' : ''}" data-id="${esc(c.id)}">
             <div class="conv-item__top">
@@ -1502,8 +1480,11 @@ __SDK_INLINE__
       const c = state.activeConv;
       if (!c) {
         $('active-title').textContent = 'New Conversation';
-        $('stage-title').textContent = 'AmpTailor Workbench Stage';
-        $('stage-meta').textContent = 'Type a message on the left or click + New Conversation';
+        $('active-title').removeAttribute('title');
+        $('active-title').style.cursor = 'default';
+        $('stage-title').textContent = '';
+        $('stage-title').classList.add('hidden');
+        $('focus-badge').classList.add('hidden');
         $('btn-rename').classList.add('hidden');
         $('btn-pin').classList.add('hidden');
         $('btn-archive').classList.add('hidden');
@@ -1518,8 +1499,10 @@ __SDK_INLINE__
       const working = c.runState === 'RUN_STATE_RUNNING' || state.sending;
       $('active-dot').className = working ? 'filament-dot filament-dot--pulse' : 'filament-dot filament-dot--pinned';
       $('active-title').textContent = c.title;
+      $('active-title').title = 'Click to rename';
+      $('active-title').style.cursor = 'pointer';
       $('stage-title').textContent = c.title;
-      $('stage-meta').textContent = `Session ${c.id.slice(0, 8)} • ${working ? 'Working' : 'Idle'}`;
+      $('stage-title').classList.remove('hidden');
 
       const fb = $('focus-badge');
       if (working && state.focus) { fb.textContent = state.focus; fb.classList.remove('hidden'); }
@@ -1535,10 +1518,10 @@ __SDK_INLINE__
       const working = state.activeConv?.runState === 'RUN_STATE_RUNNING' || state.sending;
 
       if (!state.messages.length && !working) {
-        const title = state.activeConv ? 'New AmpTailor Session Ready' : 'Start an AmpTailor Session';
+        const title = state.activeConv ? 'New Conversation' : 'AmpTailor';
         const sub = state.activeConv
-          ? 'This session runs directly on your Antigravity harness. Choose a model & effort below and send your first message.'
-          : 'Click + New Conversation or type below to start a native AmpTailor session.';
+          ? 'Send a message below to get started.'
+          : 'Select a conversation or send a message below to begin.';
         sc.innerHTML = `
           <div class="conv-empty-card">
             <img src="__LOGO_B64__" alt="" width="44" height="44" style="opacity:0.92;" />
@@ -1580,7 +1563,7 @@ __SDK_INLINE__
           <div class="activity-card">
             <div class="activity-card__head">
               <span class="filament-dot filament-dot--pulse"></span>
-              <span>${esc(state.focus || 'AmpTailor is working…')}</span>
+              <span>${esc(state.focus || 'Thinking…')}</span>
             </div>
             ${stepsList}
             ${toolsPills}
@@ -1648,7 +1631,6 @@ __SDK_INLINE__
     if (window.parent !== window) {
       app.connect().then(() => {
         state.connected = true;
-        $('surface-badge-text').textContent = 'Antigravity Harness • Live';
         Promise.all([refreshModels(), refreshList()]).then(() => {
           if (state.activeId) loadSession(state.activeId, true);
         });
@@ -1666,7 +1648,7 @@ __SDK_INLINE__
           }
         }, 1300);
       }).catch((err) => {
-        console.error('MCP App connect error:', err);
+        console.error('Connect error:', err);
         toast(`Connection error: ${err.message}`);
       });
     } else {

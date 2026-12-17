@@ -24,8 +24,8 @@
           id="btn-toggle-rail"
           type="button"
           class="icon-btn"
-          title="Show or hide session history sidebar"
-          aria-label="Show or hide session history sidebar"
+          title="Toggle sidebar"
+          aria-label="Toggle sidebar"
         >
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <rect x="3" y="4" width="18" height="16" rx="2.5" />
@@ -48,22 +48,13 @@
       <div class="topbar__right">
         <div id="running-pill" class="running-pill hidden" role="status">
           <span class="filament-dot filament-dot--pulse"></span>
-          <span id="running-pill-text">1 session working…</span>
-        </div>
-        <div id="conn-badge" class="conn-badge">
-          <span class="conn-badge__dot"></span>
-          <span id="conn-badge-text">Antigravity Harness</span>
+          <span id="running-pill-text">Working…</span>
         </div>
       </div>
     </header>
 
-    <!-- ================================================================= -->
-    <!-- MAIN BODY: LEFT CONVERSATION HISTORY RAIL + WORKBENCH STAGE       -->
-    <!-- (Clicking a session opens Jetski's native 50% Conversation Split) -->
-    <!-- ================================================================= -->
     <div class="workspace-body">
-      <!-- 1. CONVERSATION HISTORY SIDEBAR -->
-      <aside id="history-rail" class="history-rail" aria-label="AmpTailor conversation history">
+      <aside id="history-rail" class="history-rail" aria-label="Conversations">
         <div class="rail-actions">
           <button id="btn-new-conv" type="button" class="brass-cta-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -82,12 +73,12 @@
               id="rail-search"
               type="search"
               class="rail-search"
-              placeholder="Filter sessions..."
+              placeholder="Search…"
               autocomplete="off"
             />
           </div>
 
-          <div class="rail-tabs" role="tablist" aria-label="Session filters">
+          <div class="rail-tabs" role="tablist" aria-label="Conversation filters">
             <button type="button" data-filter="active" class="rail-tab active">
               Active <span id="count-active" class="rail-tab__count">0</span>
             </button>
@@ -100,13 +91,11 @@
         <div id="conv-list" class="conv-list" role="list"></div>
       </aside>
 
-      <!-- 2. AMPTAILOR WORKBENCH STAGE (Pairs 50/50 beside Native Jetski Conversation Split) -->
-      <main class="stage-column" aria-label="AmpTailor Workbench Stage">
-        <!-- Active Session Control Strip (Shown when a conversation is selected) -->
+      <main class="stage-column" aria-label="Studio Workspace">
         <header id="active-session-bar" class="session-bar hidden">
           <div class="session-bar__left">
             <span id="active-status-dot" class="filament-dot"></span>
-            <h2 id="active-conv-title" class="session-bar__title" title="Click to rename conversation"></h2>
+            <h2 id="active-conv-title" class="session-bar__title" title="Click to rename"></h2>
             <button id="btn-rename-active" type="button" class="ghost-icon-btn" title="Rename conversation">
               &#9998;
             </button>
@@ -120,19 +109,17 @@
             <button id="btn-archive-active" type="button" class="pill-action-btn" title="Archive or restore conversation">
               Archive
             </button>
-            <button id="btn-open-chat" type="button" class="pill-action-btn pill-action-btn--gold" title="Open or focus native Antigravity conversation pane">
-              Open Chat Split
+            <button id="btn-open-chat" type="button" class="pill-action-btn pill-action-btn--gold" title="Open conversation">
+              Open Chat
             </button>
-            <button id="btn-close-chat" type="button" class="pill-action-btn" title="Close native conversation split pane">
-              Close Split
+            <button id="btn-close-chat" type="button" class="pill-action-btn" title="Close conversation">
+              Close Chat
             </button>
           </div>
         </header>
 
-        <!-- Framed 50% Golden-Age Workbench Canvas -->
         <div class="stage-pane">
           <div class="stage-frame">
-            <!-- Engraved Brass Corner Filigree Ornaments (Matched to amptailor.com) -->
             <span class="stage-corner stage-corner--tl" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
                 <path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" />
@@ -154,30 +141,9 @@
               </svg>
             </span>
 
-            <!-- State A: No conversation clicked yet -->
-            <div id="stage-welcome" class="stage-plaque">
-              <div class="stage-plaque__ledger">AmpTailor &bull; Native Antigravity Sessions</div>
-              <img src="/logo.svg" alt="AmpTailor Guild Crest" width="76" height="76" class="stage-plaque__crest" />
-              <h1 class="stage-plaque__title">The Master’s Workbench</h1>
-              <p class="stage-plaque__desc">
-                Select any conversation on the left—or start a new one—to split the screen 50/50 between Antigravity’s native conversation pane and this Workbench Stage.
-              </p>
-              <div class="stage-plaque__btns">
-                <button id="btn-stage-new" type="button" class="brass-cta-btn stage-plaque__cta">
-                  + Start New AmpTailor Conversation
-                </button>
-              </div>
-            </div>
-
-            <!-- State B: Conversation active in native 50% split — this 50% is reserved for what we add later -->
-            <div id="stage-bound" class="stage-plaque hidden">
-              <div class="stage-plaque__ledger">50% Workbench Stage &bull; Bound to Active Conversation</div>
-              <img src="/logo.svg" alt="AmpTailor Guild Crest" width="62" height="62" class="stage-plaque__crest" />
-              <h2 id="stage-bound-title" class="stage-plaque__title">AmpTailor Workbench Stage</h2>
-              <p class="stage-plaque__desc">
-                Your native Antigravity conversation runs in the split pane beside this stage. This 50% canvas is reserved for the rig controls, signal analysis, and tone-fitting modules we add next.
-              </p>
-              <div id="stage-session-meta" class="stage-binding"></div>
+            <div class="stage-plaque">
+              <img src="/logo.svg" alt="AmpTailor" width="68" height="68" class="stage-plaque__crest" />
+              <h2 id="stage-bound-title" class="stage-plaque__title hidden"></h2>
             </div>
           </div>
         </div>

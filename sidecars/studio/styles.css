@@ -161,27 +161,6 @@ html, body {
   color: #FDE68A;
 }
 
-.conn-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--brass-rule-faint);
-  font-family: var(--font-stamp);
-  font-size: 11px;
-  color: var(--cream-muted-dark);
-}
-
-.conn-badge__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #22C55E;
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.75);
-}
-
 /* ==========================================================================
    WORKSPACE BODY: LEFT CONVERSATION RAIL + STAGE COLUMN
    ========================================================================== */
@@ -638,72 +617,24 @@ html, body {
 .stage-corner--br { bottom: 13px; right: 13px; transform: scale(-1, -1); }
 
 .stage-plaque {
-  max-width: 470px;
+  max-width: 420px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 11px;
-}
-
-.stage-plaque__ledger {
-  font-family: var(--font-stamp);
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--brass-bright);
-  padding: 3px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--brass-rule);
-  background: rgba(115, 30, 37, 0.32);
+  gap: 12px;
 }
 
 .stage-plaque__crest {
-  opacity: 0.94;
-  margin-top: 4px;
+  opacity: 0.88;
 }
 
 .stage-plaque__title {
-  margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: 24px;
-  color: var(--paper-sheet);
-}
-
-.stage-plaque__desc {
   margin: 0;
-  font-family: var(--font-editorial);
-  font-size: 17px;
-  line-height: 1.5;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
   color: var(--cream-muted-dark);
-}
-
-.stage-plaque__btns {
-  margin-top: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.stage-plaque__cta {
-  width: auto;
-  padding: 9px 18px;
-}
-
-.stage-binding {
-  margin-top: 8px;
-  padding: 7px 14px;
-  border-radius: 7px;
-  background: var(--walnut-void);
-  border: 1px solid var(--brass-rule-faint);
-  font-family: var(--font-stamp);
-  font-size: 11.5px;
-  color: var(--cream-muted-dark);
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .toast {

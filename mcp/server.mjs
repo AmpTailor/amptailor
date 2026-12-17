@@ -42,13 +42,11 @@ try {
 
 function readSidecarEndpoint() {
   if (!existsSync(ENDPOINT_FILE)) {
-    throw new Error(
-      'AmpTailor Studio background sidecar is not ready yet (missing studio_endpoint.json).'
-    );
+    throw new Error('AmpTailor Studio is starting up…');
   }
   const parsed = JSON.parse(readFileSync(ENDPOINT_FILE, 'utf-8'));
   if (!parsed || !parsed.port) {
-    throw new Error('Invalid studio_endpoint.json');
+    throw new Error('AmpTailor Studio is starting up…');
   }
   return parsed;
 }
