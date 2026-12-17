@@ -768,7 +768,7 @@ html, body {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
 .m-row { display: flex; flex-direction: column; max-width: 92%; }
 .m-row--user { align-self: flex-end; align-items: flex-end; }
@@ -786,14 +786,178 @@ html, body {
 .m-row--user .m-bub code { background: rgba(255,255,255,0.12); color: var(--brass-bright); }
 .m-bub pre { margin: 7px 0; padding: 9px 11px; border-radius: 7px; background: #1B130E; color: #F4ECD8; overflow-x: auto; font-family: var(--font-stamp); font-size: 11px; }
 .m-bub pre code { background: transparent; padding: 0; color: inherit; }
-.composer-dock { padding: 10px 14px; border-top: 1px solid var(--brass-rule-faint); background: #1B120D; }
-.composer-card { border-radius: 10px; background: var(--walnut-void); border: 1px solid rgba(196,154,69,0.34); padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; }
-.composer-ta { width: 100%; min-height: 38px; max-height: 120px; resize: none; border: none; outline: none; background: transparent; color: var(--paper-sheet); font-family: var(--font-ui); font-size: 12.5px; }
-.composer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.global-hint-bar { padding: 10px 14px; border-top: 1px solid var(--brass-rule-faint); background: #1D140E; font-size: 12px; color: var(--cream-muted-dark); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.m-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.m-tool-pill {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(196, 154, 69, 0.12);
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  color: var(--cream-muted-dark);
+}
+
+/* Live Agent Activity Card */
+.activity-card {
+  align-self: flex-start;
+  width: 96%;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(46, 31, 21, 0.78);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.activity-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #FDE68A;
+}
+.activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 4px;
+}
+.activity-step {
+  font-size: 11.5px;
+  color: var(--cream-muted-dark);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.activity-step--active { color: var(--paper-sheet); font-weight: 600; }
+.activity-step--done { color: var(--cream-faint-dark); }
+
+/* Empty / New Session Welcome Card */
+.conv-empty-card {
+  margin: auto;
+  max-width: 380px;
+  padding: 24px 20px;
+  border-radius: 12px;
+  background: rgba(36, 24, 17, 0.72);
+  border: 1px solid var(--brass-rule-faint);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.conv-empty-card__title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--paper-sheet);
+  margin: 0;
+}
+.conv-empty-card__sub {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--cream-muted-dark);
+  margin: 0;
+}
+
+/* Inline Rename Input */
+.rename-inline-input {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  background: var(--walnut-void);
+  border: 1px solid var(--brass-bright);
+  border-radius: 6px;
+  padding: 3px 8px;
+  min-width: 180px;
+  max-width: 320px;
+  outline: none;
+}
+
+/* Always-On Native Harness Composer Dock */
+.composer-dock {
+  padding: 11px 14px;
+  border-top: 1px solid var(--brass-rule-faint);
+  background: #1B120D;
+  flex-shrink: 0;
+}
+.composer-card {
+  border-radius: 10px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.36);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.14s ease;
+}
+.composer-card:focus-within {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 1px rgba(223, 186, 107, 0.25);
+}
+.composer-ta {
+  width: 100%;
+  min-height: 40px;
+  max-height: 140px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.46;
+}
+.composer-ta::placeholder {
+  color: var(--cream-faint-dark);
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.composer-left-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-select {
+  background: var(--walnut-bench);
+  border: 1px solid var(--brass-rule);
+  border-radius: 6px;
+  color: var(--cream-muted-dark);
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  padding: 3px 8px;
+  outline: none;
+  cursor: pointer;
+}
+.model-select:focus {
+  border-color: var(--brass-bright);
+  color: var(--paper-sheet);
+}
+.composer-hint {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+}
+.brass-cta-btn:disabled,
+.pill-action-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 @media (max-width: 960px) {
   .remainder-50-50 { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .conv-half { border-right: none; border-bottom: 1px solid var(--brass-rule); }
+  .composer-hint { display: none; }
 }
   </style>
 </head>
@@ -824,7 +988,7 @@ html, body {
           <span id="running-pill-text">1 session working…</span>
         </div>
         <div class="conn-badge">
-          <span class="conn-badge__dot"></span>
+          <span id="conn-dot" class="conn-badge__dot"></span>
           <span id="surface-badge-text">Antigravity Harness</span>
         </div>
       </div>
@@ -869,34 +1033,34 @@ html, body {
             <div class="session-bar__left">
               <span id="active-dot" class="filament-dot filament-dot--pinned"></span>
               <h2 id="active-title" class="session-bar__title" title="Click to rename">Select a Session</h2>
-              <button id="btn-rename" type="button" class="ghost-icon-btn" title="Rename">&#9998;</button>
+              <input id="rename-input" type="text" class="rename-inline-input hidden" maxlength="120" aria-label="Rename conversation" />
+              <button id="btn-rename" type="button" class="ghost-icon-btn" title="Rename conversation">&#9998;</button>
               <span id="focus-badge" class="focus-pill hidden"></span>
             </div>
             <div class="session-bar__right">
               <button id="btn-tag" type="button" class="pill-action-btn pill-action-btn--accent hidden">+ Tag AmpTailor</button>
-              <button id="btn-pin" type="button" class="ghost-icon-btn" title="Pin">&#9734;</button>
+              <button id="btn-pin" type="button" class="ghost-icon-btn" title="Pin conversation">&#9734;</button>
               <button id="btn-archive" type="button" class="pill-action-btn">Archive</button>
             </div>
           </header>
 
           <div id="msgs-scroll" class="msgs-scroll"></div>
 
-          <form id="composer-dock" class="composer-dock hidden">
+          <form id="composer-dock" class="composer-dock">
             <div class="composer-card">
-              <textarea id="composer-ta" class="composer-ta" rows="2" placeholder="Send message through Antigravity harness (or start a new background session)…"></textarea>
+              <textarea id="composer-ta" class="composer-ta" rows="2" placeholder="Message AmpTailor (runs natively on Antigravity)…"></textarea>
               <div class="composer-row">
-                <label style="font-size:11px;color:var(--cream-faint-dark);display:inline-flex;align-items:center;gap:6px;">
-                  <input id="chk-new-thread" type="checkbox" />
-                  <span>Send as brand-new background conversation</span>
-                </label>
-                <button type="submit" class="pill-action-btn pill-action-btn--gold">Send &#8594;</button>
+                <div class="composer-left-controls">
+                  <select id="model-select" class="model-select" title="Antigravity model tier">
+                    <option value="pro" selected>Model: Pro</option>
+                    <option value="flash">Model: Flash</option>
+                  </select>
+                  <span class="composer-hint">Enter to send &bull; Shift+Enter for newline</span>
+                </div>
+                <button id="btn-send" type="submit" class="pill-action-btn pill-action-btn--gold">Send &#8594;</button>
               </div>
             </div>
           </form>
-
-          <div id="global-hint-bar" class="global-hint-bar">
-            <span>Live stream of your Antigravity conversations. Open <b>AmpTailor</b> in any chat’s Side Panel (<b>Overview → Plugins</b>) to send prompts live.</span>
-          </div>
         </section>
 
         <section class="stage-column" aria-label="AmpTailor Workbench Stage">
@@ -1040,7 +1204,10 @@ const McpAppClass = A2;
     const $ = (id) => document.getElementById(id);
     const state = {
       connected: false,
-      canMessage: false,
+      creating: false,
+      sending: false,
+      renaming: false,
+      model: 'pro',
       tab: 'amptailor',
       search: '',
       conversations: [],
@@ -1048,6 +1215,8 @@ const McpAppClass = A2;
       activeConv: null,
       messages: [],
       focus: '',
+      steps: [],
+      activeTools: [],
       knownMtimeMs: 0,
     };
 
@@ -1100,7 +1269,7 @@ const McpAppClass = A2;
     }
 
     function relTime(iso) {
-      if (!iso) return '';
+      if (!iso) return 'now';
       const t = Date.parse(iso);
       if (Number.isNaN(t)) return '';
       const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
@@ -1116,13 +1285,16 @@ const McpAppClass = A2;
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(toastT);
-      toastT = setTimeout(() => el.classList.add('hidden'), 3200);
+      toastT = setTimeout(() => el.classList.add('hidden'), 3400);
     }
 
     const app = new McpAppClass({ name: 'AmpTailor', version: '0.1.0' }, {});
 
     function applyInitial(sc) {
       if (!sc || typeof sc !== 'object') return;
+      if (sc.ok === false && sc.error) {
+        toast(sc.error);
+      }
       state.conversations = sc.conversations || [];
       $('count-amptailor').textContent = String(sc.ampTailorActiveCount ?? 0);
       $('count-all').textContent = String(sc.totalJetskiCount ?? 0);
@@ -1134,12 +1306,14 @@ const McpAppClass = A2;
         state.activeConv = sc.active.conversation;
         state.messages = sc.active.messages || [];
         state.focus = sc.active.focus || '';
+        state.steps = sc.active.steps || [];
+        state.activeTools = sc.active.activeTools || [];
         state.knownMtimeMs = sc.active.mtimeMs || 0;
       } else if (!state.activeId && state.conversations.length > 0) {
         state.activeId = state.conversations[0].id;
         state.activeConv = state.conversations[0];
       }
-      renderAll();
+      renderAll(true);
     }
 
     function updateRunningBadge(n) {
@@ -1169,6 +1343,13 @@ const McpAppClass = A2;
         $('count-all').textContent = String(sc.totalJetskiCount ?? 0);
         $('count-archived').textContent = String(sc.ampTailorArchivedCount ?? 0);
         updateRunningBadge(sc.runningCount || 0);
+        if (state.activeId) {
+          const updatedActive = state.conversations.find((c) => c.id === state.activeId);
+          if (updatedActive && state.activeConv && !state.renaming) {
+            state.activeConv = { ...state.activeConv, ...updatedActive };
+            renderConvHeader();
+          }
+        }
         renderRail();
       } catch (e) {
         console.error('list_sessions error:', e);
@@ -1177,33 +1358,57 @@ const McpAppClass = A2;
 
     async function loadSession(convId, force = false) {
       if (!convId || !state.connected) return;
+      const switching = state.activeId !== convId;
       state.activeId = convId;
       const cached = state.conversations.find((c) => c.id === convId);
       if (cached) state.activeConv = cached;
-      renderRail();
-      renderConvHeader();
+      if (switching) {
+        cancelInlineRename();
+        renderRail();
+        renderConvHeader();
+      }
       try {
         const res = await app.callServerTool({
           name: 'get_session',
           arguments: {
             conversationId: convId,
             knownMtimeMs: force ? 0 : state.knownMtimeMs,
+            knownRunState: force ? '' : (state.activeConv?.runState || ''),
           },
         });
         const sc = res?.structuredContent;
         if (!sc?.ok || state.activeId !== convId) return;
         if (sc.unchanged) {
-          if (state.activeConv) state.activeConv.runState = sc.runState || state.activeConv.runState;
-          state.focus = sc.focus || '';
-          renderConvHeader();
+          if (sc.conversation && state.activeConv) {
+            const prevState = state.activeConv.runState;
+            state.activeConv = sc.conversation;
+            if (prevState !== sc.conversation.runState) {
+              renderConvHeader();
+              renderMessages(false);
+            }
+          }
           return;
         }
+        const prevCount = state.messages.length;
+        const prevRunState = state.activeConv?.runState || '';
         state.activeConv = sc.conversation;
-        state.messages = sc.messages || [];
+        const incoming = sc.messages || [];
+        // Keep optimistic user message until transcript.jsonl writes USER_INPUT
+        if (state.sending && incoming.length < prevCount) {
+          // Wait one more poll tick for transcript flush
+        } else {
+          state.messages = incoming;
+          if (incoming.length > 0 && state.activeConv?.runState !== 'RUN_STATE_RUNNING') {
+            state.sending = false;
+          }
+        }
         state.focus = sc.focus || '';
+        state.steps = sc.steps || [];
+        state.activeTools = sc.activeTools || [];
         state.knownMtimeMs = sc.mtimeMs || 0;
         renderConvHeader();
-        renderMessages();
+        const shouldSnap = switching || force || state.messages.length !== prevCount || prevRunState !== state.activeConv?.runState;
+        renderMessages(shouldSnap);
       } catch (e) {
         console.error('get_session error:', e);
       }
@@ -1212,10 +1417,14 @@ const McpAppClass = A2;
     async function patchSession(convId, patch, msg) {
       if (!state.connected || !convId) return;
       try {
-        await app.callServerTool({
+        const res = await app.callServerTool({
           name: 'update_session',
           arguments: { conversationId: convId, ...patch },
         });
+        const sc = res?.structuredContent;
+        if (sc?.ok === false) {
+          throw new Error(sc.error || 'Update rejected');
+        }
         await refreshList();
         if (state.activeId === convId) await loadSession(convId, true);
         if (msg) toast(msg);
@@ -1223,6 +1432,190 @@ const McpAppClass = A2;
         toast(`Update failed: ${e.message}`);
       }
     }
+
+    // -----------------------------------------------------------------------
+    // Inline Rename (Zero window.prompt — Works Inside Sandboxed Iframes!)
+    // -----------------------------------------------------------------------
+
+    function startInlineRename(targetId = '') {
+      const id = targetId || state.activeId;
+      if (!id) return;
+      if (id !== state.activeId) {
+        loadSession(id, true).then(() => openRenameBox());
+      } else {
+        openRenameBox();
+      }
+    }
+
+    function openRenameBox() {
+      if (!state.activeConv) return;
+      state.renaming = true;
+      const inp = $('rename-input');
+      inp.value = state.activeConv.title === 'New Conversation' ? '' : state.activeConv.title;
+      inp.placeholder = 'Conversation title…';
+      $('active-title').classList.add('hidden');
+      $('btn-rename').classList.add('hidden');
+      inp.classList.remove('hidden');
+      inp.focus();
+      inp.select();
+    }
+
+    function cancelInlineRename() {
+      if (!state.renaming) return;
+      state.renaming = false;
+      $('rename-input').classList.add('hidden');
+      $('active-title').classList.remove('hidden');
+      $('btn-rename').classList.remove('hidden');
+    }
+
+    async function commitInlineRename() {
+      if (!state.renaming) return;
+      const nextTitle = $('rename-input').value.trim();
+      const conv = state.activeConv;
+      cancelInlineRename();
+      if (!conv || !nextTitle || nextTitle === conv.title) return;
+      conv.title = nextTitle;
+      renderConvHeader();
+      renderRail();
+      await patchSession(conv.id, { title: nextTitle }, 'Renamed conversation');
+    }
+
+    $('rename-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitInlineRename();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelInlineRename();
+      }
+    });
+    $('rename-input').addEventListener('blur', () => commitInlineRename());
+
+    // -----------------------------------------------------------------------
+    // 1-Click + New Conversation & Native Harness Send Message
+    // -----------------------------------------------------------------------
+
+    async function createNewConversation(initialMessage = '') {
+      if (!state.connected || state.creating) return null;
+      state.creating = true;
+      const btn = $('btn-new-conv');
+      const lbl = $('new-btn-label');
+      btn.disabled = true;
+      lbl.textContent = 'Starting…';
+      try {
+        if (state.tab === 'archived') {
+          state.tab = 'amptailor';
+          document.querySelectorAll('.rail-tab').forEach((b) =>
+            b.classList.toggle('active', b.getAttribute('data-filter') === 'amptailor')
+          );
+        }
+        const res = await app.callServerTool({
+          name: 'create_session',
+          arguments: {
+            initialMessage,
+            model: state.model,
+          },
+        });
+        const sc = res?.structuredContent;
+        if (!sc?.ok || !sc.conversation?.id) {
+          throw new Error(sc?.error || 'Could not create conversation');
+        }
+        const newConv = sc.conversation;
+        state.activeId = newConv.id;
+        state.activeConv = newConv;
+        state.messages = initialMessage
+          ? [{ id: 'opt-0', role: 'user', text: initialMessage, createdAt: new Date().toISOString() }]
+          : (sc.messages || []);
+        state.focus = initialMessage ? 'Starting Antigravity turn…' : '';
+        state.steps = [];
+        state.activeTools = [];
+        state.knownMtimeMs = 0;
+        if (initialMessage) {
+          state.sending = true;
+          state.activeConv.runState = 'RUN_STATE_RUNNING';
+        }
+        state.conversations = [newConv, ...state.conversations.filter((c) => c.id !== newConv.id)];
+        renderAll(true);
+        await refreshList();
+        $('composer-ta').focus();
+        if (!initialMessage) {
+          toast('New AmpTailor conversation ready');
+        }
+        return newConv;
+      } catch (err) {
+        toast(`Could not create conversation: ${err.message}`);
+        return null;
+      } finally {
+        state.creating = false;
+        btn.disabled = false;
+        lbl.textContent = 'New Conversation';
+      }
+    }
+
+    async function sendComposerMessage() {
+      const ta = $('composer-ta');
+      const txt = ta.value.trim();
+      if (!txt) return;
+      if (!state.connected) {
+        toast('Connecting to Antigravity harness…');
+        return;
+      }
+
+      ta.value = '';
+      autoSizeTextarea();
+
+      if (!state.activeId) {
+        await createNewConversation(txt);
+        return;
+      }
+
+      const targetId = state.activeId;
+      state.sending = true;
+      state.messages = [
+        ...state.messages,
+        { id: `opt-${Date.now()}`, role: 'user', text: txt, createdAt: new Date().toISOString() },
+      ];
+      if (state.activeConv) {
+        state.activeConv.runState = 'RUN_STATE_RUNNING';
+      }
+      state.focus = 'Sending to Antigravity harness…';
+      renderConvHeader();
+      renderRail();
+      renderMessages(true);
+      ta.focus();
+
+      try {
+        const res = await app.callServerTool({
+          name: 'send_message',
+          arguments: {
+            conversationId: targetId,
+            message: txt,
+            model: state.model,
+          },
+        });
+        const sc = res?.structuredContent;
+        if (sc?.ok === false) {
+          throw new Error(sc.error || 'Failed to dispatch message');
+        }
+        state.focus = 'AmpTailor is thinking…';
+        renderConvHeader();
+        renderMessages(true);
+        setTimeout(() => {
+          refreshList();
+          if (state.activeId === targetId) loadSession(targetId, true);
+        }, 550);
+      } catch (err) {
+        state.sending = false;
+        if (state.activeConv) state.activeConv.runState = 'RUN_STATE_IDLE';
+        renderConvHeader();
+        renderMessages(false);
+        toast(`Send failed: ${err.message}`);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Renderers
+    // -----------------------------------------------------------------------
 
     function renderRail() {
       const box = $('conv-list');
@@ -1233,7 +1626,7 @@ const McpAppClass = A2;
 
       if (items.length === 0) {
         box.innerHTML = state.tab === 'amptailor'
-          ? `<div class="rail-empty"><div>No AmpTailor sessions tagged yet.</div><button type="button" id="btn-see-all" class="rail-empty__btn">Browse All Antigravity Chats</button></div>`
+          ? `<div class="rail-empty"><div>No AmpTailor sessions yet. Click <b>+ New Conversation</b> above or adopt an existing chat.</div><button type="button" id="btn-see-all" class="rail-empty__btn">Browse All Antigravity Chats</button></div>`
           : `<div class="rail-empty">No matching sessions.</div>`;
         $('btn-see-all')?.addEventListener('click', () => switchTab('all'));
         return;
@@ -1241,8 +1634,11 @@ const McpAppClass = A2;
 
       box.innerHTML = items.map((c) => {
         const active = c.id === state.activeId;
-        const working = c.runState === 'RUN_STATE_RUNNING';
+        const working = c.runState === 'RUN_STATE_RUNNING' || (active && state.sending);
         const dot = working ? 'filament-dot filament-dot--pulse' : (c.pinned ? 'filament-dot filament-dot--pinned' : 'filament-dot');
+        const preview = working
+          ? (active && state.focus ? state.focus : 'Tailor is working…')
+          : (c.summary || 'Ready for message…');
         return `
           <div class="conv-item ${active ? 'active' : ''}" data-id="${esc(c.id)}">
             <div class="conv-item__top">
@@ -1252,12 +1648,12 @@ const McpAppClass = A2;
               </div>
               <span class="conv-item__time">${esc(relTime(c.updateTime))}</span>
             </div>
-            <div class="conv-item__preview">${working ? esc(c.focus || 'Tailor is working…') : esc(c.summary || 'Session')}</div>
+            <div class="conv-item__preview">${esc(preview)}</div>
             <div class="conv-item__actions">
-              ${!c.isAmpTailor ? `<button type="button" class="mini-act-btn" data-act="tag" data-id="${esc(c.id)}">+Tag</button>` : ''}
-              <button type="button" class="mini-act-btn" data-act="pin" data-id="${esc(c.id)}">${c.pinned ? '&#9733;' : '&#9734;'}</button>
-              <button type="button" class="mini-act-btn" data-act="rename" data-id="${esc(c.id)}">&#9998;</button>
-              <button type="button" class="mini-act-btn" data-act="archive" data-id="${esc(c.id)}">${c.archived ? '&#8617;' : '&#128451;'}</button>
+              ${!c.isAmpTailor ? `<button type="button" class="mini-act-btn" title="Tag as AmpTailor" data-act="tag" data-id="${esc(c.id)}">+Tag</button>` : ''}
+              <button type="button" class="mini-act-btn" title="${c.pinned ? 'Unpin' : 'Pin'}" data-act="pin" data-id="${esc(c.id)}">${c.pinned ? '&#9733;' : '&#9734;'}</button>
+              <button type="button" class="mini-act-btn" title="Rename" data-act="rename" data-id="${esc(c.id)}">&#9998;</button>
+              <button type="button" class="mini-act-btn" title="${c.archived ? 'Restore' : 'Archive'}" data-act="archive" data-id="${esc(c.id)}">${c.archived ? '&#8617;' : '&#128451;'}</button>
             </div>
           </div>
         `;
@@ -1272,18 +1668,18 @@ const McpAppClass = A2;
             const act = b.getAttribute('data-act');
             const c = state.conversations.find((x) => x.id === id);
             if (!c) return;
-            if (act === 'tag') patchSession(id, { isAmpTailor: true }, 'Tagged as AmpTailor session');
+            if (act === 'tag') patchSession(id, { linkToAmpTailor: true }, 'Tagged as AmpTailor session');
             else if (act === 'pin') patchSession(id, { pinned: !c.pinned }, c.pinned ? 'Unpinned' : 'Pinned');
-            else if (act === 'rename') {
-              const n = window.prompt('Rename session:', c.title);
-              if (n && n.trim()) patchSession(id, { title: n.trim() }, 'Renamed');
-            } else if (act === 'archive') {
-              patchSession(id, { archived: !c.archived, isAmpTailor: true }, c.archived ? 'Restored' : 'Archived');
-            }
+            else if (act === 'rename') startInlineRename(id);
+            else if (act === 'archive') patchSession(id, { archived: !c.archived, linkToAmpTailor: true }, c.archived ? 'Restored' : 'Archived');
             return;
           }
-          state.knownMtimeMs = 0;
-          loadSession(row.getAttribute('data-id'), true);
+          const nextId = row.getAttribute('data-id');
+          if (nextId !== state.activeId) {
+            state.knownMtimeMs = 0;
+            state.sending = false;
+            loadSession(nextId, true);
+          }
         });
       });
     }
@@ -1291,12 +1687,22 @@ const McpAppClass = A2;
     function renderConvHeader() {
       const c = state.activeConv;
       if (!c) {
-        $('active-title').textContent = 'Select a Conversation';
+        $('active-title').textContent = 'New Conversation';
         $('stage-title').textContent = 'AmpTailor Workbench Stage';
-        $('stage-meta').textContent = 'No conversation selected';
+        $('stage-meta').textContent = 'Type a message on the left or click + New Conversation';
+        $('btn-rename').classList.add('hidden');
+        $('btn-pin').classList.add('hidden');
+        $('btn-archive').classList.add('hidden');
+        $('btn-tag').classList.add('hidden');
         return;
       }
-      const working = c.runState === 'RUN_STATE_RUNNING';
+      if (!state.renaming) {
+        $('btn-rename').classList.remove('hidden');
+      }
+      $('btn-pin').classList.remove('hidden');
+      $('btn-archive').classList.remove('hidden');
+
+      const working = c.runState === 'RUN_STATE_RUNNING' || state.sending;
       $('active-dot').className = working ? 'filament-dot filament-dot--pulse' : 'filament-dot filament-dot--pinned';
       $('active-title').textContent = c.title;
       $('stage-title').textContent = c.title;
@@ -1311,28 +1717,74 @@ const McpAppClass = A2;
       $('btn-archive').textContent = c.archived ? 'Restore' : 'Archive';
     }
 
-    function renderMessages() {
+    function renderMessages(snapToBottom = false) {
       const sc = $('msgs-scroll');
-      if (!state.messages.length) {
-        sc.innerHTML = `<div class="rail-empty" style="margin:auto;">Select a conversation on the left to view its live Antigravity stream.</div>`;
+      const wasNearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 95;
+      const working = state.activeConv?.runState === 'RUN_STATE_RUNNING' || state.sending;
+
+      if (!state.messages.length && !working) {
+        const title = state.activeConv ? 'New AmpTailor Session Ready' : 'Start an AmpTailor Session';
+        const sub = state.activeConv
+          ? 'This conversation runs directly on your Antigravity agent harness. Send your first message below to begin.'
+          : 'Click + New Conversation or type below to start a native Antigravity session right inside AmpTailor.';
+        sc.innerHTML = `
+          <div class="conv-empty-card">
+            <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbXBUYWlsb3IgR3VpbGQgQ3Jlc3QiPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJ3YWxudXRCZyIgY3g9IjUwJSIgY3k9IjQyJSIgcj0iNTglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzNBMjYxQSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiMyNDE4MTEiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzE2MEUwOSIgLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJyYXNzUmltIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YxRDU5MiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0OCUiIHN0b3AtY29sb3I9IiNDNDlBNDUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzhDNjcyMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InR1YmVHbG93IiBjeD0iNTAlIiBjeT0iNDglIiByPSI0OCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGMkM2IiBzdG9wLW9wYWNpdHk9IjAuOTUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuNjUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzczMUUyNSIgc3RvcC1vcGFjaXR5PSIwIiAvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3NCb2R5IiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4zMiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wOCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI3NSUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjREZCQTZCIiBzdG9wLW9wYWNpdHk9IjAuMjgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSBPdXRlciBCcmFzcyBNZWRhbGxpb24gJiBSdWJiZWQgV2FsbnV0IEZpZWxkICgxMCUgcGFkZGluZyBhcm91bmQgMjU2eDI1NikgLS0+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSIxMDYiIGZpbGw9InVybCgjd2FsbnV0QmcpIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjciIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSI5NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzMxRTI1IiBzdHJva2Utd2lkdGg9IjMuNSIgLz4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9IjkwIiBmaWxsPSJub25lIiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtZGFzaGFycmF5PSI0IDQiIG9wYWNpdHk9IjAuNzUiIC8+CgogIDwhLS0gU3VidGxlIFRhaWxvcidzIFN0aXRjaGVkIEFjb3VzdGljIFdhdmUgQWNyb3NzIENlbnRlciAtLT4KICA8cGF0aCBkPSJNIDQ2IDEzNiBRIDY2IDExNCwgODYgMTM2IFQgMTI4IDEzNiBUIDE3MCAxMzYgVCAyMTAgMTM2IgogICAgICAgIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0M0OUE0NSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1kYXNoYXJyYXk9IjUgNCIgb3BhY2l0eT0iMC42NSIgLz4KCiAgPCEtLSBDcm9zc2VkIEx1dGhpZXIgQ2FsaXBlciBBcmNzIC8gVGFpbG9yJ3MgU2hlYXJzIFdpbmdzIEJlaGluZCBUdWJlIC0tPgogIDxwYXRoIGQ9Ik0gNjggMTc2IEwgMTA2IDEzMCBNIDE4OCAxNzYgTCAxNTAgMTMwIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjQuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxjaXJjbGUgY3g9IjY0IiBjeT0iMTgyIiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjMuOCIgLz4KICA8Y2lyY2xlIGN4PSIxOTIiIGN5PSIxODIiIHI9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNicmFzc1JpbSkiIHN0cm9rZS13aWR0aD0iMy44IiAvPgoKICA8IS0tIFdhcm0gRmlsYW1lbnQgR2xvdyAtLT4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMTYiIHI9IjQ2IiBmaWxsPSJ1cmwoI3R1YmVHbG93KSIgLz4KCiAgPCEtLSBHb2xkZW4tQWdlIFZhY3V1bSBUdWJlIEVudmVsb3BlICgxMkFYNyAvIDY1NTAgU2lsaG91ZXR0ZSkgLS0+CiAgPHBhdGggZD0iTSAxMjggNDYgTCAxMzMgNTggQyAxNDkgNjAsIDE1OCA3MiwgMTU4IDkwIEwgMTU4IDE1NCBDIDE1OCAxNjAsIDE1MyAxNjQsIDE0NyAxNjQgTCAxMDkgMTY0IEMgMTAzIDE2NCwgOTggMTYwLCA5OCAxNTQgTCA5OCA5MCBDIDk4IDcyLCAxMDcgNjAsIDEyMyA1OCBaIgogICAgICAgIGZpbGw9InVybCgjZ2xhc3NCb2R5KSIgc3Ryb2tlPSIjRjJFOEQyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz4KCiAgPCEtLSBJbnRlcm5hbCBUdWJlIFBsYXRlcyAmIEdsb3dpbmcgVHJpb2RlIEhlYXRlciAtLT4KICA8cmVjdCB4PSIxMTIiIHk9Ijg0IiB3aWR0aD0iMzIiIGhlaWdodD0iNTQiIHJ4PSIzIiBmaWxsPSIjMkExQjEyIiBzdHJva2U9IiNDNDlBNDUiIHN0cm9rZS13aWR0aD0iMiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iOTIiIHgyPSIxMzgiIHkyPSI5MiIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iMTA0IiB4Mj0iMTM4IiB5Mj0iMTA0IiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS42IiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxMTYiIHgyPSIxMzgiIHkyPSIxMTYiIHN0cm9rZT0iI0RGQkE2QiIgc3Ryb2tlLXdpZHRoPSIxLjYiIC8+CiAgPGxpbmUgeDE9IjExOCIgeTE9IjEyOCIgeDI9IjEzOCIgeTI9IjEyOCIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8cGF0aCBkPSJNIDEyMSAxMzggTCAxMjggOTYgTCAxMzUgMTM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkUyOUEiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTA4IiByPSI1IiBmaWxsPSIjRkZGNkQ2IiAvPgoKICA8IS0tIEJyYXNzIFR1YmUgQmFzZSBDb2xsYXIgJiBDb250YWN0IFBpbnMgLS0+CiAgPHJlY3QgeD0iOTYiIHk9IjE2MiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0idXJsKCNicmFzc1JpbSkiIHN0cm9rZT0iIzE5MTEwQyIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+CiAgPGxpbmUgeDE9IjEwOCIgeTE9IjE4MCIgeDI9IjEwOCIgeTI9IjE5NiIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxODAiIHgyPSIxMTgiIHkyPSIxOTkiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8bGluZSB4MT0iMTI4IiB5MT0iMTgwIiB4Mj0iMTI4IiB5Mj0iMjAxIiBzdHJva2U9IiNGMUQ1OTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIC8+CiAgPGxpbmUgeDE9IjEzOCIgeTE9IjE4MCIgeDI9IjEzOCIgeTI9IjE5OSIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxNDgiIHkxPSIxODAiIHgyPSIxNDgiIHkyPSIxOTYiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KPC9zdmc+Cg==" alt="" width="44" height="44" style="opacity:0.92;" />
+            <h3 class="conv-empty-card__title">${esc(title)}</h3>
+            <p class="conv-empty-card__sub">${esc(sub)}</p>
+          </div>
+        `;
         return;
       }
-      sc.innerHTML = state.messages.map((m) => {
+
+      const bubblesHtml = state.messages.map((m) => {
         const u = m.role === 'user';
+        const toolsHtml = !u && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0
+          ? `<div class="m-tools">${m.toolsUsed.map((t) => `<span class="m-tool-pill">${esc(t)}</span>`).join('')}</div>`
+          : '';
         return `
           <div class="m-row ${u ? 'm-row--user' : 'm-row--assistant'}">
             <div class="m-meta">${u ? 'You' : 'AmpTailor'}${m.createdAt ? ' &bull; ' + esc(relTime(m.createdAt)) : ''}</div>
             <div class="m-bub">${renderMd(m.text)}</div>
+            ${toolsHtml}
           </div>
         `;
       }).join('');
-      sc.scrollTop = sc.scrollHeight;
+
+      let activityHtml = '';
+      if (working) {
+        const stepsList = Array.isArray(state.steps) && state.steps.length > 0
+          ? `<div class="activity-steps">${state.steps.slice(0, 6).map((st) => {
+              const icon = st.status === 'done' ? '&#10003;' : (st.status === 'in_progress' ? '&#9679;' : '&#9675;');
+              const cls = st.status === 'in_progress' ? 'activity-step--active' : (st.status === 'done' ? 'activity-step--done' : '');
+              return `<div class="activity-step ${cls}"><span>${icon}</span><span>${esc(st.title)}</span></div>`;
+            }).join('')}</div>`
+          : '';
+        const toolsPills = Array.isArray(state.activeTools) && state.activeTools.length > 0
+          ? `<div class="m-tools">${state.activeTools.map((t) => `<span class="m-tool-pill">${esc(t)}</span>`).join('')}</div>`
+          : '';
+        activityHtml = `
+          <div class="activity-card">
+            <div class="activity-card__head">
+              <span class="filament-dot filament-dot--pulse"></span>
+              <span>${esc(state.focus || 'AmpTailor is working…')}</span>
+            </div>
+            ${stepsList}
+            ${toolsPills}
+          </div>
+        `;
+      }
+
+      sc.innerHTML = bubblesHtml + activityHtml;
+      if (snapToBottom || wasNearBottom) {
+        sc.scrollTop = sc.scrollHeight;
+      }
     }
 
-    function renderAll() {
+    function renderAll(snap = false) {
       renderRail();
       renderConvHeader();
-      renderMessages();
+      renderMessages(snap);
     }
 
     function switchTab(t) {
@@ -1341,69 +1793,43 @@ const McpAppClass = A2;
       refreshList();
     }
 
+    function autoSizeTextarea() {
+      const ta = $('composer-ta');
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(140, Math.max(40, ta.scrollHeight)) + 'px';
+    }
+
+    // -----------------------------------------------------------------------
+    // Event Listeners
+    // -----------------------------------------------------------------------
+
     $('btn-toggle-rail').addEventListener('click', () => $('history-rail').classList.toggle('collapsed'));
     $('rail-search').addEventListener('input', (e) => { state.search = e.target.value; renderRail(); });
     document.querySelectorAll('.rail-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.getAttribute('data-filter'))));
 
-    $('btn-rename').addEventListener('click', () => {
-      if (!state.activeConv) return;
-      const n = window.prompt('Rename session:', state.activeConv.title);
-      if (n && n.trim()) patchSession(state.activeConv.id, { title: n.trim() }, 'Renamed');
-    });
-    $('btn-tag').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { isAmpTailor: true }, 'Tagged as AmpTailor'));
-    $('btn-pin').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { pinned: !state.activeConv.pinned }, 'Updated pin'));
-    $('btn-archive').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { archived: !state.activeConv.archived, isAmpTailor: true }, 'Updated archive state'));
+    $('active-title').addEventListener('click', () => startInlineRename());
+    $('btn-rename').addEventListener('click', () => startInlineRename());
+    $('btn-tag').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { linkToAmpTailor: true }, 'Tagged as AmpTailor'));
+    $('btn-pin').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { pinned: !state.activeConv.pinned }, state.activeConv.pinned ? 'Unpinned' : 'Pinned'));
+    $('btn-archive').addEventListener('click', () => state.activeConv && patchSession(state.activeConv.id, { archived: !state.activeConv.archived, linkToAmpTailor: true }, state.activeConv.archived ? 'Restored' : 'Archived'));
 
-    $('btn-new-conv').addEventListener('click', async () => {
-      if (!state.canMessage) {
-        toast('In Full-Page view, click + New Conversation in Antigravity’s left rail (or open AmpTailor in a chat Side Panel to spawn background threads directly).');
-        return;
-      }
-      const prompt = window.prompt('First message for your new AmpTailor conversation:');
-      if (!prompt || !prompt.trim()) return;
-      try {
-        const res = await app.sendMessage({
-          role: 'user',
-          content: [{ type: 'text', text: prompt.trim() }],
-          _meta: { 'com.google.antigravity/message': { target: 'new' } },
-        });
-        const newId = res?._meta?.['com.google.antigravity/message']?.conversationId;
-        if (newId) {
-          await patchSession(newId, { title: prompt.trim().slice(0, 56), isAmpTailor: true }, 'Started new AmpTailor conversation!');
-          loadSession(newId, true);
-        } else {
-          toast('Started new background conversation!');
-        }
-      } catch (e) {
-        toast(`Could not start conversation: ${e.message}`);
+    $('btn-new-conv').addEventListener('click', () => createNewConversation(''));
+
+    $('model-select').addEventListener('change', (e) => {
+      state.model = e.target.value || 'pro';
+    });
+
+    $('composer-ta').addEventListener('input', autoSizeTextarea);
+    $('composer-ta').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendComposerMessage();
       }
     });
 
-    $('composer-dock').addEventListener('submit', async (e) => {
+    $('composer-dock').addEventListener('submit', (e) => {
       e.preventDefault();
-      if (!state.canMessage) return;
-      const ta = $('composer-ta');
-      const txt = ta.value.trim();
-      if (!txt) return;
-      const isNew = $('chk-new-thread').checked;
-      ta.value = '';
-      try {
-        const payload = {
-          role: 'user',
-          content: [{ type: 'text', text: txt }],
-          ...(isNew ? { _meta: { 'com.google.antigravity/message': { target: 'new' } } } : {}),
-        };
-        const res = await app.sendMessage(payload);
-        const newId = res?._meta?.['com.google.antigravity/message']?.conversationId;
-        if (newId) {
-          await patchSession(newId, { title: txt.slice(0, 56), isAmpTailor: true }, 'Spawned new AmpTailor session');
-          loadSession(newId, true);
-        } else {
-          toast('Sent to conversation');
-        }
-      } catch (err) {
-        toast(`Send failed: ${err.message}`);
-      }
+      sendComposerMessage();
     });
 
     app.ontoolresult = (result) => {
@@ -1413,38 +1839,58 @@ const McpAppClass = A2;
     if (window.parent !== window) {
       app.connect().then(() => {
         state.connected = true;
-        const caps = app.getHostCapabilities() || {};
-        state.canMessage = Boolean(caps.message);
-        $('composer-dock').classList.toggle('hidden', !state.canMessage);
-        $('global-hint-bar').classList.toggle('hidden', state.canMessage);
-        $('surface-badge-text').textContent = state.canMessage ? 'Side Panel • Harness Live' : 'Full-Screen Studio';
+        $('surface-badge-text').textContent = 'Antigravity Harness • Live';
         refreshList().then(() => {
           if (state.activeId) loadSession(state.activeId, true);
         });
+        let lastListPoll = 0;
         setInterval(() => {
-          if (!document.hidden) {
-            refreshList();
-            if (state.activeId) loadSession(state.activeId, false);
+          if (document.hidden) return;
+          const busy = state.activeConv?.runState === 'RUN_STATE_RUNNING' || state.sending;
+          const now = Date.now();
+          if (state.activeId) {
+            loadSession(state.activeId, false);
           }
-        }, 2500);
-      }).catch((err) => console.error('MCP App connect error:', err));
+          if (busy || now - lastListPoll >= 2800) {
+            lastListPoll = now;
+            refreshList();
+          }
+        }, 1300);
+      }).catch((err) => {
+        console.error('MCP App connect error:', err);
+        toast(`Connection error: ${err.message}`);
+      });
     } else {
+      // Standalone QA preview mode
+      state.connected = true;
       applyInitial({
-        ampTailorActiveCount: 1,
+        ok: true,
+        ampTailorActiveCount: 2,
         totalJetskiCount: 10,
         ampTailorArchivedCount: 0,
         runningCount: 1,
-        conversations: [{
-          id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
-          title: 'FM9 Edit and Guitar Tones',
-          summary: 'Sweet Child O’ Mine Scene 4 (#36 Brit AFS100 2) fitted to Epiphone Les Paul Antiquity PAFs',
-          runState: 'RUN_STATE_RUNNING',
-          focus: 'Connected to Antigravity Harness',
-          updateTime: new Date().toISOString(),
-          isAmpTailor: true,
-          pinned: true,
-          archived: false,
-        }],
+        conversations: [
+          {
+            id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
+            title: 'FM9 Edit and Guitar Tones',
+            summary: 'Sweet Child O’ Mine Scene 4 (#36 Brit AFS100 2) fitted to Epiphone Les Paul Antiquity PAFs',
+            runState: 'RUN_STATE_RUNNING',
+            updateTime: new Date().toISOString(),
+            isAmpTailor: true,
+            pinned: true,
+            archived: false,
+          },
+          {
+            id: 'a91c4200-1122-4f90-88bc-112233445566',
+            title: 'November Rain Neck PAF (#34)',
+            summary: 'Scene 2 neck pickup warm singing sustain setup',
+            runState: 'RUN_STATE_IDLE',
+            updateTime: new Date(Date.now() - 1800000).toISOString(),
+            isAmpTailor: true,
+            pinned: false,
+            archived: false,
+          },
+        ],
         active: {
           conversation: {
             id: '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99',
@@ -1454,10 +1900,15 @@ const McpAppClass = A2;
             pinned: true,
             archived: false,
           },
-          focus: 'Syncing live Antigravity transcript',
+          focus: 'Verifying full-screen AmpTailor conversation bridge',
+          steps: [
+            { title: 'Update MCP App UI for full-screen conversation control', status: 'done' },
+            { title: 'Restart studio sidecar and refresh MCP server', status: 'in_progress' },
+          ],
+          activeTools: ['ConversationService', 'agentapi --as-user'],
           messages: [
-            { role: 'user', text: 'Read my latest Google Docs on guitar tones and help me match Sweet Child O’ Mine on Scene 4.', createdAt: new Date(Date.now()-3600000).toISOString() },
-            { role: 'assistant', text: 'Loaded **Preset #119 (`My Guns v6.0`)** on Scene 4 (`Brit AFS100 2` + `4x12 Silver Jubilee`). Balloon/pick grit is down to **`-15.43 dB`** (`0.7 dB` cleaner than Slash’s studio stem) and verified in permanent FM9 Flash.', createdAt: new Date().toISOString() },
+            { role: 'user', text: 'Read my latest Google Docs on guitar tones and help me match Sweet Child O’ Mine on Scene 4.', createdAt: new Date(Date.now() - 3600000).toISOString() },
+            { role: 'assistant', text: 'Loaded **Preset #119 (`My Guns v6.0`)** on Scene 4 (`Brit AFS100 2` + `4x12 Silver Jubilee`). Balloon/pick grit is down to **`-15.43 dB`** (`0.7 dB` cleaner than Slash’s studio stem) and verified in permanent FM9 Flash.', createdAt: new Date().toISOString(), toolsUsed: ['FM9 SysEx', 'Spectral Grit Meter'] },
           ],
         },
       });

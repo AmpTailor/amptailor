@@ -10,7 +10,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
@@ -333,7 +333,7 @@ function normalizeConversation(c) {
   const title =
     (c?.annotations?.title && c.annotations.title.trim()) ||
     (c?.state?.summary && c.state.summary.trim().slice(0, 76)) ||
-    'Untitled Fitting Session';
+    'New Conversation';
 
   return {
     id: c.id,
@@ -434,7 +434,10 @@ async function handleGetConversation(data = {}) {
 async function handleCreateConversation(data = {}) {
   const title = typeof data.title === 'string' ? data.title.trim() : '';
   const initialMessage = typeof data.initialMessage === 'string' ? data.initialMessage.trim() : '';
-  const model = typeof data.model === 'string' && data.model !== 'default' ? data.model.trim() : '';
+  const model =
+    typeof data.model === 'string' && data.model.trim() && data.model !== 'default'
+      ? data.model.trim()
+      : 'pro';
   const envProj = process.env.ANTIGRAVITY_PROJECT_ID || '';
 
   const payload = {
@@ -568,7 +571,33 @@ if (!standaloneArg) {
   app.api('/api/conversations/send', handleSendMessage, 'POST');
   app.api('/api/conversations/update', handleUpdateConversation, 'POST');
 
-  app.run();
+  app.run().then((server) => {
+    try {
+      const boundPort =
+        (server && typeof server.address === 'function' && server.address()?.port) ||
+        parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '0', 10);
+      const dataDir =
+        process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR ||
+        join(resolveAppDataDir(), 'sidecar_data', 'amptailor', 'studio', 'data');
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(
+        join(dataDir, 'studio_endpoint.json'),
+        JSON.stringify(
+          {
+            port: boundPort,
+            token: process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '',
+            pid: process.pid,
+            startedAt: new Date().toISOString(),
+          },
+          null,
+          2
+        ),
+        { mode: 0o600 }
+      );
+    } catch (err) {
+      console.error('[amptailor] failed writing studio_endpoint.json:', err.message);
+    }
+  });
 } else {
   // Local loopback QA mode (127.0.0.1 only) for automated headless visual verification
   const port = parseInt(standaloneArg.split('=')[1], 10) || 18940;

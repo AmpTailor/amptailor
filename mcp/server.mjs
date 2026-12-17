@@ -2,21 +2,33 @@
 /**
  * AmpTailor Studio — Official MCP App Server (`global` + `aux_pane`)
  *
- * Exposes `ui://amptailor/app.html` (`text/html;profile=mcp-app`) so AmpTailor
- * renders natively in Antigravity's Left Sidebar (`Plugins -> AmpTailor`, full-page
- * `global` entrypoint) and in the 50% Side Panel (`aux_pane` entrypoint),
- * including over `antigravity.google.com` Remote Control.
+ * Connects to AmpTailor's own `amptailor/studio` sidecar (`studio_endpoint.json`)
+ * so that even in Full-Screen `global` view (where host iframe `ui/message` is omitted),
+ * clicking `+ New Conversation`, sending prompts, renaming, pinning, tagging, and
+ * archiving all execute 100% on the real Antigravity harness (`ConversationService`
+ * + `agentapi send-message --as-user`).
  */
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, join, resolve as resolvePath, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_URI = 'ui://amptailor/app.html';
 const APP_HTML_PATH = join(__dirname, 'app.html');
+const ENDPOINT_FILE = join(
+  homedir(),
+  '.gemini',
+  'antigravity',
+  'sidecar_data',
+  'amptailor',
+  'studio',
+  'data',
+  'studio_endpoint.json'
+);
 
 let pluginDataDir = join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'amptailor');
 for (const arg of process.argv.slice(2)) {
@@ -28,368 +40,76 @@ try {
   mkdirSync(pluginDataDir, { recursive: true });
 } catch {}
 
-const SESSIONS_META_PATH = join(pluginDataDir, 'sessions_meta.json');
-const VALID_CONV_ID_RE = /^[A-Za-z0-9_.-]{8,128}$/;
-
-function resolveBrainDir() {
-  return join(homedir(), '.gemini', 'antigravity', 'brain');
+function readSidecarEndpoint() {
+  if (!existsSync(ENDPOINT_FILE)) {
+    throw new Error(
+      'AmpTailor Studio background sidecar is not ready yet (missing studio_endpoint.json).'
+    );
+  }
+  const parsed = JSON.parse(readFileSync(ENDPOINT_FILE, 'utf-8'));
+  if (!parsed || !parsed.port) {
+    throw new Error('Invalid studio_endpoint.json');
+  }
+  return parsed;
 }
 
-function loadSessionsMeta() {
-  try {
-    if (existsSync(SESSIONS_META_PATH)) {
-      return JSON.parse(readFileSync(SESSIONS_META_PATH, 'utf-8'));
-    }
-  } catch {}
-  // Seed known initial AmpTailor session if present on disk
-  const seed = {};
-  const knownInitial = '5e18cb49-0c50-4ec3-9fc9-8d19e3628c99';
-  if (existsSync(join(resolveBrainDir(), knownInitial))) {
-    seed[knownInitial] = {
-      title: 'FM9 Edit and Guitar Tones',
-      isAmpTailor: true,
-      pinned: true,
-      archived: false,
-    };
-  }
-  return seed;
-}
-
-function saveSessionsMeta(meta) {
-  try {
-    writeFileSync(SESSIONS_META_PATH, JSON.stringify(meta, null, 2));
-  } catch {}
-}
-
-function cleanUserText(raw) {
-  if (typeof raw !== 'string') return '';
-  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(raw);
-  if (m) return m[1].trim();
-  return raw
-    .replace(/<CONTEXT_SUMMARY>[\s\S]*?<\/CONTEXT_SUMMARY>/gi, '')
-    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
-    .trim();
-}
-
-function getSafeLogsDir(convId) {
-  if (typeof convId !== 'string' || !VALID_CONV_ID_RE.test(convId) || convId.includes('..')) {
-    return null;
-  }
-  const brainRoot = resolvePath(resolveBrainDir());
-  const target = resolvePath(brainRoot, convId, '.system_generated', 'logs');
-  if (!target.startsWith(brainRoot + sep)) return null;
-  return target;
-}
-
-// Fast header peek to filter out subagents and extract first user prompt + live run state
-function inspectConversationSummary(convId) {
-  const logsDir = getSafeLogsDir(convId);
-  if (!logsDir) return null;
-  const compactPath = join(logsDir, 'transcript.jsonl');
-  if (!existsSync(compactPath)) return null;
-
-  let st;
-  try {
-    st = statSync(compactPath);
-  } catch {
-    return null;
-  }
-  if (st.size === 0) return null;
-
-  let headStr = '';
-  let tailStr = '';
-  const fd = openSync(compactPath, 'r');
-  try {
-    const headLen = Math.min(st.size, 8192);
-    const headBuf = Buffer.alloc(headLen);
-    readSync(fd, headBuf, 0, headLen, 0);
-    headStr = headBuf.toString('utf-8');
-
-    const tailLen = Math.min(st.size, 16384);
-    const tailBuf = Buffer.alloc(tailLen);
-    readSync(fd, tailBuf, 0, tailLen, st.size - tailLen);
-    tailStr = tailBuf.toString('utf-8');
-  } finally {
-    closeSync(fd);
-  }
-
-  const firstNl = headStr.indexOf('\n');
-  const firstLine = firstNl === -1 ? headStr : headStr.slice(0, firstNl);
-  let firstStep;
-  try {
-    firstStep = JSON.parse(firstLine);
-  } catch {
-    return null;
-  }
-
-  // Subagents start with source: "SYSTEM" / type: "SYSTEM_MESSAGE"
-  if (firstStep.source === 'SYSTEM' && firstStep.type === 'SYSTEM_MESSAGE') {
-    return null;
-  }
-
-  let firstPrompt = '';
-  for (const line of headStr.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const s = JSON.parse(line);
-      if (s.type === 'USER_INPUT' && s.content) {
-        firstPrompt = cleanUserText(s.content);
-        if (firstPrompt) break;
-      }
-    } catch {}
-  }
-
-  // Judge live working vs idle state from newest step (same rule as built-in swarm_board)
-  const tailLines = tailStr.split('\n').filter((l) => l.trim());
-  let isWorking = false;
-  let latestFocus = '';
-  for (let i = Math.max(0, tailLines.length - 8); i < tailLines.length; i++) {
-    try {
-      const s = JSON.parse(tailLines[i]);
-      if (s.type === 'PLANNER_RESPONSE' && Array.isArray(s.tool_calls)) {
-        for (const tc of s.tool_calls) {
-          if (tc?.name === 'update_focus' && tc.args?.focus) {
-            latestFocus = String(tc.args.focus).replace(/^"|"$/g, '');
-          }
-        }
-      }
-      if (i === tailLines.length - 1) {
-        const ageMs = Date.now() - st.mtimeMs;
-        const endedCleanly =
-          s.type === 'PLANNER_RESPONSE' &&
-          typeof s.content === 'string' &&
-          s.content.trim().length > 0 &&
-          (!Array.isArray(s.tool_calls) || s.tool_calls.length === 0);
-        isWorking = !endedCleanly && ageMs < 5 * 60 * 1000;
-      }
-    } catch {}
-  }
-
-  return {
-    id: convId,
-    firstPrompt,
-    createTime: firstStep.created_at || new Date(st.birthtimeMs || st.mtimeMs).toISOString(),
-    updateTime: new Date(st.mtimeMs).toISOString(),
-    mtimeMs: Math.round(st.mtimeMs),
-    runState: isWorking ? 'RUN_STATE_RUNNING' : 'RUN_STATE_IDLE',
-    focus: latestFocus,
+function callSidecarOnce(method, pathWithQuery, bodyObj = null) {
+  const { port, token } = readSidecarEndpoint();
+  const bodyStr = bodyObj ? JSON.stringify(bodyObj) : '';
+  const headers = {
+    'Content-Type': 'application/json',
   };
-}
-
-function listAllSessions({ filterMode = 'amptailor', includeArchived = false } = {}) {
-  const brainDir = resolveBrainDir();
-  const meta = loadSessionsMeta();
-  const entries = existsSync(brainDir) ? readdirSync(brainDir, { withFileTypes: true }) : [];
-
-  // Collect known subagent IDs so we never list background subagents as user threads
-  const subagentIds = new Set();
-  for (const ent of entries) {
-    if (!ent.isDirectory()) continue;
-    const subDir = join(brainDir, ent.name, '.system_generated', 'subagents');
-    if (existsSync(subDir)) {
-      try {
-        for (const sf of readdirSync(subDir)) {
-          subagentIds.add(sf.replace(/\.json$/i, ''));
-        }
-      } catch {}
-    }
+  if (token) {
+    headers['X-Sidecar-Token'] = token;
+  }
+  if (method !== 'GET') {
+    headers['Content-Length'] = Buffer.byteLength(bodyStr);
   }
 
-  const all = [];
-  for (const ent of entries) {
-    if (!ent.isDirectory() || ent.name.startsWith('.') || subagentIds.has(ent.name)) continue;
-    const info = inspectConversationSummary(ent.name);
-    if (!info) continue;
-
-    const m = meta[ent.name] || {};
-    const autoTitle =
-      (m.title && m.title.trim()) ||
-      (info.firstPrompt ? info.firstPrompt.split('\n')[0].slice(0, 64) : 'Untitled Session');
-
-    all.push({
-      id: ent.name,
-      title: autoTitle,
-      summary: info.firstPrompt.slice(0, 110),
-      runState: info.runState,
-      focus: info.focus,
-      updateTime: info.updateTime,
-      createTime: info.createTime,
-      mtimeMs: info.mtimeMs,
-      isAmpTailor: Boolean(m.isAmpTailor),
-      pinned: Boolean(m.pinned),
-      archived: Boolean(m.archived),
-    });
-  }
-
-  // Also include newly registered IDs that haven't flushed a transcript line yet
-  for (const [cid, m] of Object.entries(meta)) {
-    if (!all.some((x) => x.id === cid) && VALID_CONV_ID_RE.test(cid)) {
-      all.push({
-        id: cid,
-        title: m.title || 'New AmpTailor Session',
-        summary: m.summary || 'Waiting for first reply…',
-        runState: 'RUN_STATE_IDLE',
-        focus: '',
-        updateTime: m.updatedAt || new Date().toISOString(),
-        createTime: m.createdAt || new Date().toISOString(),
-        mtimeMs: 0,
-        isAmpTailor: Boolean(m.isAmpTailor),
-        pinned: Boolean(m.pinned),
-        archived: Boolean(m.archived),
-      });
-    }
-  }
-
-  const ampTailorActiveCount = all.filter((c) => c.isAmpTailor && !c.archived).length;
-  const ampTailorArchivedCount = all.filter((c) => c.isAmpTailor && c.archived).length;
-  const totalJetskiCount = all.filter((c) => !c.archived).length;
-  const runningCount = all.filter((c) => c.isAmpTailor && !c.archived && c.runState === 'RUN_STATE_RUNNING').length;
-
-  const visible = all.filter((c) => {
-    if (includeArchived) {
-      return c.isAmpTailor && c.archived;
-    }
-    if (c.archived) return false;
-    if (filterMode === 'amptailor' && !c.isAmpTailor) return false;
-    return true;
-  });
-
-  visible.sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    return String(b.updateTime).localeCompare(String(a.updateTime));
-  });
-
-  return {
-    conversations: visible,
-    ampTailorActiveCount,
-    ampTailorArchivedCount,
-    totalJetskiCount,
-    runningCount,
-  };
-}
-
-function readFullLineAt(fullPath, targetLineIdx) {
-  if (!existsSync(fullPath)) return null;
-  try {
-    const content = readFileSync(fullPath, 'utf-8');
-    let start = 0;
-    let lineNo = 0;
-    while (start < content.length) {
-      let end = content.indexOf('\n', start);
-      if (end === -1) end = content.length;
-      if (lineNo === targetLineIdx) return JSON.parse(content.slice(start, end));
-      lineNo++;
-      start = end + 1;
-    }
-  } catch {}
-  return null;
-}
-
-function readTranscript(convId, { maxMessages = 100 } = {}) {
-  const logsDir = getSafeLogsDir(convId);
-  if (!logsDir) return { messages: [], focus: '', steps: [], activeTools: [], mtimeMs: 0 };
-  const compactPath = join(logsDir, 'transcript.jsonl');
-  const fullPath = join(logsDir, 'transcript_full.jsonl');
-  if (!existsSync(compactPath)) {
-    return { messages: [], focus: '', steps: [], activeTools: [], mtimeMs: 0 };
-  }
-
-  let st;
-  try {
-    st = statSync(compactPath);
-  } catch {
-    return { messages: [], focus: '', steps: [], activeTools: [], mtimeMs: 0 };
-  }
-
-  let rawText = '';
-  let skippedPrefix = false;
-  const MAX_BYTES = 1200 * 1024;
-  if (st.size > MAX_BYTES) {
-    const fd = openSync(compactPath, 'r');
-    try {
-      const buf = Buffer.alloc(MAX_BYTES);
-      readSync(fd, buf, 0, MAX_BYTES, st.size - MAX_BYTES);
-      rawText = buf.toString('utf-8');
-      const nl = rawText.indexOf('\n');
-      if (nl !== -1) rawText = rawText.slice(nl + 1);
-      skippedPrefix = true;
-    } finally {
-      closeSync(fd);
-    }
-  } else {
-    rawText = readFileSync(compactPath, 'utf-8');
-  }
-
-  const lines = rawText.split('\n').filter((l) => l.trim());
-  const messages = [];
-  let latestFocus = '';
-  let latestSteps = [];
-  let pendingTools = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    let step;
-    try {
-      step = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (step.type === 'USER_INPUT') {
-      let raw = step.content || '';
-      if (!skippedPrefix && Array.isArray(step.truncated_fields) && step.truncated_fields.includes('content')) {
-        const full = readFullLineAt(fullPath, i);
-        if (full?.content) raw = full.content;
-      }
-      const text = cleanUserText(raw);
-      if (text) {
-        pendingTools = [];
-        latestFocus = '';
-        messages.push({
-          id: `s-${step.step_index ?? i}`,
-          role: 'user',
-          text,
-          createdAt: step.created_at || '',
-        });
-      }
-    } else if (step.type === 'PLANNER_RESPONSE') {
-      if (Array.isArray(step.tool_calls)) {
-        for (const tc of step.tool_calls) {
-          if (!tc?.name) continue;
-          if (tc.name === 'update_focus' && tc.args?.focus) {
-            latestFocus = String(tc.args.focus).replace(/^"|"$/g, '');
-          } else if (tc.name === 'update_steps' && Array.isArray(tc.args?.steps)) {
-            latestSteps = tc.args.steps;
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: pathWithQuery,
+        method,
+        headers,
+        timeout: 15000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf-8');
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              resolve(raw.trim() ? JSON.parse(raw) : { ok: true });
+            } catch (e) {
+              reject(new Error(`Invalid JSON from sidecar: ${e.message}`));
+            }
           } else {
-            const label =
-              (tc.args?.toolSummary && String(tc.args.toolSummary).replace(/^"|"$/g, '')) || tc.name;
-            pendingTools.push(label);
+            reject(new Error(`Sidecar HTTP ${res.statusCode}: ${raw.slice(0, 260)}`));
           }
-        }
-      }
-      let reply = typeof step.content === 'string' ? step.content.trim() : '';
-      if (reply && !skippedPrefix && Array.isArray(step.truncated_fields) && step.truncated_fields.includes('content')) {
-        const full = readFullLineAt(fullPath, i);
-        if (full?.content) reply = full.content.trim();
-      }
-      if (reply) {
-        messages.push({
-          id: `s-${step.step_index ?? i}`,
-          role: 'assistant',
-          text: reply,
-          createdAt: step.created_at || '',
-          toolsUsed: pendingTools.slice(-5),
         });
-        pendingTools = [];
       }
+    );
+    req.on('timeout', () => req.destroy(new Error('Sidecar request timed out')));
+    req.on('error', reject);
+    if (method !== 'GET' && bodyStr) {
+      req.write(bodyStr);
     }
-  }
+    req.end();
+  });
+}
 
-  return {
-    messages: messages.slice(-maxMessages),
-    focus: latestFocus,
-    steps: latestSteps,
-    activeTools: pendingTools.slice(-5),
-    mtimeMs: Math.round(st.mtimeMs),
-  };
+async function callSidecar(method, pathWithQuery, bodyObj = null) {
+  try {
+    return await callSidecarOnce(method, pathWithQuery, bodyObj);
+  } catch (err) {
+    // One short retry in case the sidecar just restarted on a fresh port
+    await new Promise((r) => setTimeout(r, 450));
+    return await callSidecarOnce(method, pathWithQuery, bodyObj);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -401,13 +121,13 @@ const TOOLS = [
     name: 'open_amptailor',
     title: 'AmpTailor',
     description:
-      'Open the AmpTailor Studio workspace (full-screen from the Plugins sidebar, or as a 50% studio pane beside any Antigravity conversation).',
+      'Open the full-screen AmpTailor Studio workspace (left conversation history rail + 50% live Antigravity conversation + 50% Workbench Stage).',
     inputSchema: {
       type: 'object',
       properties: {
         conversationId: {
           type: 'string',
-          description: 'Optional conversation ID to open.',
+          description: 'Optional conversation ID to focus immediately.',
         },
       },
     },
@@ -416,15 +136,15 @@ const TOOLS = [
       'com.google.antigravity/ui': {
         entrypoints: [
           { type: 'global', title: 'AmpTailor' },
-          { type: 'aux_pane', title: 'AmpTailor' },
+          { type: 'aux_pane', title: 'AmpTailor', hideFloatingComposer: true },
         ],
       },
     },
   },
   {
     name: 'list_sessions',
-    title: 'List AmpTailor Sessions',
-    description: 'List active or archived AmpTailor and Antigravity sessions.',
+    title: 'List AmpTailor Conversations',
+    description: 'List active or archived AmpTailor and Antigravity conversations.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -436,30 +156,61 @@ const TOOLS = [
   },
   {
     name: 'get_session',
-    title: 'Get AmpTailor Session Transcript',
-    description: 'Read live transcript and status for a session.',
+    title: 'Get Conversation & Live Transcript',
+    description: 'Fetch runState, focus, steps, and live transcript messages for a conversation.',
     inputSchema: {
       type: 'object',
       properties: {
         conversationId: { type: 'string' },
         knownMtimeMs: { type: 'number' },
+        knownRunState: { type: 'string' },
       },
       required: ['conversationId'],
     },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
+    name: 'create_session',
+    title: 'Start New AmpTailor Conversation',
+    description: 'Create a brand-new native Antigravity conversation tagged with amptailor.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        initialMessage: { type: 'string' },
+        model: { type: 'string' },
+      },
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'send_message',
+    title: 'Send User Message to Antigravity Conversation',
+    description: 'Send a real user turn into an Antigravity conversation via agentapi --as-user.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conversationId: { type: 'string' },
+        message: { type: 'string' },
+        model: { type: 'string' },
+      },
+      required: ['conversationId', 'message'],
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'update_session',
-    title: 'Update Session Metadata',
-    description: 'Register, rename, pin, archive/restore, or tag an Antigravity conversation.',
+    title: 'Update Conversation Metadata',
+    description: 'Rename, pin, archive/restore, or tag an Antigravity conversation.',
     inputSchema: {
       type: 'object',
       properties: {
         conversationId: { type: 'string' },
         title: { type: 'string' },
-        isAmpTailor: { type: 'boolean' },
         pinned: { type: 'boolean' },
         archived: { type: 'boolean' },
+        linkToAmpTailor: { type: 'boolean' },
+        isAmpTailor: { type: 'boolean' },
       },
       required: ['conversationId'],
     },
@@ -467,97 +218,108 @@ const TOOLS = [
   },
 ];
 
-async function callTool(name, args = {}) {
+async function handleToolCall(name, args = {}) {
   if (name === 'open_amptailor') {
-    const list = listAllSessions({ filterMode: 'amptailor', includeArchived: false });
-    const targetId =
-      args.conversationId || (list.conversations.length > 0 ? list.conversations[0].id : '');
-    const active = targetId
-      ? {
-          conversation:
-            list.conversations.find((c) => c.id === targetId) || { id: targetId, title: 'Session' },
-          ...readTranscript(targetId, { maxMessages: 60 }),
-        }
-      : null;
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `AmpTailor Studio opened (${list.ampTailorActiveCount} active AmpTailor sessions, ${list.totalJetskiCount} total Antigravity conversations).`,
+    try {
+      const list = await callSidecar('GET', '/api/conversations?filter=amptailor&archived=0');
+      const targetId =
+        args.conversationId ||
+        (Array.isArray(list.conversations) && list.conversations.length > 0
+          ? list.conversations[0].id
+          : '');
+      let active = null;
+      if (targetId) {
+        active = await callSidecar(
+          'GET',
+          `/api/conversation?id=${encodeURIComponent(targetId)}&knownMtime=0`
+        );
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `AmpTailor Studio ready (${list.ampTailorActiveCount ?? 0} AmpTailor conversations).`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          ...list,
+          active,
         },
-      ],
-      structuredContent: {
-        ok: true,
-        ...list,
-        active,
-      },
-    };
+      };
+    } catch (err) {
+      return {
+        content: [{ type: 'text', text: `AmpTailor Studio opened (${err.message})` }],
+        structuredContent: { ok: false, error: err.message, conversations: [] },
+      };
+    }
   }
 
   if (name === 'list_sessions') {
-    const list = listAllSessions({
-      filterMode: args.filterMode || 'amptailor',
-      includeArchived: Boolean(args.includeArchived),
-    });
+    const filter = args.filterMode === 'all' ? 'all' : 'amptailor';
+    const arch = args.includeArchived ? '1' : '0';
+    const data = await callSidecar('GET', `/api/conversations?filter=${filter}&archived=${arch}`);
     return {
-      content: [{ type: 'text', text: `Found ${list.conversations.length} sessions.` }],
-      structuredContent: { ok: true, ...list },
+      content: [{ type: 'text', text: `Listed ${data.conversations?.length ?? 0} conversations.` }],
+      structuredContent: data,
     };
   }
 
   if (name === 'get_session') {
-    const cid = String(args.conversationId || '').trim();
-    const summary = inspectConversationSummary(cid);
-    const meta = loadSessionsMeta()[cid] || {};
-    if (args.knownMtimeMs && summary && args.knownMtimeMs === summary.mtimeMs) {
-      return {
-        content: [{ type: 'text', text: 'Unchanged' }],
-        structuredContent: {
-          ok: true,
-          unchanged: true,
-          mtimeMs: summary.mtimeMs,
-          runState: summary.runState,
-          focus: summary.focus,
-        },
-      };
-    }
-    const tr = readTranscript(cid, { maxMessages: 90 });
+    const qs = new URLSearchParams({
+      id: String(args.conversationId || ''),
+      knownMtime: String(args.knownMtimeMs || 0),
+      knownRunState: String(args.knownRunState || ''),
+    });
+    const data = await callSidecar('GET', `/api/conversation?${qs.toString()}`);
     return {
-      content: [{ type: 'text', text: `Loaded transcript for ${cid}` }],
-      structuredContent: {
-        ok: true,
-        unchanged: false,
-        conversation: {
-          id: cid,
-          title:
-            meta.title ||
-            (summary?.firstPrompt ? summary.firstPrompt.split('\n')[0].slice(0, 64) : 'AmpTailor Session'),
-          runState: summary?.runState || 'RUN_STATE_IDLE',
-          isAmpTailor: Boolean(meta.isAmpTailor),
-          pinned: Boolean(meta.pinned),
-          archived: Boolean(meta.archived),
-        },
-        ...tr,
-      },
+      content: [{ type: 'text', text: data.unchanged ? 'Unchanged' : 'Loaded conversation' }],
+      structuredContent: data,
+    };
+  }
+
+  if (name === 'create_session') {
+    const data = await callSidecar('POST', '/api/conversations/create', {
+      title: args.title || '',
+      initialMessage: args.initialMessage || '',
+      model: args.model || 'default',
+    });
+    return {
+      content: [{ type: 'text', text: `Created conversation ${data.conversation?.id || ''}` }],
+      structuredContent: data,
+    };
+  }
+
+  if (name === 'send_message') {
+    const data = await callSidecar('POST', '/api/conversations/send', {
+      conversationId: args.conversationId,
+      message: args.message,
+      model: args.model || 'default',
+    });
+    return {
+      content: [{ type: 'text', text: 'Sent user turn to Antigravity harness.' }],
+      structuredContent: data,
     };
   }
 
   if (name === 'update_session') {
-    const cid = String(args.conversationId || '').trim();
-    if (!VALID_CONV_ID_RE.test(cid)) throw new Error('Invalid conversationId');
-    const allMeta = loadSessionsMeta();
-    const cur = allMeta[cid] || { createdAt: new Date().toISOString() };
-    if (typeof args.title === 'string' && args.title.trim()) cur.title = args.title.trim();
-    if (typeof args.isAmpTailor === 'boolean') cur.isAmpTailor = args.isAmpTailor;
-    if (typeof args.pinned === 'boolean') cur.pinned = args.pinned;
-    if (typeof args.archived === 'boolean') cur.archived = args.archived;
-    cur.updatedAt = new Date().toISOString();
-    allMeta[cid] = cur;
-    saveSessionsMeta(allMeta);
+    const linkFlag =
+      typeof args.linkToAmpTailor === 'boolean'
+        ? args.linkToAmpTailor
+        : typeof args.isAmpTailor === 'boolean'
+          ? args.isAmpTailor
+          : undefined;
+    const data = await callSidecar('POST', '/api/conversations/update', {
+      conversationId: args.conversationId,
+      ...(typeof args.title === 'string' ? { title: args.title } : {}),
+      ...(typeof args.pinned === 'boolean' ? { pinned: args.pinned } : {}),
+      ...(typeof args.archived === 'boolean' ? { archived: args.archived } : {}),
+      ...(linkFlag === true ? { linkToAmpTailor: true } : {}),
+      ...(linkFlag === false ? { unlinkFromAmpTailor: true } : {}),
+    });
     return {
-      content: [{ type: 'text', text: `Updated session ${cid}` }],
-      structuredContent: { ok: true, conversationId: cid, meta: cur },
+      content: [{ type: 'text', text: 'Updated conversation.' }],
+      structuredContent: data,
     };
   }
 
@@ -565,7 +327,7 @@ async function callTool(name, args = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// MCP JSON-RPC 2.0 over stdio
+// JSON-RPC 2.0 MCP Server over stdio
 // ---------------------------------------------------------------------------
 
 function send(msg) {
@@ -607,7 +369,7 @@ rl.on('line', async (line) => {
     }
     if (req.method === 'tools/call') {
       try {
-        const result = await callTool(req.params?.name, req.params?.arguments || {});
+        const result = await handleToolCall(req.params?.name, req.params?.arguments || {});
         send({ jsonrpc: '2.0', id: req.id, result });
       } catch (e) {
         send({
