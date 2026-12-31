@@ -4999,7 +4999,7 @@ const McpAppClass = A2;
           <div class="bench-panel" style="padding:18px;gap:14px;">
             ${renderCompactAudioStripHtml()}
             <div style="font-size:13px;line-height:1.54;color:var(--cream-muted-dark);">
-              Guided ${stepCnt}-step check (~2 min). Follow the prompts on screen${st.voiceTalkback ? ' and by voice' : ''} to measure neck sustain, dead spots, switch &amp; knob health, pickup resonance, control wiring, string gauge, nut return, and 12th-fret intonation.
+              Guided ${stepCnt}-step check (~2 min). Follow the prompts on screen${st.voiceTalkback ? ' and by voice' : ''} to measure neck sustain, dead spots, switch &amp; knob health, pickup resonance, control wiring, string brightness, nut return, and 12th-fret intonation.
             </div>
             <button
               type="button"
@@ -5224,7 +5224,7 @@ const McpAppClass = A2;
                   </span>
                 </div>
                 <div class="bench-run-row__meta">
-                  ${r.healthyCount ?? 0} of ${healthTot} health checks passed${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
+                  ${r.healthyCount ?? 0} of ${healthTot} health checks passed${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}
                 </div>
                 ${r.changeNote ? `<div class="bench-run-row__note">${esc(r.changeNote)}</div>` : ''}
               </div>
@@ -5410,9 +5410,6 @@ const McpAppClass = A2;
       const subParts = [];
       if (st.latestScorecard && st.latestRun) {
         if (st.latestScorecard.detectedTuning) subParts.push(st.latestScorecard.detectedTuning);
-        if (st.latestScorecard.detectedStringSet) {
-          subParts.push(st.latestScorecard.detectedStringSet);
-        }
         subParts.push(`${formatScaleShort(g.scaleLengthInches)} scale`);
         subParts.push(`${Number(g.fretCount || 22)} frets`);
         subParts.push(`Run #${st.latestRun.runNumber}`);

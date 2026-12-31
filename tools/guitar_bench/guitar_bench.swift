@@ -16,14 +16,12 @@ import Darwin
 // - 11 zero-trap, event-driven default live steps (~2–2.5 min) + full legacy
 //   1a..6b backward compatibility for v1 trial regression & scoring
 // - Real-time `checkedSlots` TELEMETRY check-off + `SIGUSR1` graceful early finish
-// - 13 Plain-English Store Scorecard Metrics including Upper-Fret Lead Sustain
-//   & Heel Clearance (Frets 15–21, highlighting Fret 19 & modal Q cycles)
-// - Clamped-End Theil-Sen String Gauge Estimator (Es = 210 GPa, 0.95 factor)
+// - 16 Standardized Single-Metric Scorecard Items (13 Health Checks + 3 Specs)
+//   including Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)
 // - Dual-condition '50s vs. Modern vs. Treble-Bleed AC wiring classifier
 // - Tone=10 / Tone=0 muted pick-scrape spectral ratio for loaded f0 & Woman Tone
 // - 12th-fret natural harmonic + multi-touch minimum-pitch intonation
-// - T20 Audible Hang + Wave-Impedance (Zc) string-gauge normalization
-// - Pluck-position (u0 = x0/L) comb-notch deconvolution on wound-string crispness
+// - Pluck-position (u0 = x0/L) comb-notch deconvolution on wound-string brightness
 // ============================================================================
 
 let TARGET_SR: Double = 48000.0
@@ -310,7 +308,6 @@ struct LockedOpenString: Codable {
     let name: String
     let f1: Double
     let inharmonicityB: Double
-    let plainDiaMils: Double
     let hiHarmDb: Double
     let t60Energy: Double
     let etaStruct: Double
@@ -331,7 +328,6 @@ struct BenchSessionContext: Codable {
     var knobLayout: String? = nil           // "2v2t" | "1v1t" | "1v2t_strat_vintage" | "1v2t_strat_modern" | "1v0t"
     var fretCount: Int? = nil               // 20 | 21 | 22 | 24
     var scaleLengthInches: Double = 24.75
-    var knownStringSet: String? = nil       // nil/"auto" | "009" | "010" | "011"
     var tuningLabel: String? = nil
     var openStrings: [LockedOpenString]? = nil // length 6, ordered 6th (idx 0) -> 1st (idx 5)
     var step1aRef: QuietStepRef? = nil
@@ -850,33 +846,6 @@ func saveSessionContext(_ ctx: BenchSessionContext, to path: String?) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url)
     }
-}
-
-func formatKnownGaugeSet(_ code: String?) -> (label: String, plainGMils: Double)? {
-    guard let c = code?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty, c != "auto" else {
-        return nil
-    }
-    if c.contains("008") || c == "8" { return (".008–.038 Extra Super Light Set (Locked)", 15.0) }
-    if c.contains("009") || c == "9" { return (".009–.042 Super Light Set (Locked)", 16.0) }
-    if c.contains("010") || c == "10" { return (".010–.046 Regular Set (Locked)", 17.0) }
-    if c.contains("011") || c == "11" { return (".011–.049 Medium Set (Locked)", 18.0) }
-    return nil
-}
-
-func classifyGStringGaugeMils(_ gMils: Double) -> (label: String, nominalGMils: Double) {
-    if gMils < 15.45 {
-        return (".008s Extra Light (est.)", 15.0)
-    } else if gMils < 16.50 {
-        return (".009s Super Light (est.)", 16.0)
-    } else if gMils <= 17.55 {
-        return (".010s Regular (est.)", 17.0)
-    } else {
-        return (".011s+ Medium (est.)", 18.0)
-    }
-}
-
-func classifyPlainGaugeSum(_ plainSumMils: Double) -> (label: String, nominalGMils: Double) {
-    return classifyGStringGaugeMils(plainSumMils * (16.0 / 36.0))
 }
 
 // ============================================================================
@@ -2450,7 +2419,6 @@ struct CapturedNote: Codable {
     let name: String
     let f1: Double
     let B: Double
-    let plainDiaMils: Double
     let rmsDb: Double
     let t60Energy: Double
     let t60StructFast: Double
@@ -2461,84 +2429,6 @@ struct CapturedNote: Codable {
     let warbleDb: Double
     var targetSlot: Int? = nil
     var centsOffset: Double? = nil
-}
-
-func zoomGoertzelPeak(_ winX: [Double], centerHz: Double, spanHz: Double) -> (hz: Double, pwr: Double) {
-    let N = winX.count
-    guard N > 64 else { return (centerHz, 0.0) }
-    var bestF = centerHz, bestP = -1.0
-    var f = centerHz - spanHz
-    while f <= centerHz + spanHz {
-        let w = 2.0 * Double.pi * f / TARGET_SR
-        let coeff = 2.0 * cos(w)
-        var s0 = 0.0, s1 = 0.0, s2 = 0.0
-        for v in winX { s0 = v + coeff * s1 - s2; s2 = s1; s1 = s0 }
-        let p = s1 * s1 + s2 * s2 - coeff * s1 * s2
-        if p > bestP { bestP = p; bestF = f }
-        f += 0.25
-    }
-    var f2 = bestF - 0.30
-    let topF = bestF + 0.30
-    while f2 <= topF {
-        let w = 2.0 * Double.pi * f2 / TARGET_SR
-        let coeff = 2.0 * cos(w)
-        var s0 = 0.0, s1 = 0.0, s2 = 0.0
-        for v in winX { s0 = v + coeff * s1 - s2; s2 = s1; s1 = s0 }
-        let p = s1 * s1 + s2 * s2 - coeff * s1 * s2
-        if p > bestP { bestP = p; bestF = f2 }
-        f2 += 0.005
-    }
-    return (bestF, bestP / Double(N * N))
-}
-
-func refineSettledPlainGDispersion(
-    _ x: [Float],
-    onsetSample: Int,
-    endSample: Int,
-    seedF1: Double,
-    scaleLenM: Double
-) -> (bEst: Double, diaMils: Double)? {
-    let availSamples = endSample - onsetSample
-    guard availSamples >= Int(1.35 * TARGET_SR) else { return nil }
-    let i0 = min(endSample - Int(0.80 * TARGET_SR), onsetSample + Int(0.45 * TARGET_SR))
-    let i1 = min(endSample, i0 + Int(1.15 * TARGET_SR))
-    let N = i1 - i0
-    guard N >= Int(0.75 * TARGET_SR) else { return nil }
-
-    var winX = [Double](repeating: 0, count: N)
-    for i in 0..<N {
-        let w = 0.5 * (1.0 - cos(2.0 * Double.pi * Double(i) / Double(N - 1)))
-        winX[i] = Double(x[i0 + i]) * w
-    }
-    let z1 = zoomGoertzelPeak(winX, centerHz: seedF1, spanHz: 2.8)
-    guard z1.pwr > 1e-16 else { return nil }
-    let f1 = z1.hz
-
-    var pN: [Double] = [], pF: [Double] = []
-    for n in 1...10 {
-        let expHz = Double(n) * f1 * sqrt(1.0 + 1.25e-4 * Double(n * n))
-        if expHz > 4200.0 { break }
-        let z = zoomGoertzelPeak(winX, centerHz: expHz, spanHz: Double(n) * 0.60)
-        if z.pwr > z1.pwr * 3.0e-4 || n == 1 {
-            pN.append(Double(n))
-            pF.append(z.hz)
-        }
-    }
-    var slopes: [Double] = []
-    for i in 0..<pN.count {
-        for j in (i + 1)..<pN.count where (pN[j] * pN[j] - pN[i] * pN[i]) >= 8.0 {
-            let yi = (pF[i] / pN[i]) * (pF[i] / pN[i])
-            let yj = (pF[j] / pN[j]) * (pF[j] / pN[j])
-            slopes.append((yj - yi) / (pN[j] * pN[j] - pN[i] * pN[i]))
-        }
-    }
-    guard slopes.count >= 4 else { return nil }
-    let medS = medianVal(slopes)
-    let bSettled = min(1.2e-3, max(1.0e-6, medS / (f1 * f1)))
-    // Simply-supported (knife-edge saddle & nut) music wire Es = 210 GPa, rho = 7850 kg/m^3
-    let dMeters = (8.0 * f1 * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * bSettled / 210.0e9)
-    let mils = (dMeters / 0.0254) * 1000.0
-    return (bSettled, mils)
 }
 
 func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70, minFreq: Double = 65.0, maxFreq: Double = 640.0) -> [CapturedNote] {
@@ -2716,18 +2606,6 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         }
 
         let midi = Int(round(69.0 + 12.0 * log2(f1Exact / 440.0)))
-        // Simply-supported plated high-carbon music wire Es = 210 GPa, rho = 7850 kg/m^3
-        var dMeters = (8.0 * f1Exact * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * max(bEst, 1e-7) / 210.0e9)
-        var dMils = (dMeters / 0.0254) * 1000.0
-        // For open-string plain G candidates (150..218 Hz, >= 1.35s), use settled (+0.45s) sub-bin Goertzel dispersion
-        // to eliminate initial pluck-tension pitch glide and 0.73 Hz FFT bin quantization
-        if f1Exact >= 150.0 && f1Exact <= 218.0 && Double(e - s) / TARGET_SR >= 1.35 {
-            if let settled = refineSettledPlainGDispersion(x, onsetSample: s, endSample: e, seedF1: f1Exact, scaleLenM: scaleLenM) {
-                bEst = settled.bEst
-                dMils = settled.diaMils
-                dMeters = (dMils / 1000.0) * 0.0254
-            }
-        }
 
         // Upgrade #7: Pluck-position (u0 = x0 / L in [0.07, 0.28]) comb-notch deconvolution on wound strings (f1 < 175 Hz)
         var loH = 1e-26, hiH = 1e-26
@@ -2883,7 +2761,6 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
             name: midiToName(midi),
             f1: roundTo(f1Exact, 3),
             B: bEst,
-            plainDiaMils: roundTo(dMils, 2),
             rmsDb: roundTo(rmsInit, 1),
             t60Energy: roundTo(t60E, 2),
             t60StructFast: roundTo(t60F, 2),
@@ -2989,7 +2866,7 @@ func defaultOpenStrings() -> [LockedOpenString] {
     return (0..<6).map { idx in
         let m = std[idx]
         let f = 440.0 * pow(2.0, Double(m - 69) / 12.0)
-        return LockedOpenString(stringNumber: 6 - idx, stringIndex: idx, midi: m, name: midiToName(m), f1: f, inharmonicityB: 5e-5, plainDiaMils: 10.0, hiHarmDb: -20.0, t60Energy: 10.0, etaStruct: 1e-3, rmsDb: -50.0)
+        return LockedOpenString(stringNumber: 6 - idx, stringIndex: idx, midi: m, name: midiToName(m), f1: f, inharmonicityB: 5e-5, hiHarmDb: -20.0, t60Energy: 10.0, etaStruct: 1e-3, rmsDb: -50.0)
     }
 }
 
@@ -3407,13 +3284,9 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
         }
 
-        let gMils = verified.first(where: { $0.targetSlot == 3 })?.plainDiaMils ?? 16.0
-        let plainSum = verified.filter { ($0.targetSlot ?? 0) >= 3 }.reduce(0.0) { $0 + $1.plainDiaMils }
         let preview: [String: Double] = [
             "stringsCaptured": Double(verified.count),
-            "expectedStrings": 6.0,
-            "plainGMils": roundTo(gMils, 2),
-            "plainDiaSumMils": roundTo(plainSum, 2)
+            "expectedStrings": 6.0
         ]
 
         if verified.count == 6 && monotonic {
@@ -3427,17 +3300,15 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                     name: n.name,
                     f1: n.f1,
                     inharmonicityB: n.B,
-                    plainDiaMils: n.plainDiaMils,
                     hiHarmDb: n.hiHarmDb,
                     t60Energy: n.t60Energy,
                     etaStruct: n.etaStruct,
                     rmsDb: n.rmsDb
                 )
             }
-            let gaugeInfo = formatKnownGaugeSet(context.knownStringSet)?.label ?? classifyGStringGaugeMils(gMils).label
             let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.25, 2)
             let names = verified.map { $0.name }.joined(separator: " ")
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names)) • \(gaugeInfo)", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names))", capturedNotes: verified)
         } else {
             let missedDesc = missedSlots.isEmpty ? "one or more strings" : formatMissedStrings(missedSlots)
             let prompt = verified.isEmpty
@@ -3907,7 +3778,6 @@ func makeCalibratedBar(
 struct ScorecardScalars: Codable {
     var neckSustainT60Sec: Double? = nil
     var neckSustainT20Sec: Double? = nil
-    var neckSustainGaugeNormT60Sec: Double? = nil
     var neckLossEta: Double? = nil
 
     var wolfDeadSpotCount: Int? = nil
@@ -3940,9 +3810,6 @@ struct ScorecardScalars: Codable {
     var coverSquealRatioDb: Double? = nil
     var coverDecayMs: Double? = nil
 
-    var plainGMils: Double? = nil
-    var plainDiaSumMils: Double? = nil
-    var detectedStringSet: String? = nil
     var detectedTuning: String? = nil
     var woundCrispnessDb: Double? = nil
     var openMedianRmsDb: Double? = nil
@@ -3968,7 +3835,6 @@ struct SessionScorecard: Codable {
     let controlStyle: String
     let scaleLengthInches: Double
     let detectedTuning: String
-    let detectedStringSet: String
     let healthyCount: Int
     let specCount: Int
     let attentionCount: Int
@@ -4036,8 +3902,7 @@ func scoreBenchSession(
     pickupSelector: String? = nil,
     knobLayout: String? = nil,
     fretCount: Int? = nil,
-    scaleInches: Double?,
-    knownGauge: String?
+    scaleInches: Double?
 ) -> SessionScorecard {
     let fm = FileManager.default
     var attemptDirs = attemptDirsArg
@@ -4063,7 +3928,6 @@ func scoreBenchSession(
     if let kl = knobLayout, !kl.isEmpty { ctx.knobLayout = kl }
     if let fc = fretCount, fc >= 19 { ctx.fretCount = fc }
     if let sc = scaleInches, sc > 18.0 { ctx.scaleLengthInches = sc }
-    if let kg = knownGauge, !kg.isEmpty { ctx.knownStringSet = kg }
     let hw = resolveGuitarHardware(ctx)
     let has21Frets = hw.fretCount >= 21
     let scaleLenM = ctx.scaleLengthInches * 0.0254
@@ -4114,7 +3978,7 @@ func scoreBenchSession(
         ctx.tuningLabel = detectedTuning
         ctx.openStrings = ordered.map { n in
             let s = n.targetSlot ?? 0
-            return LockedOpenString(stringNumber: 6 - s, stringIndex: s, midi: n.midi, name: n.name, f1: n.f1, inharmonicityB: n.B, plainDiaMils: n.plainDiaMils, hiHarmDb: n.hiHarmDb, t60Energy: n.t60Energy, etaStruct: n.etaStruct, rmsDb: n.rmsDb)
+            return LockedOpenString(stringNumber: 6 - s, stringIndex: s, midi: n.midi, name: n.name, f1: n.f1, inharmonicityB: n.B, hiHarmDb: n.hiHarmDb, t60Energy: n.t60Energy, etaStruct: n.etaStruct, rmsDb: n.rmsDb)
         }
         resolutionsByStep[specS7.id] = StepResolutionSummary(
             stepId: specS7.id,
@@ -4330,24 +4194,7 @@ func scoreBenchSession(
     let orderedResolutions = ALL_BENCH_STEPS.compactMap { resolutionsByStep[$0.id] }.filter { $0.status != "OptionalSkipped" }
 
     // ------------------------------------------------------------------------
-    // Pass 4: Determine String Gauge & Wave-Impedance Normalization Factor
-    // ------------------------------------------------------------------------
-    var detectedSetLabel = "Unknown Gauge"
-    var nominalGMils = 17.0
-    if let opens = ctx.openStrings, opens.count == 6 {
-        let gMils = opens[3].plainDiaMils
-        if let locked = formatKnownGaugeSet(ctx.knownStringSet) {
-            detectedSetLabel = locked.label
-            nominalGMils = locked.plainGMils
-        } else {
-            let auto = classifyGStringGaugeMils(gMils)
-            detectedSetLabel = auto.label
-            nominalGMils = auto.nominalGMils
-        }
-    }
-
-    // ------------------------------------------------------------------------
-    // Pass 5: Synthesize Single-Metric Standardized Scorecard & Scalars
+    // Pass 4: Synthesize Single-Metric Standardized Scorecard & Scalars
     // Every card displays ONE quantity in ONE unit with calibrated scale bounds
     // and an always-visible 2-sentence plain-English explanation.
     // ------------------------------------------------------------------------
@@ -4393,15 +4240,8 @@ func scoreBenchSession(
         let medT20 = medT60 / 3.0
         let medEta = medianVal(notes1to12.map { $0.etaStruct })
 
-        let fOpenG = ctx.openStrings?[3].f1 ?? 196.0
-        let zRef = 24.75 * 17.0 * 17.0 * 196.0
-        let zActual = ctx.scaleLengthInches * nominalGMils * nominalGMils * fOpenG
-        let zRatio = max(0.45, min(2.0, zActual / zRef))
-        let gaugeNormT60 = medT60 * max(0.85, min(1.18, pow(1.0 / zRatio, 0.18)))
-
         scalars.neckSustainT60Sec = roundTo(medT60, 3)
         scalars.neckSustainT20Sec = roundTo(medT20, 3)
-        scalars.neckSustainGaugeNormT60Sec = roundTo(gaugeNormT60, 3)
         scalars.neckLossEta = roundTo(medEta, 6)
 
         let isHealthy = medT60 >= 5.0
@@ -5072,32 +4912,13 @@ func scoreBenchSession(
         )
     }
 
-    // 13 & 14. Estimated String Gauge (Spec, 3rd G diameter in mils) AND Wound-String Brightness (Health, dB)
+    // 13. Wound-String Brightness (Health, dB)
     if let opens = ctx.openStrings, opens.count == 6 {
-        let gMils = opens[3].plainDiaMils
-        let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
         let lowCrisp = opens[0].hiHarmDb
         let medOpenRms = medianVal(opens.map { $0.rmsDb })
-        scalars.plainGMils = roundTo(gMils, 2)
-        scalars.plainDiaSumMils = roundTo(plainSum, 2)
-        scalars.detectedStringSet = detectedSetLabel
         scalars.detectedTuning = detectedTuning
         scalars.woundCrispnessDb = roundTo(lowCrisp, 2)
         scalars.openMedianRmsDb = roundTo(medOpenRms, 2)
-
-        let gBar = makeCalibratedBar(value: gMils, leftValue: 14.5, rightValue: 18.5, healthyFrom: 14.8, healthyTo: 18.3)
-        appendStandardMetric(
-            id: "estimated_string_gauge",
-            group: "Strings, Nut & Setup",
-            title: "Estimated 3rd-String Gauge",
-            measuredValue: String(format: "%.1f mil", gMils),
-            status: "Spec",
-            typicalRangeLabel: "Spec: .009s ≈ 16.0 mil · .010s ≈ 17.0 mil",
-            scaleLeftLabel: "14.5 mil · .008s",
-            scaleRightLabel: "18.5 mil · .011s",
-            bar: gBar,
-            explanation: String(format: "Estimates your plain 3rd (G) string diameter in thousandths of an inch (mil) from settled harmonic stiffness—%.1f mil matches %@. Standard .009 and hybrid .009–.046 sets both use a 16.0 mil (.016\") G string, while .010 sets use 17.0 mil (.017\").", gMils, detectedSetLabel)
-        )
 
         let isHealthy = lowCrisp >= -17.5
         let bar = makeCalibratedBar(value: lowCrisp, leftValue: -28.0, rightValue: -4.0, healthyFrom: -17.5, healthyTo: -4.0)
@@ -5105,7 +4926,7 @@ func scoreBenchSession(
             ? String(format: "Measures the strength of upper harmonics on your low wound 6th string relative to its fundamental note. At %.1f dB, your wound strings still have fresh harmonic bite rather than worn-out dullness.", lowCrisp)
             : String(format: "Measures the strength of upper harmonics on your low wound 6th string relative to its fundamental note. At %.1f dB, the wound strings have lost high-harmonic snap—putting on fresh strings will restore clarity before adjusting amp EQ.", lowCrisp)
         appendStandardMetric(
-            id: "string_gauge_freshness",
+            id: "wound_string_brightness",
             group: "Strings, Nut & Setup",
             title: "Wound-String Brightness",
             measuredValue: String(format: "%.1f dB", lowCrisp),
@@ -5118,19 +4939,7 @@ func scoreBenchSession(
         )
     } else {
         appendStandardMetric(
-            id: "estimated_string_gauge",
-            group: "Strings, Nut & Setup",
-            title: "Estimated 3rd-String Gauge",
-            measuredValue: "Not Measured",
-            status: "Inconclusive",
-            typicalRangeLabel: "Spec: .009s ≈ 16.0 mil · .010s ≈ 17.0 mil",
-            scaleLeftLabel: "14.5 mil · .008s",
-            scaleRightLabel: "18.5 mil · .011s",
-            bar: defaultMidBar,
-            explanation: "Estimates your plain 3rd (G) string diameter in thousandths of an inch (mil) from harmonic stiffness. Record Step 7 to estimate string gauge."
-        )
-        appendStandardMetric(
-            id: "string_gauge_freshness",
+            id: "wound_string_brightness",
             group: "Strings, Nut & Setup",
             title: "Wound-String Brightness",
             measuredValue: "Not Measured",
@@ -5296,7 +5105,7 @@ func scoreBenchSession(
 
     let iso = ISO8601DateFormatter().string(from: Date())
     var md = "# Universal 1 MΩ Guitar Bench Scorecard (v2) — \(ctx.guitarName)\n\n"
-    md += "- **Scale Length:** `\(String(format: "%.2f", ctx.scaleLengthInches))\"`  •  **Tuning:** `\(detectedTuning)`  •  **Estimated Strings:** `\(detectedSetLabel)`\n"
+    md += "- **Scale Length:** `\(String(format: "%.2f", ctx.scaleLengthInches))\"`  •  **Tuning:** `\(detectedTuning)`\n"
     md += "- **Summary:** `\(healthyCnt)` Healthy  •  `\(specCnt)` Specs  •  `\(attentionCnt)` Attention  •  `\(inconclusiveCnt)` Inconclusive\n\n"
 
     for grp in ["Neck & Wood Resonance", "Electronics & Contact Health", "Strings, Nut & Setup"] {
@@ -5323,7 +5132,6 @@ func scoreBenchSession(
         controlStyle: ctx.controlStyle,
         scaleLengthInches: ctx.scaleLengthInches,
         detectedTuning: detectedTuning,
-        detectedStringSet: detectedSetLabel,
         healthyCount: healthyCnt,
         specCount: specCnt,
         attentionCount: attentionCnt,
@@ -5373,7 +5181,6 @@ func runInteractiveCli(
     pickupSelector: String?,
     knobLayout: String?,
     fretCount: Int?,
-    knownGauge: String?,
     voiceOn: Bool
 ) -> Int32 {
     guard let dev = resolveAudioDevice(deviceQuery) else {
@@ -5389,7 +5196,6 @@ func runInteractiveCli(
     if let kl = knobLayout { ctx.knobLayout = kl }
     if let fc = fretCount { ctx.fretCount = fc }
     ctx.scaleLengthInches = scaleInches
-    ctx.knownStringSet = knownGauge
     saveSessionContext(ctx, to: ctxPath)
 
     let activeSteps = buildAdaptedSteps(for: ctx)
@@ -5434,8 +5240,7 @@ func runInteractiveCli(
         pickupSelector: pickupSelector,
         knobLayout: knobLayout,
         fretCount: fretCount,
-        scaleInches: scaleInches,
-        knownGauge: knownGauge
+        scaleInches: scaleInches
     )
     speakIfEnabled("Bench check complete. \(card.healthyCount) of \(card.metrics.count) metrics healthy.", enabled: voiceOn, postWaitMs: 100)
     printJSON(card)
@@ -5504,7 +5309,7 @@ case "list-steps":
 
 case "validate-file":
     guard let stepId = flags["step"], let wavPath = flags["wav"] else {
-        print("{\"ok\":false,\"error\":\"Usage: guitar_bench validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>] [--gauge <auto|009|010|011>]\"}")
+        print("{\"ok\":false,\"error\":\"Usage: guitar_bench validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>]\"}")
         exit(1)
     }
     let ctxPath = flags["context"]
@@ -5514,7 +5319,6 @@ case "validate-file":
     if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
     if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
     if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
-    if let kg = flags["gauge"] { ctx.knownStringSet = kg }
     let res = validateStepWav(stepId: stepId, wavPath: wavPath, context: &ctx)
     saveSessionContext(ctx, to: ctxPath)
     printJSON(res)
@@ -5542,7 +5346,6 @@ case "capture-and-validate":
     if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
     if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
     if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
-    if let kg = flags["gauge"] { ctx.knownStringSet = kg }
     let adaptedSpecs = buildAdaptedSteps(for: ctx)
     let spec = adaptedSpecs.first(where: { $0.id == baseSpec.id }) ?? baseSpec
 
@@ -5577,8 +5380,7 @@ case "score-session":
         pickupSelector: flags["pickup-selector"],
         knobLayout: flags["knob-layout"],
         fretCount: frets,
-        scaleInches: scale,
-        knownGauge: flags["gauge"]
+        scaleInches: scale
     )
     printJSON(card, pretty: flags["pretty"] == "true")
 
@@ -5591,7 +5393,7 @@ case "run-cli", "--cli":
     let cStyle = flags["controls"] ?? "les_paul"
     let frets = flags["frets"] != nil ? Int(flags["frets"]!) : nil
     let voice = (flags["voice"] ?? "on").lowercased() != "off"
-    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, pickupSelector: flags["pickup-selector"], knobLayout: flags["knob-layout"], fretCount: frets, knownGauge: flags["gauge"], voiceOn: voice))
+    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, pickupSelector: flags["pickup-selector"], knobLayout: flags["knob-layout"], fretCount: frets, voiceOn: voice))
 
 default:
     print("""
@@ -5599,9 +5401,9 @@ default:
     Subcommands:
       list-devices
       list-steps
-      capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>] [--gauge <auto|009|010|011>]
-      validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>] [--gauge <auto|009|010|011>]
-      score-session --dir <sessionDir> [--attempts <dir1,dir2>] [--out <outDir>] [--name <guitarName>] [--scale <inches>] [--gauge <auto|009|010|011>]
+      capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>]
+      validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>]
+      score-session --dir <sessionDir> [--attempts <dir1,dir2>] [--out <outDir>] [--name <guitarName>] [--scale <inches>]
       run-cli --dir <sessionDir> [--device <id>] [--channel <ch>] [--voice <on|off>]
     """)
 }

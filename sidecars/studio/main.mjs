@@ -1522,7 +1522,6 @@ function listSavedBenchRuns() {
             generatedAt: sc.generatedAt || new Date(st.mtimeMs).toISOString(),
             mtimeMs: st.mtimeMs,
             detectedTuning: sc.detectedTuning || '',
-            detectedStringSet: sc.detectedStringSet || '',
             scaleLengthInches: sc.scaleLengthInches || 24.75,
             healthyCount: sc.healthyCount ?? 0,
             attentionCount: sc.attentionCount ?? 0,
@@ -1555,7 +1554,6 @@ function listSavedBenchRuns() {
               generatedAt: sc.generatedAt || '',
               mtimeMs: 0,
               detectedTuning: sc.detectedTuning || '',
-              detectedStringSet: sc.detectedStringSet || '',
               scaleLengthInches: sc.scaleLengthInches || 24.75,
               healthyCount: sc.healthyCount ?? 0,
               attentionCount: sc.attentionCount ?? 0,
@@ -1574,7 +1572,6 @@ function listSavedBenchRuns() {
             generatedAt: '',
             mtimeMs: 0,
             detectedTuning: 'Saved Trial',
-            detectedStringSet: '',
             scaleLengthInches: 24.75,
             healthyCount: 13,
             attentionCount: 0,
@@ -1955,7 +1952,6 @@ async function handleBenchSessionCreate(data = {}) {
         name: String(data.guitarName || '').trim() || 'Electric Guitar',
         controlStyle: data.controlStyle,
         scaleLengthInches: data.scaleLengthInches,
-        knownStringSet: data.knownStringSet,
         preferredDeviceUid: data.preferredDeviceUid || '',
         preferredChannel: data.preferredChannel || 5,
       });
@@ -2028,10 +2024,6 @@ async function handleBenchCaptureStart(data = {}) {
   const fretCount = Number(guitarRec?.fretCount || data.fretCount || 22);
   const rawScale = Number(guitarRec?.scaleLengthInches ?? data.scaleLengthInches);
   const scale = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
-  const rawGauge = String(guitarRec?.knownStringSet ?? data.knownStringSet ?? 'auto')
-    .trim()
-    .toLowerCase();
-  const knownGauge = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : '';
 
   stopActiveSpeech();
   stopActiveCapture();
@@ -2081,9 +2073,6 @@ async function handleBenchCaptureStart(data = {}) {
   if (pickupSelector) args.push('--pickup-selector', pickupSelector);
   if (knobLayout) args.push('--knob-layout', knobLayout);
   if (Number.isFinite(fretCount) && fretCount >= 19) args.push('--frets', String(fretCount));
-  if (knownGauge) {
-    args.push('--gauge', knownGauge);
-  }
   if (deviceId) {
     args.push('--device', deviceId);
   }
@@ -2240,9 +2229,6 @@ async function handleBenchScore(data = {}) {
     guitarRec?.name || (typeof data.guitarName === 'string' ? data.guitarName.trim() : '');
   const cStyle = guitarRec?.controlStyle || data.controlStyle;
   const rawScale = Number(guitarRec?.scaleLengthInches ?? data.scaleLengthInches);
-  const rawGauge = String(guitarRec?.knownStringSet ?? data.knownStringSet ?? 'auto')
-    .trim()
-    .toLowerCase();
 
   const args = ['score-session', '--dir', runDir, '--out', runDir];
   if (gName) {
@@ -2256,9 +2242,6 @@ async function handleBenchScore(data = {}) {
   if (guitarRec?.fretCount) args.push('--frets', String(guitarRec.fretCount));
   if (Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32) {
     args.push('--scale', String(rawScale));
-  }
-  if (['008', '009', '010', '011'].includes(rawGauge)) {
-    args.push('--gauge', rawGauge);
   }
   const scorecard = await execGuitarBenchJson(args, 40000);
   const locker = guitarRec ? recordScoredGuitarRun(guitarRec.id, runId, scorecard) : null;

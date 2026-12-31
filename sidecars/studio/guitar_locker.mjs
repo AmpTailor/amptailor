@@ -344,9 +344,6 @@ export function extractScalars(scorecard) {
   if (!scorecard || typeof scorecard !== 'object') return {};
   const sc = scorecard.scalars && typeof scorecard.scalars === 'object' ? { ...scorecard.scalars } : {};
   if (!sc.detectedTuning && scorecard.detectedTuning) sc.detectedTuning = scorecard.detectedTuning;
-  if (!sc.detectedStringSet && scorecard.detectedStringSet) {
-    sc.detectedStringSet = scorecard.detectedStringSet;
-  }
   return sc;
 }
 
@@ -424,36 +421,29 @@ const VARIANCE_ROW_SPECS = [
     digits: 1,
   },
   {
-    key: 'plainGMils',
-    metricNumber: 13,
-    label: 'Estimated 3rd-String Gauge',
-    unit: 'mil',
-    digits: 2,
-  },
-  {
     key: 'woundCrispnessDb',
-    metricNumber: 14,
+    metricNumber: 13,
     label: 'Wound-String Brightness',
     unit: 'dB',
     digits: 1,
   },
   {
     key: 'nutMaxAbsCents',
-    metricNumber: 15,
+    metricNumber: 14,
     label: 'Nut Post-Bend Return',
     unit: 'cents',
     digits: 1,
   },
   {
     key: 'neckMagBeatHz',
-    metricNumber: 16,
+    metricNumber: 15,
     label: 'Neck-Pickup Magnetic Pull',
     unit: 'Hz',
     digits: 2,
   },
   {
     key: 'fret12MeanIntonationCents',
-    metricNumber: 17,
+    metricNumber: 16,
     label: '12th-Fret Mean Intonation',
     unit: 'cents',
     digits: 2,
@@ -512,7 +502,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'wiring_changed',
         title: 'Volume Roll-Back Wiring Behavior Shifted',
-        metricNumbers: [6],
+        metricNumbers: [7],
         presetImpact: 'high',
         presetImpactLabel: 'High — Re-Tailor Rolled-Back Cleanups',
         stepIds: ['s3_treble_wiring_and_pot', 's4_rhythm_pot_and_bleed'],
@@ -556,7 +546,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'pickup_resonance_or_cap_shift',
         title: 'Loaded Pickup Resonance / Tone-Cap Peak Shifted',
-        metricNumbers: [8],
+        metricNumbers: [10, 11],
         presetImpact: 'high',
         presetImpactLabel: 'High — Re-Check Input EQ & RLC Voicing',
         stepIds: ['s2_pickup_scrape_t10_t0'],
@@ -593,7 +583,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'output_or_pickup_height_shift',
         title: 'DI Output Level / Pickup-to-String Clearance Shifted',
-        metricNumbers: [10, 12],
+        metricNumbers: [15],
         presetImpact: 'high',
         presetImpactLabel: 'High — Affects Amp Input Drive & Compression',
         stepIds: ['s7_open_strings', 's11_upper_lead_and_stratitis'],
@@ -613,40 +603,31 @@ export function computeGuitarDriftAndVariance(
       });
     }
 
-    // 4. strings_or_tuning_changed (presetImpact: "medium")
-    const prevG = sPrev.plainGMils ?? (numOk(sPrev.plainDiaSumMils) ? sPrev.plainDiaSumMils * (16 / 36) : undefined);
-    const newG = sNew.plainGMils ?? (numOk(sNew.plainDiaSumMils) ? sNew.plainDiaSumMils * (16 / 36) : undefined);
-    const gaugeChanged =
-      Boolean(sPrev.detectedStringSet && sNew.detectedStringSet) &&
-      sPrev.detectedStringSet !== sNew.detectedStringSet &&
-      absDiff(prevG, newG) > 0.85;
+    // 4. tuning_or_string_freshness_changed (presetImpact: "medium")
     const tuningChanged =
       Boolean(sPrev.detectedTuning && sNew.detectedTuning) &&
       sPrev.detectedTuning !== sNew.detectedTuning;
     const crispDelta = absDiff(sPrev.woundCrispnessDb, sNew.woundCrispnessDb);
-    if (gaugeChanged || tuningChanged || crispDelta > 4.5) {
-      if (gaugeChanged) shiftedScalarKeys.add('plainGMils');
+    if (tuningChanged || crispDelta > 4.5) {
       if (crispDelta > 4.5) shiftedScalarKeys.add('woundCrispnessDb');
 
       driftItems.push({
-        id: 'strings_or_tuning_changed',
-        title: 'String Gauge, Tuning, or Wound Freshness Changed',
-        metricNumbers: [13, 14],
+        id: 'tuning_or_string_freshness_changed',
+        title: 'Tuning or Wound-String Brightness Changed',
+        metricNumbers: [13],
         presetImpact: 'medium',
         presetImpactLabel: 'Medium — Check Presence & Tightness',
         stepIds: ['s7_open_strings'],
         flaggedStepIds: ['s7_open_strings'],
-        prevDisplay: `${sPrev.detectedTuning || 'Standard'} • ${sPrev.detectedStringSet || 'Set'} (${fmtVal(prevG, 1, 'mil G')}, ${fmtVal(sPrev.woundCrispnessDb, 1, 'dB')})`,
-        newDisplay: `${sNew.detectedTuning || 'Standard'} • ${sNew.detectedStringSet || 'Set'} (${fmtVal(newG, 1, 'mil G')}, ${fmtVal(sNew.woundCrispnessDb, 1, 'dB')})`,
+        prevDisplay: `${sPrev.detectedTuning || 'Standard'} (${fmtVal(sPrev.woundCrispnessDb, 1, 'dB')} brightness)`,
+        newDisplay: `${sNew.detectedTuning || 'Standard'} (${fmtVal(sNew.woundCrispnessDb, 1, 'dB')} brightness)`,
         deltaDisplay: tuningChanged
           ? `${sPrev.detectedTuning} → ${sNew.detectedTuning}`
-          : gaugeChanged
-            ? `${sPrev.detectedStringSet} → ${sNew.detectedStringSet}`
-            : `ΔCrispness ${fmtSigned(sNew.woundCrispnessDb - sPrev.woundCrispnessDb, 1, 'dB')}`,
-        likelyChange: 'Guitar restrung (fresh wound strings or new gauge set) or retuned.',
+          : `ΔBrightness ${fmtSigned(sNew.woundCrispnessDb - sPrev.woundCrispnessDb, 1, 'dB')}`,
+        likelyChange: 'Guitar restrung or retuned.',
         possibleSlip: 'Extreme pick strike right next to the bridge saddle or over the fretboard.',
         presetAdvice:
-          'Fresh or heavier strings add +3–6 dB upper-harmonic bite and low-end tension drive into amp gain stages.',
+          'Fresh strings or alternate tunings shift upper-harmonic bite and low-end drive into amp gain stages.',
       });
     }
 
@@ -670,7 +651,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'intonation_or_nut_shift',
         title: '12th-Fret Intonation or Nut Return Shifted',
-        metricNumbers: [11, 13],
+        metricNumbers: [14, 16],
         presetImpact: 'setup_only',
         presetImpactLabel: 'Setup Only — No Amp Preset Rework Needed',
         stepIds: ['s8_nut_postbend', 's9_fret12_intonation'],
@@ -703,7 +684,6 @@ export function computeGuitarDriftAndVariance(
         flagged.push('s10_mid_neck_sustain');
         shiftedScalarKeys.add('neckSustainT60Sec');
         shiftedScalarKeys.add('neckSustainT20Sec');
-        shiftedScalarKeys.add('neckSustainGaugeNormT60Sec');
       }
       if (fret19Rel > 0.22 || buzzShifted) {
         flagged.push('s11_upper_lead_and_stratitis');
@@ -714,7 +694,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'sustain_or_fret_clearance_shift',
         title: 'Acoustic Sustain or Upper-Fret Clearance Shifted',
-        metricNumbers: [1, 3],
+        metricNumbers: [1, 3, 4],
         presetImpact: 'setup_only',
         presetImpactLabel: 'Setup Only — Mechanical Action / Relief Shift',
         stepIds: ['s10_mid_neck_sustain', 's11_upper_lead_and_stratitis'],
@@ -767,7 +747,7 @@ export function computeGuitarDriftAndVariance(
       driftItems.push({
         id: 'contact_or_ground_health_shift',
         title: 'Switch, Potentiometer, or Ground-Wire Health Shifted',
-        metricNumbers: [4, 5, 7],
+        metricNumbers: [5, 6, 8, 9],
         presetImpact: 'setup_only',
         presetImpactLabel: 'Hardware Maintenance — No EQ Change Needed',
         stepIds: [
@@ -915,7 +895,11 @@ export function readGuitarRecord(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   rec.knobLayout = traits.knobLayout;
   rec.fretCount = traits.fretCount;
   rec.controlStyle = traits.controlStyle;
+  delete rec.knownStringSet;
   if (!Array.isArray(rec.runs)) rec.runs = [];
+  for (const r of rec.runs) {
+    if (r && typeof r === 'object') delete r.detectedStringSet;
+  }
   if (typeof rec.baselineEpoch !== 'number' || rec.baselineEpoch < 1) rec.baselineEpoch = 1;
   return rec;
 }
@@ -930,7 +914,6 @@ function summarizeGuitarForIndex(g) {
     name: g.name,
     ...traits,
     specsSummary: formatHardwareTraitsSummary(traits),
-    knownStringSet: g.knownStringSet || 'auto',
     notes: g.notes || '',
     preferredDeviceUid: g.preferredDeviceUid || '',
     preferredChannel: g.preferredChannel || 1,
@@ -1084,9 +1067,7 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const hwSummary = formatHardwareTraitsSummary(activeGuitar);
 
   lines.push(`- **Active Guitar:** **${activeGuitar.name}** (\`${activeGuitar.id}\`)`);
-  lines.push(
-    `- **Specs:** \`${hwSummary}\` • Known Gauge Setting: \`${activeGuitar.knownStringSet || 'auto'}\``
-  );
+  lines.push(`- **Specs:** \`${hwSummary}\``);
   if (activeGuitar.notes) {
     lines.push(`- **Guitar Notes:** ${activeGuitar.notes}`);
   }
@@ -1143,7 +1124,7 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
     );
     lines.push('');
     lines.push(
-      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Estimated Strings:** \`${latestSc.detectedStringSet || 'Unknown'}\` • **Summary:** \`${latestSc.healthyCount}/${healthTot} Health Checks Passed\`, \`${specCnt} Specs\`, \`${latestSc.attentionCount} Attention\``
+      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Summary:** \`${latestSc.healthyCount}/${healthTot} Health Checks Passed\`, \`${specCnt} Specs\`, \`${latestSc.attentionCount} Attention\``
     );
     lines.push('');
     for (const m of latestSc.metrics || []) {
@@ -1220,8 +1201,6 @@ export function createGuitar(input = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {
     fretCount: input.fretCount ?? inferred.fretCount,
     controlStyle: input.controlStyle,
   });
-  const rawGauge = String(input.knownStringSet || 'auto').trim().toLowerCase();
-  const knownStringSet = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : 'auto';
   const notes = String(input.notes || '').trim().slice(0, 400);
   const preferredDeviceUid = String(input.preferredDeviceUid || '').trim();
   const preferredChannel = Math.max(
@@ -1241,7 +1220,6 @@ export function createGuitar(input = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {
     id,
     name,
     ...traits,
-    knownStringSet,
     notes,
     preferredDeviceUid,
     preferredChannel,
@@ -1279,10 +1257,6 @@ export function updateGuitar(guitarId, patch = {}, guitarsRoot = DEFAULT_GUITARS
   });
   Object.assign(guitar, nextTraits);
 
-  if (patch.knownStringSet !== undefined) {
-    const g = String(patch.knownStringSet || 'auto').trim().toLowerCase();
-    guitar.knownStringSet = ['008', '009', '010', '011'].includes(g) ? g : 'auto';
-  }
   if (typeof patch.notes === 'string') {
     guitar.notes = patch.notes.trim().slice(0, 400);
   }
@@ -1371,9 +1345,6 @@ export function createGuitarBenchRun(guitarId, options = {}, guitarsRoot = DEFAU
     knobLayout: guitar.knobLayout || '2v2t',
     fretCount: Number(guitar.fretCount || 22),
     scaleLengthInches: Number(guitar.scaleLengthInches || 24.75),
-    ...(guitar.knownStringSet && guitar.knownStringSet !== 'auto'
-      ? { knownStringSet: guitar.knownStringSet }
-      : {}),
   };
   writePrivateJson(join(runDir, 'context.json'), context);
 
@@ -1488,7 +1459,6 @@ export function recordScoredGuitarRun(
       resolution: prevRunMeta ? 'variance_confirmed' : 'baseline',
       changeNote: '',
       detectedTuning: scorecard.detectedTuning || '',
-      detectedStringSet: scorecard.detectedStringSet || '',
       healthyCount: scorecard.healthyCount ?? 0,
       specCount: scorecard.specCount ?? 0,
       attentionCount: scorecard.attentionCount ?? 0,
@@ -1503,8 +1473,7 @@ export function recordScoredGuitarRun(
     existingEntry.updatedAt = now;
     existingEntry.status = 'active';
     existingEntry.detectedTuning = scorecard.detectedTuning || existingEntry.detectedTuning || '';
-    existingEntry.detectedStringSet =
-      scorecard.detectedStringSet || existingEntry.detectedStringSet || '';
+    delete existingEntry.detectedStringSet;
     existingEntry.healthyCount = scorecard.healthyCount ?? 0;
     existingEntry.specCount = scorecard.specCount ?? existingEntry.specCount ?? 0;
     existingEntry.attentionCount = scorecard.attentionCount ?? 0;
