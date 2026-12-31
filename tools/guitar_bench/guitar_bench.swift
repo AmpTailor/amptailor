@@ -1454,34 +1454,139 @@ struct LiveDiagPayload: Codable {
     let detail: String
 }
 
+// Measures instantaneous pitch stability (max-to-min pitch span in cents across 160 ms windows
+// from onset+0.06s to onset+1.15s). True untouched open strings measure 0.5-3.0 cents, whereas
+// picked Fret-3 bends (whose peak pitch on D/G crosses Open G/B!) glide 135-480+ cents.
+func measureNotePitchGlideSpanCents(_ x: [Float], onsetSec: Double, durSec: Double, centerHz: Double) -> Double {
+    guard centerHz > 40.0 else { return 999.0 }
+    let win = Int(0.16 * TARGET_SR)
+    let hop = Int(0.10 * TARGET_SR)
+    let s0 = max(0, Int((onsetSec + 0.06) * TARGET_SR))
+    let endSec = onsetSec + min(max(0.25, durSec - 0.06), 1.15)
+    let sEnd = min(x.count - win, Int(endSec * TARGET_SR))
+    guard s0 <= sEnd else { return 999.0 }
+
+    func dualHarmGoertzel(_ segStart: Int, freq: Double) -> Double {
+        let w1 = 2.0 * Double.pi * freq / TARGET_SR
+        let c1 = 2.0 * cos(w1)
+        let w2 = 2.0 * w1
+        let c2 = 2.0 * cos(w2)
+        var a1 = 0.0, a2 = 0.0, b1 = 0.0, b2 = 0.0
+        for i in 0..<win {
+            let v = Double(x[segStart + i])
+            let a0 = v + c1 * a1 - a2
+            a2 = a1; a1 = a0
+            let b0 = v + c2 * b1 - b2
+            b2 = b1; b1 = b0
+        }
+        let p1 = a1 * a1 + a2 * a2 - c1 * a1 * a2
+        let p2 = b1 * b1 + b2 * b2 - c2 * b1 * b2
+        return p1 + 0.80 * p2
+    }
+
+    var trackedHz: [Double] = []
+    var pos = s0
+    while pos <= sEnd {
+        var sq = 0.0
+        for i in 0..<win {
+            let v = Double(x[pos + i])
+            sq += v * v
+        }
+        if 10.0 * log10(max(sq / Double(win), 1e-26)) >= -72.0 {
+            var bestF = centerHz
+            var bestP = -1.0
+            var c = -320
+            while c <= 320 {
+                let fc = centerHz * pow(2.0, Double(c) / 1200.0)
+                let p = dualHarmGoertzel(pos, freq: fc)
+                if p > bestP { bestP = p; bestF = fc }
+                c += 6
+            }
+            let coarseF = bestF
+            var fineStep = -14
+            while fineStep <= 14 {
+                let fc = coarseF * pow(2.0, (Double(fineStep) * 0.5) / 1200.0)
+                let p = dualHarmGoertzel(pos, freq: fc)
+                if p > bestP { bestP = p; bestF = fc }
+                fineStep += 1
+            }
+            trackedHz.append(bestF)
+        }
+        pos += hop
+    }
+    guard trackedHz.count >= 3, let lo = trackedHz.min(), let hi = trackedHz.max(), lo > 10.0 else {
+        return 999.0
+    }
+    return roundTo(1200.0 * log2(hi / lo), 2)
+}
+
 // Matches post-bend open-string plucks on 4th (D, idx 2), 3rd (G, idx 3), and 2nd (B, idx 4).
-// Works seamlessly for BOTH silent left-hand Fret-3 bends (where only the released open pluck is audible)
-// AND picked Fret-3 bends (+250..+600 cents above open pitch, cleanly excluded by the [-125, +82] cent open window).
-func matchNutPostBendOpenNotes(_ notes: [CapturedNote], openRefs: [LockedOpenString]) -> [Int: CapturedNote] {
-    let targetIndices = [2, 3, 4]
+// Rejects active/picked Fret-3 bends (even when a full-step bend on D hits Open G's pitch or a bend on G hits Open B's pitch!)
+// using three orthogonal gates:
+//   1. Sub-window pitch-glide stability (`pitchSpan <= 10.0` cents; true open strings = 0.5-3.0c, bends = 135-480c)
+//   2. Physical open-string cent window `[-125, +38]` cents
+//   3. Strict sequential progression (`D -> G -> B`) during live UI check-off so an untouched string can never light green early.
+func matchNutPostBendOpenNotes(
+    _ notes: [CapturedNote],
+    audio x: [Float],
+    openRefs: [LockedOpenString],
+    requireSequential: Bool
+) -> (matched: [Int: CapturedNote], diagTrace: [String]) {
+    let targetIndices = [2, 3, 4] // D (ui0), G (ui1), B (ui2)
     var postBendOpenBySlot: [Int: CapturedNote] = [:]
+    var trace: [String] = []
+    var maxCompletedUiIdx = -1
+    var lastCompletedOnset: [Int: Double] = [:]
+
     let chronological = notes.sorted { $0.onsetSec < $1.onsetSec }
     for var n in chronological where n.durSec >= 0.80 && n.rmsDb > -65.5 {
+        let spanCents = measureNotePitchGlideSpanCents(x, onsetSec: n.onsetSec, durSec: n.durSec, centerHz: n.f1)
+        if spanCents > 10.0 {
+            trace.append(String(format: "BEND_REJECT@%.2fs:%.1fHz(span=%.1fc)", n.onsetSec, n.f1, spanCents))
+            continue
+        }
+        var matchedUi = -1
         var matchedSlot = -1
         var matchedCents = 0.0
         var bestAbs = 999.0
-        for sIdx in targetIndices {
+        for (uiIdx, sIdx) in targetIndices.enumerated() {
             let cents = 1200.0 * log2(n.f1 / openRefs[sIdx].f1)
-            // [-125, +82] cents rejects Fret 1 (+100..+140c) and Fret-3 bends (+250..+600c)
-            // while capturing even severe -70c nut/tuning-post slips without cross-string collision
-            if cents >= -125.0 && cents <= 82.0 && abs(cents) < bestAbs {
+            if cents >= -125.0 && cents <= 38.0 && abs(cents) < bestAbs {
                 bestAbs = abs(cents)
+                matchedUi = uiIdx
                 matchedSlot = sIdx
                 matchedCents = cents
             }
         }
-        if matchedSlot >= 0 {
-            n.targetSlot = matchedSlot
-            n.centsOffset = roundTo(matchedCents, 2)
-            postBendOpenBySlot[matchedSlot] = n
+        guard matchedSlot >= 0 else {
+            trace.append(String(format: "OUT_OF_WIN@%.2fs:%.1fHz(span=%.1fc)", n.onsetSec, n.f1, spanCents))
+            continue
         }
+        if requireSequential {
+            // Cannot jump to ui1 (G) before ui0 (D) is recorded, or ui2 (B) before ui1 (G) is recorded!
+            if matchedUi > maxCompletedUiIdx + 1 {
+                trace.append(String(format: "ORDER_HOLD_ui%d@%.2fs:%.1fHz(max=%d)", matchedUi, n.onsetSec, n.f1, maxCompletedUiIdx))
+                continue
+            }
+            if matchedUi == maxCompletedUiIdx + 1 && matchedUi > 0 {
+                let prevOnset = lastCompletedOnset[matchedUi - 1] ?? -10.0
+                if n.onsetSec < prevOnset + 0.60 {
+                    continue
+                }
+            }
+        }
+        n.targetSlot = matchedSlot
+        n.centsOffset = roundTo(matchedCents, 2)
+        postBendOpenBySlot[matchedSlot] = n
+        if matchedUi > maxCompletedUiIdx {
+            maxCompletedUiIdx = matchedUi
+        }
+        if lastCompletedOnset[matchedUi] == nil {
+            lastCompletedOnset[matchedUi] = n.onsetSec
+        }
+        trace.append(String(format: "OK_ui%d@%.2fs:%.1fHz(%+.1fc,span=%.1fc)", matchedUi, n.onsetSec, n.f1, matchedCents, spanCents))
     }
-    return postBendOpenBySlot
+    return (postBendOpenBySlot, trace)
 }
 
 func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionContext) -> (checkedSlots: [Int], readyToAutoFinish: Bool, diagDetail: String) {
@@ -1516,16 +1621,14 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
         let targetIndices = [2, 3, 4] // D, G, B -> UI slots 0, 1, 2
         let settled = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 390.0)
             .filter { (totalSec - $0.onsetSec) >= 1.15 }
-        let matched = matchNutPostBendOpenNotes(settled, openRefs: openRefs)
+        let res = matchNutPostBendOpenNotes(settled, audio: x, openRefs: openRefs, requireSequential: true)
         var checked: [Int] = []
-        var parts: [String] = []
         for (uiSlot, sIdx) in targetIndices.enumerated() {
-            if let n = matched[sIdx] {
+            if res.matched[sIdx] != nil {
                 checked.append(uiSlot)
-                parts.append(String(format: "ui%d@%.2fs:%.1fHz(%+.1fc)", uiSlot, n.onsetSec, n.f1, n.centsOffset ?? 0))
             }
         }
-        return (checked, checked.count == 3, parts.joined(separator: " "))
+        return (checked, checked.count == 3, res.diagTrace.joined(separator: " "))
 
     case "s9_fret12_intonation":
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.15, minFreq: 130.0, maxFreq: 860.0)
@@ -3496,7 +3599,14 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         let openRefs = context.openStrings ?? defaultOpenStrings()
         let targetIndices = [2, 3, 4]
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 390.0)
-        let postBendOpenBySlot = matchNutPostBendOpenNotes(notes, openRefs: openRefs)
+        // Prefer sequential D -> G -> B match; fall back to pitch-glide-filtered non-sequential only if player skipped D and did G+B
+        var postBendOpenBySlot = matchNutPostBendOpenNotes(notes, audio: x, openRefs: openRefs, requireSequential: true).matched
+        if postBendOpenBySlot.count < 2 {
+            let nonSeq = matchNutPostBendOpenNotes(notes, audio: x, openRefs: openRefs, requireSequential: false).matched
+            if nonSeq.count > postBendOpenBySlot.count {
+                postBendOpenBySlot = nonSeq
+            }
+        }
 
         let verifiedOpens = targetIndices.compactMap { postBendOpenBySlot[$0] }
         let missedTargetIndices = targetIndices.filter { postBendOpenBySlot[$0] == nil }
