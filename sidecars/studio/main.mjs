@@ -1467,6 +1467,7 @@ function listSavedBenchRuns() {
             healthyCount: sc.healthyCount ?? 0,
             attentionCount: sc.attentionCount ?? 0,
             inconclusiveCount: sc.inconclusiveCount ?? 0,
+            totalMetrics: Array.isArray(sc.metrics) ? sc.metrics.length : 13,
           });
         } catch {}
       }
@@ -1499,6 +1500,7 @@ function listSavedBenchRuns() {
               healthyCount: sc.healthyCount ?? 0,
               attentionCount: sc.attentionCount ?? 0,
               inconclusiveCount: sc.inconclusiveCount ?? 0,
+              totalMetrics: Array.isArray(sc.metrics) ? sc.metrics.length : 13,
             });
           }
         } else {
@@ -1514,9 +1516,10 @@ function listSavedBenchRuns() {
             detectedTuning: 'Saved Trial',
             detectedStringSet: '',
             scaleLengthInches: 24.75,
-            healthyCount: 12,
+            healthyCount: 13,
             attentionCount: 0,
             inconclusiveCount: 0,
+            totalMetrics: 13,
           });
         }
       }
@@ -1536,6 +1539,8 @@ let activeBenchCapture = {
   stepId: '',
   attempt: 1,
   phase: 'idle',
+  subPhase: '',
+  checkedSlots: [],
   triggered: false,
   rmsDb: -120,
   peakDb: -120,
@@ -1595,6 +1600,8 @@ async function handleBenchSessionCreate(data = {}) {
   const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
   const rawScale = Number(data.scaleLengthInches);
   const scaleLengthInches = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
+  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
+  const knownStringSet = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : 'auto';
 
   const slug = guitarName
     .toLowerCase()
@@ -1611,6 +1618,7 @@ async function handleBenchSessionCreate(data = {}) {
     guitarName,
     controlStyle,
     scaleLengthInches,
+    ...(knownStringSet !== 'auto' ? { knownStringSet } : {}),
   };
   writeFileSync(join(runDir, 'context.json'), JSON.stringify(context, null, 2) + '\n', { mode: 0o600 });
 
@@ -1665,6 +1673,8 @@ async function handleBenchCaptureStart(data = {}) {
   const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
   const rawScale = Number(data.scaleLengthInches);
   const scale = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
+  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
+  const knownGauge = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : '';
 
   stopActiveSpeech();
   stopActiveCapture();
@@ -1682,6 +1692,8 @@ async function handleBenchCaptureStart(data = {}) {
     stepId,
     attempt,
     phase: 'starting',
+    subPhase: '',
+    checkedSlots: [],
     triggered: false,
     rmsDb: -120,
     peakDb: -120,
@@ -1708,6 +1720,9 @@ async function handleBenchCaptureStart(data = {}) {
     '--controls',
     controlStyle,
   ];
+  if (knownGauge) {
+    args.push('--gauge', knownGauge);
+  }
   if (deviceId) {
     args.push('--device', deviceId);
   }
@@ -1729,6 +1744,10 @@ async function handleBenchCaptureStart(data = {}) {
           activeBenchCapture = {
             ...activeBenchCapture,
             phase: tel.phase || 'recording',
+            subPhase: typeof tel.subPhase === 'string' ? tel.subPhase : activeBenchCapture.subPhase,
+            checkedSlots: Array.isArray(tel.checkedSlots)
+              ? tel.checkedSlots
+              : activeBenchCapture.checkedSlots,
             triggered: Boolean(tel.triggered),
             rmsDb: typeof tel.rmsDb === 'number' ? tel.rmsDb : activeBenchCapture.rmsDb,
             peakDb: typeof tel.peakDb === 'number' ? tel.peakDb : activeBenchCapture.peakDb,
@@ -1832,6 +1851,20 @@ async function handleBenchCaptureCancel() {
   };
 }
 
+async function handleBenchCaptureFinish() {
+  stopActiveSpeech();
+  if (activeCaptureChild) {
+    try {
+      activeCaptureChild.kill('SIGUSR1');
+    } catch {}
+  }
+  return {
+    ok: true,
+    finishing: Boolean(activeCaptureChild),
+    capture: activeBenchCapture,
+  };
+}
+
 async function handleBenchScore(data = {}) {
   stopActiveSpeech();
   stopActiveCapture();
@@ -1850,6 +1883,10 @@ async function handleBenchScore(data = {}) {
   const rawScale = Number(data.scaleLengthInches);
   if (Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32) {
     args.push('--scale', String(rawScale));
+  }
+  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
+  if (['008', '009', '010', '011'].includes(rawGauge)) {
+    args.push('--gauge', rawGauge);
   }
   const scorecard = await execGuitarBenchJson(args, 40000);
   return {
@@ -1947,6 +1984,7 @@ if (!standaloneArg) {
   app.api('/api/bench/capture/start', handleBenchCaptureStart, 'POST');
   app.api('/api/bench/capture/status', handleBenchCaptureStatus, 'GET');
   app.api('/api/bench/capture/cancel', handleBenchCaptureCancel, 'POST');
+  app.api('/api/bench/capture/finish', handleBenchCaptureFinish, 'POST');
   app.api('/api/bench/score', handleBenchScore, 'POST');
   app.api('/api/bench/load', handleBenchLoad, 'GET');
 
@@ -2013,6 +2051,7 @@ if (!standaloneArg) {
       'POST /api/bench/capture/start': handleBenchCaptureStart,
       'GET /api/bench/capture/status': handleBenchCaptureStatus,
       'POST /api/bench/capture/cancel': handleBenchCaptureCancel,
+      'POST /api/bench/capture/finish': handleBenchCaptureFinish,
       'POST /api/bench/score': handleBenchScore,
       'GET /api/bench/load': handleBenchLoad,
     };

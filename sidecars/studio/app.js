@@ -453,6 +453,9 @@
     } else if (action === 'capture_cancel') {
       url = '/api/bench/capture/cancel';
       method = 'POST';
+    } else if (action === 'capture_finish') {
+      url = '/api/bench/capture/finish';
+      method = 'POST';
     } else if (action === 'score') {
       url = '/api/bench/score';
       method = 'POST';
@@ -501,7 +504,7 @@
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Failed to send scorecard');
       openNativeChatSplit(targetId);
-      showToast('Sent 12-Metric Scorecard to chat');
+      showToast('Sent 13-Metric Scorecard to chat');
       setTimeout(() => refreshActiveMetadata({ force: true }), 500);
     } catch (err) {
       showToast(`Could not send scorecard: ${err.message}`);

@@ -3,26 +3,35 @@ import Accelerate
 import CoreAudio
 import CoreMIDI
 import AVFoundation
+import Darwin
 
 // ============================================================================
-// AmpTailor Universal 1 MΩ Guitar Bench Check — Native Swift + Accelerate Engine
+// AmpTailor Universal 1 MΩ Guitar Bench Check (v2 — Event-Driven 11-Step Engine)
 //
 // Works with ANY CoreAudio 1 MΩ Hi-Z audio interface (USB-C pocket interfaces,
 // studio interfaces, or modelers; auto-selects FM9 -> Channel 5 only as a smart
 // default when present and preserves FM9 Input 1 = ANALOG).
 //
-// Subcommands:
-//   list-devices
-//   capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>] [--scale <in>] [--immediate]
-//   validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <in>]
-//   score-session --dir <sessionDir> [--attempts <dir1,dir2,...>] [--out <outDir>] [--scale <in>] [--name <tag>] [--controls <les_paul|standard>]
-//   run-cli --dir <sessionDir> [--device <id>] [--channel <ch>] [--scale <in>] [--name <tag>] [--controls <les_paul|standard>] [--voice <on|off>]
+// v2 Highlights:
+// - 11 zero-trap, event-driven default live steps (~2–2.5 min) + full legacy
+//   1a..6b backward compatibility for v1 trial regression & scoring
+// - Real-time `checkedSlots` TELEMETRY check-off + `SIGUSR1` graceful early finish
+// - 13 Plain-English Store Scorecard Metrics including Upper-Fret Lead Sustain
+//   & Heel Clearance (Frets 15–21, highlighting Fret 19 & modal Q cycles)
+// - Clamped-End Theil-Sen String Gauge Estimator (Es = 210 GPa, 0.95 factor)
+// - Dual-condition '50s vs. Modern vs. Treble-Bleed AC wiring classifier
+// - Tone=10 / Tone=0 muted pick-scrape spectral ratio for loaded f0 & Woman Tone
+// - 12th-fret natural harmonic + multi-touch minimum-pitch intonation
+// - T20 Audible Hang + Wave-Impedance (Zc) string-gauge normalization
+// - Pluck-position (u0 = x0/L) comb-notch deconvolution on wound-string crispness
 // ============================================================================
 
 let TARGET_SR: Double = 48000.0
 let NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 let STRING_ORDINALS = ["6th (Low E)", "5th (A)", "4th (D)", "3rd (G)", "2nd (B)", "1st (High E)"]
 let STRING_SHORT = ["6th", "5th", "4th (D)", "3rd (G)", "2nd (B)", "1st"]
+
+var gEarlyFinishRequested: sig_atomic_t = 0
 
 func midiToName(_ m: Int) -> String {
     let n = ((m % 12) + 12) % 12
@@ -43,8 +52,15 @@ func medianVal(_ arr: [Double]) -> Double {
     return 0.5 * (s[s.count / 2 - 1] + s[s.count / 2])
 }
 
+func percentileVal(_ arr: [Double], _ q: Double) -> Double {
+    guard !arr.isEmpty else { return 0.0 }
+    let s = arr.sorted()
+    let idx = max(0, min(s.count - 1, Int(round(q * Double(s.count - 1)))))
+    return s[idx]
+}
+
 // ============================================================================
-// Canonical Step Registry & Legacy Filename Alias Resolution
+// Canonical v2 Step Registry (11 Default Live Steps) + Legacy v1 Aliases
 // ============================================================================
 
 struct StepSpec: Codable {
@@ -52,245 +68,198 @@ struct StepSpec: Codable {
     let aliases: [String]
     let order: Int
     let title: String
-    let triggerMode: String // "fixed" | "onset"
+    let triggerMode: String // "fixed" | "onset" | "event_notes"
     let durationSec: Double
     let onsetThreshold: Float
+    let slotLabels: [String]
     let lesPaulBadge: String
     let standardBadge: String
     let lesPaulPrompt: String
     let standardPrompt: String
 }
 
-let BENCH_STEPS: [StepSpec] = [
+let V2_BENCH_STEPS: [StepSpec] = [
     StepSpec(
-        id: "1a_treble_t10_muted",
-        aliases: ["1a_bridge_t10_muted", "1a"],
+        id: "s1_shielding_safety",
+        aliases: ["s1"],
         order: 1,
-        title: "Quiet Baseline (Treble • Tone 10)",
+        title: "Hum Shielding & Ground-Wire Safety",
         triggerMode: "fixed",
-        durationSec: 5.0,
+        durationSec: 7.5,
         onsetThreshold: 0.0,
-        lesPaulBadge: "Switch: TREBLE • All 4 Knobs: 10 • Palm Mute",
-        standardBadge: "Switch: BRIDGE • Volume & Tone: 10 • Palm Mute",
-        lesPaulPrompt: "Flip switch DOWN to Treble with all 4 knobs at 10. Rest your palm gently flat across all 6 strings to mute them.",
-        standardPrompt: "Select Bridge pickup with Volume and Tone at 10. Rest your palm gently flat across all 6 strings to mute them."
+        slotLabels: ["Hands Off (0–3.5s)", "Palm on Strings (3.8–7.5s)"],
+        lesPaulBadge: "Switch: TREBLE • All 4 Knobs: 10 • 3.5s Hands Off → 4.0s Palm on Strings",
+        standardBadge: "Switch: BRIDGE • Volume & Tone: 10 • 3.5s Hands Off → 4.0s Palm on Strings",
+        lesPaulPrompt: "Flip switch DOWN to Treble with all 4 knobs at 10. Start with BOTH HANDS OFF the guitar—when the banner flips at 3.5s, rest your palm flat across all 6 strings.",
+        standardPrompt: "Select Bridge pickup with Volume and Tone at 10. Start with BOTH HANDS OFF the guitar—when the banner flips at 3.5s, rest your palm flat across all 6 strings."
     ),
     StepSpec(
-        id: "1b_treble_handsoff",
-        aliases: ["1b_bridge_handsoff", "1b"],
+        id: "s2_pickup_scrape_t10_t0",
+        aliases: ["s2"],
         order: 2,
-        title: "Ground-Wire & Shielding Check (Hands Off)",
-        triggerMode: "fixed",
-        durationSec: 4.0,
-        onsetThreshold: 0.0,
-        lesPaulBadge: "Switch: TREBLE • All 4 Knobs: 10 • Hands Off",
-        standardBadge: "Switch: BRIDGE • Volume & Tone: 10 • Hands Off",
-        lesPaulPrompt: "Take both hands completely off the guitar—do not touch any strings, bridge hardware, or metal.",
-        standardPrompt: "Take both hands completely off the guitar—do not touch any strings, bridge hardware, or metal."
-    ),
-    StepSpec(
-        id: "1c_treble_t0_muted",
-        aliases: ["1c_bridge_t0_muted", "1c"],
-        order: 3,
-        title: "Treble Tone-Zero Capacitor Check",
-        triggerMode: "fixed",
-        durationSec: 5.0,
-        onsetThreshold: 0.0,
-        lesPaulBadge: "Switch: TREBLE • Treble Tone: 0 • Palm Mute",
-        standardBadge: "Switch: BRIDGE • Bridge Tone: 0 • Palm Mute",
-        lesPaulPrompt: "Turn the bottom-right Treble Tone knob all the way down to 0, and rest your palm across all 6 strings.",
-        standardPrompt: "Turn the Bridge Tone knob all the way down to 0, and rest your palm across all 6 strings."
-    ),
-    StepSpec(
-        id: "1d_rhythm_t10_muted",
-        aliases: ["1d_neck_t10_muted", "1d"],
-        order: 4,
-        title: "Rhythm Quiet Baseline (Tone 10)",
-        triggerMode: "fixed",
-        durationSec: 5.0,
-        onsetThreshold: 0.0,
-        lesPaulBadge: "Switch: RHYTHM • All 4 Knobs: 10 • Palm Mute",
-        standardBadge: "Switch: NECK • Volume & Tone: 10 • Palm Mute",
-        lesPaulPrompt: "Turn Treble Tone back up to 10. Flip switch UP to Rhythm with all 4 knobs at 10, palm muting the strings.",
-        standardPrompt: "Turn Tone back up to 10. Select the Neck pickup with Volume and Tone at 10, palm muting the strings."
-    ),
-    StepSpec(
-        id: "1e_rhythm_t0_muted",
-        aliases: ["1e_neck_t0_muted", "1e"],
-        order: 5,
-        title: "Rhythm Tone-Zero \"Woman Tone\" Check",
-        triggerMode: "fixed",
-        durationSec: 5.0,
-        onsetThreshold: 0.0,
-        lesPaulBadge: "Switch: RHYTHM • Rhythm Tone: 0 • Palm Mute",
-        standardBadge: "Switch: NECK • Neck Tone: 0 • Palm Mute",
-        lesPaulPrompt: "Turn the top-right Rhythm Tone knob all the way down to 0, resting your palm across all 6 strings.",
-        standardPrompt: "Turn the Neck Tone knob all the way down to 0, resting your palm across all 6 strings."
-    ),
-    StepSpec(
-        id: "1f_muted_pick_scrape",
-        aliases: ["1f_pick_scrape", "1f"],
-        order: 6,
-        title: "Muted Pick-Scrape Pickup Cutoff",
+        title: "Muted Pick-Scrape Pickup Resonance (Tone 10 → Tone 0)",
         triggerMode: "onset",
-        durationSec: 8.0,
-        onsetThreshold: 0.0035,
-        lesPaulBadge: "All Knobs: 10 • Left-Hand Mute • Treble → Rhythm",
-        standardBadge: "All Knobs: 10 • Left-Hand Mute • Bridge → Neck",
-        lesPaulPrompt: "Turn Rhythm Tone back to 10! Hold your fretting hand flat across the strings so they cannot ring: brush your pick briskly across all 6 muted strings 4 times on Treble, then flip to Rhythm and brush 4 times.",
-        standardPrompt: "Turn Tone back to 10! Hold your fretting hand flat across the strings so they cannot ring: brush your pick briskly across all 6 muted strings 4 times on Bridge, then switch to Neck and brush 4 times."
+        durationSec: 11.0,
+        onsetThreshold: 0.0032,
+        slotLabels: ["4 Scrapes @ Tone 10", "Roll Tone → 0", "4 Scrapes @ Tone 0"],
+        lesPaulBadge: "Switch: TREBLE • Left-Hand Firm Mute • 4 Scrapes @ Tone 10 → Roll Tone to 0 → 4 Scrapes @ Tone 0",
+        standardBadge: "Switch: BRIDGE • Left-Hand Firm Mute • 4 Scrapes @ Tone 10 → Roll Tone to 0 → 4 Scrapes @ Tone 0",
+        lesPaulPrompt: "Hold your fretting hand flat across all 6 strings so they cannot ring: brush your pick briskly across the muted strings 4 times at Tone 10, then roll Treble Tone to 0 and brush 4 more times.",
+        standardPrompt: "Hold your fretting hand flat across all 6 strings so they cannot ring: brush your pick briskly across the muted strings 4 times at Tone 10, then roll Bridge Tone to 0 and brush 4 more times."
     ),
     StepSpec(
-        id: "2a_toggle_switch_drycircuit",
-        aliases: ["2a"],
-        order: 7,
+        id: "s3_treble_wiring_and_pot",
+        aliases: ["s3"],
+        order: 3,
+        title: "'50s vs. Modern Wiring & Treble Pot Health",
+        triggerMode: "onset",
+        durationSec: 11.0,
+        onsetThreshold: 0.0035,
+        slotLabels: ["Strum @ Tone 0", "Roll Vol 10 → 0", "Turn Vol & Tone → 10"],
+        lesPaulBadge: "Switch: TREBLE • KEEP Treble Tone at 0! • Strum → Roll Treble Vol 10 → 0 → Turn BOTH Vol & Tone to 10",
+        standardBadge: "Switch: BRIDGE • KEEP Tone at 0! • Strum → Roll Volume 10 → 0 → Turn BOTH Vol & Tone to 10",
+        lesPaulPrompt: "Keep Treble Tone at 0! Strum open strings once and roll Treble Volume smoothly from 10 down to 0, then turn BOTH Treble Volume AND Treble Tone back up to 10.",
+        standardPrompt: "Keep Bridge Tone at 0! Strum open strings once and roll Volume smoothly from 10 down to 0, then turn BOTH Volume AND Tone back up to 10."
+    ),
+    StepSpec(
+        id: "s4_rhythm_pot_and_bleed",
+        aliases: ["s4", "2c_rhythm_vol_sweep", "2c_neck_vol_sweep", "2c"],
+        order: 4,
+        title: "Rhythm Volume Pot Health & Treble-Bleed Check",
+        triggerMode: "onset",
+        durationSec: 9.5,
+        onsetThreshold: 0.0038,
+        slotLabels: ["Strum @ All Knobs 10", "Sweep Vol 10 → 0 → 10"],
+        lesPaulBadge: "Switch: RHYTHM • ALL 4 Knobs at 10 • Strum → Sweep Rhythm Vol 10 → 0 → 10",
+        standardBadge: "Switch: NECK • ALL Knobs at 10 • Strum → Sweep Volume 10 → 0 → 10",
+        lesPaulPrompt: "Flip switch UP to Rhythm and confirm ALL 4 knobs are at 10. Strum open strings once, then smoothly roll the top-left Rhythm Volume knob from 10 down to 0 and back up to 10.",
+        standardPrompt: "Select Neck pickup and confirm Volume and Tone are at 10. Strum open strings once, then smoothly roll Volume from 10 down to 0 and back up to 10."
+    ),
+    StepSpec(
+        id: "s5_toggle_switch",
+        aliases: ["s5", "2a_toggle_switch_drycircuit", "2a"],
+        order: 5,
         title: "Toggle Switch Contact Bounce Audit",
         triggerMode: "onset",
         durationSec: 10.0,
         onsetThreshold: 0.0038,
+        slotLabels: ["Flip 1", "Flip 2", "Flip 3", "Flip 4", "Flip 5"],
         lesPaulBadge: "All 4 Knobs: 10 • Soft Open Chord • 5 Switch Flips",
         standardBadge: "Volume & Tone: 10 • Soft Open Chord • 5 Switch Flips",
-        lesPaulPrompt: "Ensure all 4 knobs are at 10. Strum all open strings softly once, and while they ring, flip the toggle switch between Rhythm and Treble 5 times.",
-        standardPrompt: "Ensure Volume and Tone are at 10. Strum all open strings softly once, and while they ring, flip the pickup selector between Neck and Bridge 5 times."
+        lesPaulPrompt: "Keep all 4 knobs at 10. Strum all open strings softly once, and while they ring, flip the toggle switch between Rhythm and Treble 5 times.",
+        standardPrompt: "Keep Volume and Tone at 10. Strum all open strings softly once, and while they ring, flip the pickup selector between Neck and Bridge 5 times."
     ),
     StepSpec(
-        id: "2b_treble_vol_sweep",
-        aliases: ["2b_bridge_vol_sweep", "2b"],
-        order: 8,
-        title: "Treble Volume Pot Track & Ground Seal",
-        triggerMode: "onset",
-        durationSec: 8.5,
-        onsetThreshold: 0.0038,
-        lesPaulBadge: "Switch: TREBLE • Tone: 10 • Sweep Treble Vol 10 → 0 → 10",
-        standardBadge: "Switch: BRIDGE • Tone: 10 • Sweep Volume 10 → 0 → 10",
-        lesPaulPrompt: "Flip switch DOWN to Treble (Tone at 10). Strum open strings once, then smoothly roll the bottom-left Treble Volume knob from 10 down to 0 and back up to 10.",
-        standardPrompt: "Select Bridge pickup (Tone at 10). Strum open strings once, then smoothly roll the Volume knob from 10 down to 0 and back up to 10."
-    ),
-    StepSpec(
-        id: "2c_rhythm_vol_sweep",
-        aliases: ["2c_neck_vol_sweep", "2c"],
-        order: 9,
-        title: "Rhythm Volume Pot Track & Ground Seal",
-        triggerMode: "onset",
-        durationSec: 8.5,
-        onsetThreshold: 0.0038,
-        lesPaulBadge: "Switch: RHYTHM • Tone: 10 • Sweep Rhythm Vol 10 → 0 → 10",
-        standardBadge: "Switch: NECK • Tone: 10 • Sweep Volume 10 → 0 → 10",
-        lesPaulPrompt: "Flip switch UP to Rhythm (Tone at 10). Strum open strings once, then smoothly roll the top-left Rhythm Volume knob from 10 down to 0 and back up to 10.",
-        standardPrompt: "Select Neck pickup (Tone at 10). Strum open strings once, then smoothly roll the Neck/Master Volume knob from 10 down to 0 and back up to 10."
-    ),
-    StepSpec(
-        id: "3a_microphonics_tap",
-        aliases: ["3a"],
-        order: 10,
+        id: "s6_cover_microphonics",
+        aliases: ["s6", "3a_microphonics_tap", "3a"],
+        order: 6,
         title: "Pickup Cover Microphonics Tap",
         triggerMode: "fixed",
-        durationSec: 9.0,
+        durationSec: 8.5,
         onsetThreshold: 0.0,
+        slotLabels: ["Treble Taps (×3)", "Rhythm Taps (×3)"],
         lesPaulBadge: "Switch: MIDDLE • All Knobs: 10 • Strings Firmly Muted",
         standardBadge: "Switch: MIDDLE • All Knobs: 10 • Strings Firmly Muted",
-        lesPaulPrompt: "Set toggle switch to Middle (all knobs at 10). Hold your fretting hand firmly over all 6 strings so they cannot ring, then tap the Treble pickup 3 times and Rhythm pickup 3 times with your pick.",
-        standardPrompt: "Select Middle position (all knobs at 10). Hold your fretting hand firmly over all 6 strings so they cannot ring, then tap the Bridge pickup 3 times and Neck pickup 3 times with your pick."
+        lesPaulPrompt: "Set toggle switch to Middle (all knobs at 10). Hold your fretting hand firmly over all 6 strings so they cannot ring, then lightly tap the Treble pickup 3 times and Rhythm pickup 3 times with your pick.",
+        standardPrompt: "Select Middle position (all knobs at 10). Hold your fretting hand firmly over all 6 strings so they cannot ring, then lightly tap the Bridge pickup 3 times and Neck pickup 3 times with your pick."
     ),
     StepSpec(
-        id: "4a_open_strings",
-        aliases: ["4a"],
-        order: 11,
+        id: "s7_open_strings",
+        aliases: ["s7", "4a_open_strings", "4a"],
+        order: 7,
         title: "Open Strings Baseline (6th → 1st)",
-        triggerMode: "onset",
-        durationSec: 20.5,
-        onsetThreshold: 0.0045,
-        lesPaulBadge: "Switch: TREBLE • All 4 Knobs: 10 • Open 6 → 1",
-        standardBadge: "Switch: BRIDGE • Volume & Tone: 10 • Open 6 → 1",
-        lesPaulPrompt: "Flip switch DOWN to Treble (all knobs at 10). Pluck each open string one by one from 6th (thickest) to 1st (thinnest), letting each ring for 2 seconds.",
-        standardPrompt: "Select Bridge pickup (Volume and Tone at 10). Pluck each open string one by one from 6th (thickest) to 1st (thinnest), letting each ring for 2 seconds."
+        triggerMode: "event_notes",
+        durationSec: 50.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+        lesPaulBadge: "Switch: TREBLE • All 4 Knobs: 10 • Open Strings 6 → 1",
+        standardBadge: "Switch: BRIDGE • Volume & Tone: 10 • Open Strings 6 → 1",
+        lesPaulPrompt: "Flip switch DOWN to Treble (all knobs stay at 10). Take your time: pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring ~2 seconds until its box checks off.",
+        standardPrompt: "Select Bridge pickup (all knobs stay at 10). Take your time: pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring ~2 seconds until its box checks off."
     ),
     StepSpec(
-        id: "4b_nut_binding_postbend",
-        aliases: ["4b"],
-        order: 12,
+        id: "s8_nut_postbend",
+        aliases: ["s8", "4b_nut_binding_postbend", "4b"],
+        order: 8,
         title: "Nut Slot Pinching (Post-Bend Return)",
-        triggerMode: "onset",
-        durationSec: 22.0,
+        triggerMode: "event_notes",
+        durationSec: 50.0,
         onsetThreshold: 0.0038,
-        lesPaulBadge: "Switch: TREBLE • D, G & B Strings: Bend @ Fret 3 → Pluck Open",
-        standardBadge: "Switch: BRIDGE • D, G & B Strings: Bend @ Fret 3 → Pluck Open",
+        slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
+        lesPaulBadge: "Switch: TREBLE • D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open",
+        standardBadge: "Switch: BRIDGE • D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open",
         lesPaulPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3 and release, then pluck open D, open G, and open B cleanly for 2 seconds each.",
         standardPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3 and release, then pluck open D, open G, and open B cleanly for 2 seconds each."
     ),
     StepSpec(
-        id: "5a_fret1_all6",
-        aliases: ["5a"],
-        order: 13,
-        title: "Fret 1 Clearance & Nut Action (6th → 1st)",
-        triggerMode: "onset",
-        durationSec: 20.5,
-        onsetThreshold: 0.0045,
-        lesPaulBadge: "Switch: TREBLE • Fret 1 • Strings 6 → 1",
-        standardBadge: "Switch: BRIDGE • Fret 1 • Strings 6 → 1",
-        lesPaulPrompt: "Press cleanly at the 1st fret and pluck each string from 6th down to 1st, letting each note ring 2 seconds.",
-        standardPrompt: "Press cleanly at the 1st fret and pluck each string from 6th down to 1st, letting each note ring 2 seconds."
+        id: "s9_fret12_intonation",
+        aliases: ["s9", "5b_fret12_all6", "5b"],
+        order: 9,
+        title: "12th-Fret Harmonic & Feather-Touch Intonation",
+        triggerMode: "event_notes",
+        durationSec: 60.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+        lesPaulBadge: "Switch: TREBLE • Fret 12 (Harmonic + Light Touch) • Strings 6 → 1",
+        standardBadge: "Switch: BRIDGE • Fret 12 (Harmonic + Light Touch) • Strings 6 → 1",
+        lesPaulPrompt: "On strings 6 down to 1 at the 12th fret: optionally chime the 12th-fret harmonic first, then play 1 or 2 feather-light fretted touches right behind the 12th fret wire (~2 seconds each).",
+        standardPrompt: "On strings 6 down to 1 at the 12th fret: optionally chime the 12th-fret harmonic first, then play 1 or 2 feather-light fretted touches right behind the 12th fret wire (~2 seconds each)."
     ),
     StepSpec(
-        id: "5b_fret12_all6",
-        aliases: ["5b"],
-        order: 14,
-        title: "12th-Fret Intonation & Octave Sustain",
-        triggerMode: "onset",
-        durationSec: 24.5,
-        onsetThreshold: 0.0045,
-        lesPaulBadge: "Switch: TREBLE • Fret 12 (Light Touch) • Strings 6 → 1",
-        standardBadge: "Switch: BRIDGE • Fret 12 (Light Touch) • Strings 6 → 1",
-        lesPaulPrompt: "Using feather-light finger pressure right behind the 12th fret (optional: 12th-fret harmonic first), pluck strings 6 down to 1, letting each ring 2 seconds.",
-        standardPrompt: "Using feather-light finger pressure right behind the 12th fret (optional: 12th-fret harmonic first), pluck strings 6 down to 1, letting each ring 2 seconds."
-    ),
-    StepSpec(
-        id: "5c_fret15_neck_stratitis",
-        aliases: ["5c"],
-        order: 15,
-        title: "Fret 15 Neck-Pickup Magnetic Pull",
-        triggerMode: "onset",
-        durationSec: 12.0,
-        onsetThreshold: 0.0038,
-        lesPaulBadge: "Switch: RHYTHM • Fret 15 • G, B & High E Strings",
-        standardBadge: "Switch: NECK • Fret 15 • G, B & High E Strings",
-        lesPaulPrompt: "Flip switch UP to Rhythm. Play Fret 15 on the 3rd (G), 2nd (B), and 1st (High E) strings, letting each ring 2.5 seconds.",
-        standardPrompt: "Select Neck pickup. Play Fret 15 on the 3rd (G), 2nd (B), and 1st (High E) strings, letting each ring 2.5 seconds."
-    ),
-    StepSpec(
-        id: "6a_g_string_chromatic_1_14",
-        aliases: ["6a"],
-        order: 16,
-        title: "G-String Neck Resonance Sweep (Frets 1 → 14)",
-        triggerMode: "onset",
-        durationSec: 44.0,
-        onsetThreshold: 0.0045,
+        id: "s10_mid_neck_sustain",
+        aliases: ["s10", "6a_g_string_chromatic_1_14", "6a"],
+        order: 10,
+        title: "Mid-Neck Sustain & Dead-Spot Sweep (G-String Frets 1 → 14)",
+        triggerMode: "event_notes",
+        durationSec: 75.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14"],
         lesPaulBadge: "Switch: TREBLE • 3rd (G) String • Frets 1 → 14",
         standardBadge: "Switch: BRIDGE • 3rd (G) String • Frets 1 → 14",
-        lesPaulPrompt: "Flip switch DOWN to Treble. Seated normally, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring 2 seconds.",
-        standardPrompt: "Select Bridge pickup. Seated normally, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring 2 seconds."
+        lesPaulPrompt: "Seated normally on Treble pickup, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring ~2 seconds until its fret box lights green.",
+        standardPrompt: "Seated normally on Bridge pickup, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring ~2 seconds until its fret box lights green."
     ),
     StepSpec(
-        id: "6b_d_string_chromatic_1_12",
-        aliases: ["6b"],
-        order: 17,
-        title: "D-String Structural Cross-Check (Frets 1 → 12)",
-        triggerMode: "onset",
-        durationSec: 37.0,
-        onsetThreshold: 0.0045,
-        lesPaulBadge: "Switch: TREBLE • 4th (Wound D) String • Frets 1 → 12",
-        standardBadge: "Switch: BRIDGE • 4th (Wound D) String • Frets 1 → 12",
-        lesPaulPrompt: "Final step: move one string thicker to the wound 4th (D) string and play Frets 1 through 12 one by one, letting each note ring 2 seconds.",
-        standardPrompt: "Final step: move one string thicker to the wound 4th (D) string and play Frets 1 through 12 one by one, letting each note ring 2 seconds."
+        id: "s11_upper_lead_and_stratitis",
+        aliases: ["s11"],
+        order: 11,
+        title: "Upper-Register Lead Sustain (15–21) & Neck Magnetic Pull",
+        triggerMode: "event_notes",
+        durationSec: 65.0,
+        onsetThreshold: 0.0036,
+        slotLabels: ["G15", "B15", "B17", "B19", "B21", "E15", "E17", "E19", "E21"],
+        lesPaulBadge: "Switch: RHYTHM • G-15 → B String 15, 17, 19, 21 → High-E 15, 17, 19, 21",
+        standardBadge: "Switch: NECK • G-15 → B String 15, 17, 19, 21 → High-E 15, 17, 19, 21",
+        lesPaulPrompt: "Final step—flip switch UP to Rhythm. Play Fret 15 on the G string, then Frets 15, 17, 19, and 21 on the B string, then Frets 15, 17, 19, and 21 on the High-E string (~2 seconds each).",
+        standardPrompt: "Final step—select Neck pickup. Play Fret 15 on the G string, then Frets 15, 17, 19, and 21 on the B string, then Frets 15, 17, 19, and 21 on the High-E string (~2 seconds each)."
     )
 ]
 
+// Legacy v1-only steps retained so offline validation & scoring of v1 sessions remain 100% supported
+let LEGACY_V1_STEPS: [StepSpec] = [
+    StepSpec(id: "1a_treble_t10_muted", aliases: ["1a_bridge_t10_muted", "1a"], order: 101, title: "Quiet Baseline (Treble • Tone 10)", triggerMode: "fixed", durationSec: 5.0, onsetThreshold: 0, slotLabels: [], lesPaulBadge: "Treble • Tone 10 • Mute", standardBadge: "Bridge • Tone 10 • Mute", lesPaulPrompt: "Treble Tone 10 palm muted.", standardPrompt: "Bridge Tone 10 palm muted."),
+    StepSpec(id: "1b_treble_handsoff", aliases: ["1b_bridge_handsoff", "1b"], order: 102, title: "Hands-Off Shielding Scan", triggerMode: "fixed", durationSec: 4.0, onsetThreshold: 0, slotLabels: [], lesPaulBadge: "Hands Off", standardBadge: "Hands Off", lesPaulPrompt: "Hands off guitar.", standardPrompt: "Hands off guitar."),
+    StepSpec(id: "1c_treble_t0_muted", aliases: ["1c_bridge_t0_muted", "1c"], order: 103, title: "Treble Tone-Zero Quiet Scan", triggerMode: "fixed", durationSec: 5.0, onsetThreshold: 0, slotLabels: [], lesPaulBadge: "Treble • Tone 0 • Mute", standardBadge: "Bridge • Tone 0 • Mute", lesPaulPrompt: "Treble Tone 0 palm muted.", standardPrompt: "Bridge Tone 0 palm muted."),
+    StepSpec(id: "1d_rhythm_t10_muted", aliases: ["1d_neck_t10_muted", "1d"], order: 104, title: "Rhythm Tone-10 Quiet Scan", triggerMode: "fixed", durationSec: 5.0, onsetThreshold: 0, slotLabels: [], lesPaulBadge: "Rhythm • Tone 10 • Mute", standardBadge: "Neck • Tone 10 • Mute", lesPaulPrompt: "Rhythm Tone 10 palm muted.", standardPrompt: "Neck Tone 10 palm muted."),
+    StepSpec(id: "1e_rhythm_t0_muted", aliases: ["1e_neck_t0_muted", "1e"], order: 105, title: "Rhythm Tone-Zero Quiet Scan", triggerMode: "fixed", durationSec: 5.0, onsetThreshold: 0, slotLabels: [], lesPaulBadge: "Rhythm • Tone 0 • Mute", standardBadge: "Neck • Tone 0 • Mute", lesPaulPrompt: "Rhythm Tone 0 palm muted.", standardPrompt: "Neck Tone 0 palm muted."),
+    StepSpec(id: "1f_muted_pick_scrape", aliases: ["1f_pick_scrape", "1f"], order: 106, title: "Muted Pick-Scrape Cutoff", triggerMode: "onset", durationSec: 8.0, onsetThreshold: 0.0035, slotLabels: [], lesPaulBadge: "Tone 10 • Muted Scrape", standardBadge: "Tone 10 • Muted Scrape", lesPaulPrompt: "Muted pick scrape at Tone 10.", standardPrompt: "Muted pick scrape at Tone 10."),
+    StepSpec(id: "2b_treble_vol_sweep", aliases: ["2b_bridge_vol_sweep", "2b"], order: 108, title: "Treble Volume Pot Sweep (Tone 10)", triggerMode: "onset", durationSec: 8.5, onsetThreshold: 0.0038, slotLabels: [], lesPaulBadge: "Treble • Tone 10 • Vol 10→0→10", standardBadge: "Bridge • Tone 10 • Vol 10→0→10", lesPaulPrompt: "Sweep Treble Volume 10 to 0 to 10 with Tone at 10.", standardPrompt: "Sweep Bridge Volume 10 to 0 to 10 with Tone at 10."),
+    StepSpec(id: "5a_fret1_all6", aliases: ["5a"], order: 113, title: "Fret 1 All 6 Strings", triggerMode: "onset", durationSec: 20.5, onsetThreshold: 0.0045, slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"], lesPaulBadge: "Fret 1 • 6 → 1", standardBadge: "Fret 1 • 6 → 1", lesPaulPrompt: "Play Fret 1 across strings 6 to 1.", standardPrompt: "Play Fret 1 across strings 6 to 1."),
+    StepSpec(id: "5c_fret15_neck_stratitis", aliases: ["5c"], order: 115, title: "Fret 15 Neck Magnetic Pull", triggerMode: "onset", durationSec: 12.0, onsetThreshold: 0.0038, slotLabels: ["G15", "B15", "E15"], lesPaulBadge: "Rhythm • Fret 15 • G, B, E", standardBadge: "Neck • Fret 15 • G, B, E", lesPaulPrompt: "Play Fret 15 on G, B, and High E.", standardPrompt: "Play Fret 15 on G, B, and High E."),
+    StepSpec(id: "6b_d_string_chromatic_1_12", aliases: ["6b"], order: 117, title: "D-String Chromatic Sweep (1 → 12)", triggerMode: "onset", durationSec: 37.0, onsetThreshold: 0.0045, slotLabels: [], lesPaulBadge: "D String • Frets 1 → 12", standardBadge: "D String • Frets 1 → 12", lesPaulPrompt: "Play Frets 1 through 12 on the D string.", standardPrompt: "Play Frets 1 through 12 on the D string.")
+]
+
+let ALL_BENCH_STEPS: [StepSpec] = V2_BENCH_STEPS + LEGACY_V1_STEPS
+
 func resolveStepSpec(_ raw: String) -> StepSpec? {
-    let key = raw.lowercased().replacingOccurrences(of: ".wav", with: "")
-    for s in BENCH_STEPS {
+    var key = raw.lowercased().replacingOccurrences(of: ".wav", with: "")
+    if let r = key.range(of: "_try[0-9]+$", options: .regularExpression) {
+        key.removeSubrange(r)
+    }
+    for s in ALL_BENCH_STEPS {
         if s.id == key || s.aliases.contains(key) { return s }
     }
-    for s in BENCH_STEPS {
+    for s in ALL_BENCH_STEPS {
         if key.hasPrefix(s.id) || s.aliases.contains(where: { key.hasPrefix($0 + "_") }) { return s }
     }
     return nil
@@ -325,9 +294,11 @@ struct BenchSessionContext: Codable {
     var guitarName: String = "Electric Guitar"
     var controlStyle: String = "les_paul" // "les_paul" | "standard"
     var scaleLengthInches: Double = 24.75
+    var knownStringSet: String? = nil     // nil/"auto" | "009" | "010" | "011"
     var tuningLabel: String? = nil
     var openStrings: [LockedOpenString]? = nil // length 6, ordered 6th (idx 0) -> 1st (idx 5)
     var step1aRef: QuietStepRef? = nil
+    var step1bRef: QuietStepRef? = nil
 }
 
 func loadSessionContext(_ path: String?) -> BenchSessionContext {
@@ -347,6 +318,29 @@ func saveSessionContext(_ ctx: BenchSessionContext, to path: String?) {
         let url = URL(fileURLWithPath: p)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url)
+    }
+}
+
+func formatKnownGaugeSet(_ code: String?) -> (label: String, plainGMils: Double)? {
+    guard let c = code?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty, c != "auto" else {
+        return nil
+    }
+    if c.contains("008") || c == "8" { return (".008–.038 Extra Super Light Set (Locked)", 15.0) }
+    if c.contains("009") || c == "9" { return (".009–.042 Super Light Set (Locked)", 16.0) }
+    if c.contains("010") || c == "10" { return (".010–.046 Regular Set (Locked)", 17.0) }
+    if c.contains("011") || c == "11" { return (".011–.049 Medium Set (Locked)", 18.0) }
+    return nil
+}
+
+func classifyPlainGaugeSum(_ plainSumMils: Double) -> (label: String, nominalGMils: Double) {
+    if plainSumMils < 33.8 {
+        return (".008–.038 Extra Super Light Set", 15.0)
+    } else if plainSumMils < 38.0 {
+        return (".009–.042 Super Light Set", 16.0)
+    } else if plainSumMils <= 41.6 {
+        return (".010–.046 Regular Set", 17.0)
+    } else {
+        return (".011–.049 Medium Set", 18.0)
     }
 }
 
@@ -370,14 +364,14 @@ func loadWavFloat32(_ path: String) -> [Float] {
         let c0 = bytes[idx], c1 = bytes[idx+1], c2 = bytes[idx+2], c3 = bytes[idx+3]
         let chunkSz = Int(UInt32(bytes[idx+4]) | (UInt32(bytes[idx+5]) << 8) | (UInt32(bytes[idx+6]) << 16) | (UInt32(bytes[idx+7]) << 24))
         let start = idx + 8
-        if c0 == 0x66 && c1 == 0x6D && c2 == 0x74 && c3 == 0x20 { // "fmt "
+        if c0 == 0x66 && c1 == 0x6D && c2 == 0x74 && c3 == 0x20 {
             if start + 16 <= bytes.count {
                 audioFormat = UInt16(bytes[start]) | (UInt16(bytes[start+1]) << 8)
                 numChannels = max(1, UInt16(bytes[start+2]) | (UInt16(bytes[start+3]) << 8))
                 sampleRate = UInt32(bytes[start+4]) | (UInt32(bytes[start+5]) << 8) | (UInt32(bytes[start+6]) << 16) | (UInt32(bytes[start+7]) << 24)
                 bitsPerSample = UInt16(bytes[start+14]) | (UInt16(bytes[start+15]) << 8)
             }
-        } else if c0 == 0x64 && c1 == 0x61 && c2 == 0x74 && c3 == 0x61 { // "data"
+        } else if c0 == 0x64 && c1 == 0x61 && c2 == 0x74 && c3 == 0x61 {
             let avail = min(chunkSz, bytes.count - start)
             let ch = Int(numChannels)
             if (audioFormat == 3 || audioFormat == 0xFFFE) && bitsPerSample == 32 {
@@ -399,8 +393,7 @@ func loadWavFloat32(_ path: String) -> [Float] {
                 for i in 0..<frames {
                     let off = start + i * ch * 2
                     let u = UInt16(bytes[off]) | (UInt16(bytes[off+1]) << 8)
-                    let s = Int16(bitPattern: u)
-                    rawSamples[i] = Float(s) / 32768.0
+                    rawSamples[i] = Float(Int16(bitPattern: u)) / 32768.0
                 }
             } else if bitsPerSample == 24 {
                 let frames = (avail / 3) / ch
@@ -428,19 +421,22 @@ func loadWavFloat32(_ path: String) -> [Float] {
     if rawSamples.isEmpty || sampleRate == 48000 || sampleRate == 0 {
         return rawSamples
     }
-    // Resample to 48000 Hz if captured on a 44.1 / 88.2 / 96 kHz interface
-    let ratio = Double(sampleRate) / TARGET_SR
-    let outCount = Int(Double(rawSamples.count) / ratio)
-    guard outCount > 16 else { return rawSamples }
-    var resampled = [Float](repeating: 0, count: outCount)
+    return resampleTo48k(rawSamples, fromRate: Double(sampleRate))
+}
+
+func resampleTo48k(_ raw: [Float], fromRate: Double) -> [Float] {
+    if abs(fromRate - TARGET_SR) < 1.0 || raw.isEmpty { return raw }
+    let ratio = fromRate / TARGET_SR
+    let outCount = max(1, Int(Double(raw.count) / ratio))
+    var out = [Float](repeating: 0, count: outCount)
     for i in 0..<outCount {
-        let srcPos = Double(i) * ratio
-        let i0 = min(rawSamples.count - 1, Int(srcPos))
-        let i1 = min(rawSamples.count - 1, i0 + 1)
-        let frac = Float(srcPos - Double(i0))
-        resampled[i] = rawSamples[i0] * (1.0 - frac) + rawSamples[i1] * frac
+        let pos = Double(i) * ratio
+        let i0 = min(raw.count - 1, Int(pos))
+        let i1 = min(raw.count - 1, i0 + 1)
+        let f = Float(pos - Double(i0))
+        out[i] = raw[i0] * (1.0 - f) + raw[i1] * f
     }
-    return resampled
+    return out
 }
 
 // ============================================================================
@@ -537,7 +533,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
 
     var infos: [AudioDeviceInfo] = []
     for d in devIds {
-        // Count input channels
         var streamAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamConfiguration,
             mScope: kAudioDevicePropertyScopeInput,
@@ -554,7 +549,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
         for b in abl { inCh += Int(b.mNumberChannels) }
         guard inCh >= 1 else { continue }
 
-        // Name
         var nameAddr = AudioObjectPropertyAddress(
             mSelector: kAudioObjectPropertyName,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -570,7 +564,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
             name = "Audio Device \(d)"
         }
 
-        // UID
         var uidAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyDeviceUID,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -586,7 +579,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
             uid = "\(d)"
         }
 
-        // Sample rate
         var srAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyNominalSampleRate,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -613,7 +605,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
             sugCh = 1
             sugLabel = "Channel 1 (1 MΩ Instrument)"
         }
-
         if isVirtual && inCh > 0 {
             sugLabel = "Channel 1 (Virtual Audio)"
         }
@@ -630,7 +621,6 @@ func enumerateCoreAudioInputDevices() -> ListDevicesResponse {
         ))
     }
 
-    // Sort: FM9 / dedicated hardware audio interfaces first, built-in/virtual last
     infos.sort { a, b in
         let aFM9 = a.name.contains("FM9")
         let bFM9 = b.name.contains("FM9")
@@ -661,7 +651,6 @@ func resolveAudioDevice(_ query: String?) -> AudioDeviceInfo? {
     return catalog.devices.first(where: { $0.name.localizedCaseInsensitiveContains(q) })
 }
 
-// Guardrail: Ensure FM9 Input 1 = ANALOG (0.0) when FM9 is used; no-op on any non-FM9 interface
 func ensureFM9AnalogInput1IfPresent(deviceName: String) {
     guard deviceName.contains("FM9") else { return }
     var client = MIDIClientRef(), outPort = MIDIPortRef(), dest = MIDIEndpointRef()
@@ -736,7 +725,7 @@ final class UniversalDICaptureStream {
         lock.lock()
         buffer.removeAll(keepingCapacity: true)
         targetFrames = Int(secondsAfterOnset * hwSampleRate)
-        buffer.reserveCapacity(targetFrames + preRoll.count + 4096)
+        buffer.reserveCapacity(min(targetFrames, Int(25.0 * hwSampleRate)) + preRoll.count + 4096)
         preIdx = 0
         preCount = 0
         onsetThreshold = threshold
@@ -744,6 +733,20 @@ final class UniversalDICaptureStream {
         waitingForOnset = true
         recording = true
         lock.unlock()
+    }
+
+    func stopRecordingEarly() {
+        lock.lock()
+        recording = false
+        waitingForOnset = false
+        lock.unlock()
+    }
+
+    func snapshotSamples48k() -> [Float] {
+        lock.lock()
+        let snap = buffer
+        lock.unlock()
+        return resampleTo48k(snap, fromRate: hwSampleRate)
     }
 
     func pollTelemetry() -> (done: Bool, triggered: Bool, progressSec: Double, targetSec: Double, windowRmsDb: Double, windowPeakDb: Double) {
@@ -769,23 +772,7 @@ final class UniversalDICaptureStream {
         let raw = buffer
         lock.unlock()
 
-        let samples48k: [Float]
-        if abs(hwSampleRate - TARGET_SR) < 1.0 || raw.isEmpty {
-            samples48k = raw
-        } else {
-            let ratio = hwSampleRate / TARGET_SR
-            let outLen = max(1, Int(Double(raw.count) / ratio))
-            var out = [Float](repeating: 0, count: outLen)
-            for i in 0..<outLen {
-                let pos = Double(i) * ratio
-                let i0 = min(raw.count - 1, Int(pos))
-                let i1 = min(raw.count - 1, i0 + 1)
-                let f = Float(pos - Double(i0))
-                out[i] = raw[i0] * (1.0 - f) + raw[i1] * f
-            }
-            samples48k = out
-        }
-
+        let samples48k = resampleTo48k(raw, fromRate: hwSampleRate)
         let url = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let settings: [String: Any] = [
@@ -809,12 +796,175 @@ final class UniversalDICaptureStream {
     }
 }
 
-func captureStepAudio(device: AudioDeviceInfo, channel: Int, spec: StepSpec, outPath: String, durationOverride: Double?, maxWaitSec: Double = 38.0, emitTelemetry: Bool = true) throws {
+// ============================================================================
+// Live Incremental Event-Driven Slot Check-Off Engine (`triggerMode == "event_notes"`)
+// ============================================================================
+
+let UPPER_LEAD_TARGET_DEFS: [(slot: Int, label: String, stringIdx: Int, fret: Int)] = [
+    (0, "G15", 3, 15),
+    (1, "B15", 4, 15),
+    (2, "B17", 4, 17),
+    (3, "B19", 4, 19),
+    (4, "B21", 4, 21),
+    (5, "E15", 5, 15),
+    (6, "E17", 5, 17),
+    (7, "E19", 5, 19),
+    (8, "E21", 5, 21)
+]
+
+func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionContext) -> (checkedSlots: [Int], readyToAutoFinish: Bool) {
+    let totalSec = Double(x.count) / TARGET_SR
+    guard totalSec >= 1.45 else { return ([], false) }
+    let scaleLenM = max(18.0, min(32.0, context.scaleLengthInches)) * 0.0254
+    let openRefs = context.openStrings ?? defaultOpenStrings()
+
+    switch stepId {
+    case "s7_open_strings":
+        let raw = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.25, minFreq: 65.0, maxFreq: 390.0)
+        // Only check off notes that have already rung for >= 1.50 s
+        let settled = raw.filter { (totalSec - $0.onsetSec) >= 1.50 }
+        let fit = fitOpenStringTuning(settled)
+        let checked = fit.matchedBySlot.keys.sorted()
+        return (checked, checked.count == 6)
+
+    case "s8_nut_postbend":
+        let targetIndices = [2, 3, 4] // D, G, B -> slots 0, 1, 2
+        let df4 = TARGET_SR / 4096.0
+        var earliestBendSec: [Int: Double] = [:]
+        var bendCounts: [Int: Int] = [:]
+        var pos = 0
+        while pos + 4096 <= x.count {
+            let p = fft4k.psd(x[pos..<(pos + 4096)])
+            var e = 0.0; for k in 3..<Int(4200.0/df4) { e += p[k] * df4 }
+            if 10.0 * log10(max(e, 1e-26)) > -66.0 {
+                var bk = Int(120.0/df4), bs = -1.0
+                for k in Int(120.0/df4)...Int(450.0/df4) {
+                    let s = p[k] + 0.9*p[2*k] + 0.7*p[3*k] - 1.4*p[k/2]
+                    if s > bs { bs = s; bk = k }
+                }
+                let f = Double(bk) * df4
+                for sIdx in targetIndices {
+                    let semi = 12.0 * log2(f / openRefs[sIdx].f1)
+                    if semi >= 2.0 && semi <= 6.6 {
+                        bendCounts[sIdx, default: 0] += 1
+                        if bendCounts[sIdx, default: 0] == 2 && earliestBendSec[sIdx] == nil {
+                            earliestBendSec[sIdx] = Double(pos) / TARGET_SR
+                        }
+                    }
+                }
+            }
+            pos += 4800
+        }
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 110.0, maxFreq: 380.0)
+            .filter { (totalSec - $0.onsetSec) >= 1.35 }
+        var checkedSet = Set<Int>()
+        for n in notes {
+            for (uiSlot, sIdx) in targetIndices.enumerated() {
+                if let tb = earliestBendSec[sIdx], n.onsetSec > tb + 0.35 {
+                    let cents = 1200.0 * log2(n.f1 / openRefs[sIdx].f1)
+                    if abs(cents) <= 45.0 { checkedSet.insert(uiSlot) }
+                }
+            }
+        }
+        let checked = checkedSet.sorted()
+        return (checked, checked.count == 3)
+
+    case "s9_fret12_intonation":
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.15, minFreq: 130.0, maxFreq: 860.0)
+            .filter { (totalSec - $0.onsetSec) >= 1.50 && $0.rmsDb > -64.5 }
+        var touchesBySlot: [Int: [CapturedNote]] = [:]
+        for n in notes {
+            for s in 0..<6 {
+                let c = 1200.0 * log2(n.f1 / (2.0 * openRefs[s].f1))
+                if abs(c) <= 72.0 {
+                    touchesBySlot[s, default: []].append(n)
+                    break
+                }
+            }
+        }
+        let checked = touchesBySlot.keys.sorted()
+        var ready = false
+        if checked.count == 6, let lastList = touchesBySlot[5], let latestTouch = lastList.last {
+            // Allow time for optional harmonic + 2nd feather-light touch on 1st string
+            if lastList.count >= 2 && (totalSec - latestTouch.onsetSec) >= 1.60 {
+                ready = true
+            } else if (totalSec - latestTouch.onsetSec) >= 2.60 {
+                ready = true
+            }
+        }
+        return (checked, ready)
+
+    case "s10_mid_neck_sustain":
+        let openF1 = openRefs[3].f1
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.15, minFreq: openF1 * 0.96, maxFreq: openF1 * pow(2.0, 17.0 / 12.0))
+            .filter { (totalSec - $0.onsetSec) >= 1.70 && $0.rmsDb > -66.0 }
+        var fracOffsets: [Double] = []
+        for n in notes {
+            let semi = 12.0 * log2(n.f1 / openF1)
+            if semi >= 0.6 && semi <= 14.7 {
+                let rem = semi - floor(semi)
+                if rem <= 0.62 { fracOffsets.append(rem) }
+                else if rem >= 0.80 { fracOffsets.append(rem - 1.0) }
+            }
+        }
+        let sharpBias = max(0.0, min(0.36, medianVal(fracOffsets)))
+        var checkedSet = Set<Int>()
+        for n in notes {
+            let semiAdj = 12.0 * log2(n.f1 / openF1) - sharpBias
+            let fret = Int(round(semiAdj))
+            if fret >= 1 && fret <= 14 && abs(semiAdj - Double(fret)) <= 0.56 {
+                checkedSet.insert(fret - 1)
+            }
+        }
+        let checked = checkedSet.sorted()
+        return (checked, checked.count == 14)
+
+    case "s11_upper_lead_and_stratitis":
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 310.0, maxFreq: 1350.0)
+            .filter { (totalSec - $0.onsetSec) >= 1.65 && $0.rmsDb > -68.0 }
+        var checkedSet = Set<Int>()
+        for n in notes {
+            var bestSlot = -1
+            var bestDist = 0.66
+            for def in UPPER_LEAD_TARGET_DEFS {
+                let targetF = openRefs[def.stringIdx].f1 * pow(2.0, Double(def.fret) / 12.0)
+                let semiErr = abs(12.0 * log2(n.f1 / targetF))
+                if semiErr <= bestDist {
+                    bestDist = semiErr
+                    bestSlot = def.slot
+                }
+            }
+            if bestSlot >= 0 { checkedSet.insert(bestSlot) }
+        }
+        let checked = checkedSet.sorted()
+        return (checked, checked.count == UPPER_LEAD_TARGET_DEFS.count)
+
+    default:
+        return ([], false)
+    }
+}
+
+func captureStepAudio(
+    device: AudioDeviceInfo,
+    channel: Int,
+    spec: StepSpec,
+    outPath: String,
+    context: BenchSessionContext,
+    durationOverride: Double?,
+    maxWaitSec: Double = 42.0,
+    emitTelemetry: Bool = true,
+    cliCue: Bool = false
+) throws {
     guard channel >= 1 && channel <= device.inputChannels else {
         throw NSError(domain: "GuitarBench", code: 2, userInfo: [NSLocalizedDescriptionKey: "Requested channel \(channel) exceeds device '\(device.name)' input channels (\(device.inputChannels))."])
     }
     ensureFM9AnalogInput1IfPresent(deviceName: device.name)
     defer { ensureFM9AnalogInput1IfPresent(deviceName: device.name) }
+
+    gEarlyFinishRequested = 0
+    signal(SIGUSR1) { _ in
+        gEarlyFinishRequested = 1
+    }
 
     let stream = UniversalDICaptureStream(channel1Indexed: channel, sampleRate: device.sampleRate)
     var proc: AudioDeviceIOProcID?
@@ -827,7 +977,6 @@ func captureStepAudio(device: AudioDeviceInfo, channel: Int, spec: StepSpec, out
         let inAbl = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inData))
         guard !inAbl.isEmpty else { return noErr }
 
-        // Support both single interleaved buffer and multi-buffer non-interleaved CoreAudio streams
         var totalChOffset = 0
         var targetBufIdx = -1
         var localCh = 0
@@ -899,35 +1048,78 @@ func captureStepAudio(device: AudioDeviceInfo, channel: Int, spec: StepSpec, out
     }
 
     let dur = durationOverride ?? spec.durationSec
-    if spec.triggerMode == "onset" {
+    if spec.triggerMode == "onset" || spec.triggerMode == "event_notes" {
         stream.beginOnsetTriggered(secondsAfterOnset: dur, threshold: spec.onsetThreshold)
     } else {
         stream.beginFixed(seconds: dur)
     }
 
     let tStart = Date()
+    var tickCount = 0
+    var liveCheckedSlots: [Int] = []
+    var autoFinishAt: Date? = nil
+    var s1Cued = false
+
     while true {
         usleep(85_000)
+        tickCount += 1
+
+        if gEarlyFinishRequested != 0 {
+            stream.stopRecordingEarly()
+        }
+
         let tel = stream.pollTelemetry()
+        var subPhase = ""
+
+        if spec.id == "s1_shielding_safety" {
+            if tel.progressSec >= 3.5 {
+                subPhase = "touch_strings"
+                liveCheckedSlots = tel.done ? [0, 1] : [0]
+                if cliCue && !s1Cued {
+                    s1Cued = true
+                    fputs("\n>>> [3.5s] NOW REST PALM FLAT ON ALL 6 STRINGS <<<\n", stderr)
+                }
+            } else {
+                subPhase = "hands_off"
+                liveCheckedSlots = []
+            }
+        } else if spec.triggerMode == "event_notes" && tel.triggered && !tel.done && tickCount % 4 == 0 && tel.progressSec >= 1.45 {
+            let snap = stream.snapshotSamples48k()
+            let ev = computeLiveEventSlots(stepId: spec.id, x: snap, context: context)
+            liveCheckedSlots = ev.checkedSlots
+            if ev.readyToAutoFinish && autoFinishAt == nil {
+                autoFinishAt = Date().addingTimeInterval(0.32)
+            }
+        }
+
+        if let finTime = autoFinishAt, Date() >= finTime {
+            stream.stopRecordingEarly()
+        }
+
         if emitTelemetry {
             let phase = tel.triggered ? "recording" : "waiting_onset"
             let waited = Date().timeIntervalSince(tStart)
+            let slotsStr = liveCheckedSlots.map(String.init).joined(separator: ",")
             let line = String(
-                format: "TELEMETRY:{\"phase\":\"%@\",\"triggered\":%@,\"rmsDb\":%.1f,\"peakDb\":%.1f,\"elapsedSec\":%.2f,\"targetSec\":%.2f,\"waitedSec\":%.2f}",
+                format: "TELEMETRY:{\"phase\":\"%@\",\"subPhase\":\"%@\",\"triggered\":%@,\"rmsDb\":%.1f,\"peakDb\":%.1f,\"elapsedSec\":%.2f,\"targetSec\":%.2f,\"waitedSec\":%.2f,\"checkedSlots\":[%@]}",
                 phase,
+                subPhase,
                 tel.triggered ? "true" : "false",
                 roundTo(tel.windowRmsDb, 1),
                 roundTo(tel.windowPeakDb, 1),
                 roundTo(tel.progressSec, 2),
                 roundTo(tel.targetSec, 2),
-                roundTo(waited, 2)
+                roundTo(waited, 2),
+                slotsStr
             )
             print(line)
             fflush(stdout)
         }
-        if tel.done { break }
+
+        if tel.done || gEarlyFinishRequested != 0 || (autoFinishAt != nil && Date() >= autoFinishAt!) {
+            break
+        }
         if !tel.triggered && Date().timeIntervalSince(tStart) > maxWaitSec {
-            // Timed out waiting for pluck — capture short window so validator emits clean silent-input prompt
             stream.beginFixed(seconds: min(2.0, dur))
         }
     }
@@ -935,7 +1127,7 @@ func captureStepAudio(device: AudioDeviceInfo, channel: Int, spec: StepSpec, out
 }
 
 // ============================================================================
-// Core Physics Estimators (v4 Parseval + Pre-Onset Subtraction + 2-Pole Prony)
+// Core Physics Estimators (v2 Upgraded Metrology)
 // ============================================================================
 
 struct QuietAnalysis {
@@ -950,7 +1142,7 @@ struct QuietAnalysis {
     let notchedLinPsd: [Double]
 }
 
-func analyzeQuietStep(_ x: [Float], minHz: Double, maxHz: Double) -> QuietAnalysis {
+func analyzeQuietStep(_ x: [Float], minHz: Double, maxHz: Double, quietCeilDb: Double = -88.0) -> QuietAnalysis {
     let nfft = 8192, hop = 2048
     let df = TARGET_SR / Double(nfft)
     guard x.count >= nfft else {
@@ -966,7 +1158,7 @@ func analyzeQuietStep(_ x: [Float], minHz: Double, maxHz: Double) -> QuietAnalys
         var eBand = 0.0
         for k in k100...k8k { eBand += p[k] * df }
         let eDb = 10.0 * log10(max(eBand, 1e-28))
-        if eDb < -88.0 { quietCount += 1 }
+        if eDb < quietCeilDb { quietCount += 1 }
         frames.append((eDb, eBand, p))
         pos += hop
     }
@@ -1065,20 +1257,27 @@ func computeWomanTonePeak(t10: QuietAnalysis, t0: QuietAnalysis) -> Double {
     return Double(wBestK) * df
 }
 
-struct PickScrapeAnalysis {
-    let scrapeCount: Int
+// ----------------------------------------------------------------------------
+// Upgrade #4: Dual Tone=10 / Tone=0 Muted Pick-Scrape Spectral Ratio Analyzer
+// ----------------------------------------------------------------------------
+
+struct DualScrapeAnalysis {
+    let totalScrapes: Int
+    let t10ScrapeCount: Int
+    let t0ScrapeCount: Int
     let peakRmsDb: Double
     let medianDecaySec: Double
-    let spectralTiltDb: Double
-    let trebleCutoffHz: Double
-    let rhythmCutoffHz: Double
+    let t10TiltDb: Double
+    let t0TiltDb: Double
+    let loadedF0Hz: Double
+    let womanToneHz: Double
 }
 
-func analyzeMutedPickScrape(_ x: [Float]) -> PickScrapeAnalysis {
-    let hop = 480 // 10ms
+func analyzeDualTonePickScrape(_ x: [Float]) -> DualScrapeAnalysis {
+    let hop = 480 // 10 ms
     let nb = x.count / hop
     guard nb > 25 else {
-        return PickScrapeAnalysis(scrapeCount: 0, peakRmsDb: -120, medianDecaySec: 0, spectralTiltDb: -60, trebleCutoffHz: 0, rhythmCutoffHz: 0)
+        return DualScrapeAnalysis(totalScrapes: 0, t10ScrapeCount: 0, t0ScrapeCount: 0, peakRmsDb: -120, medianDecaySec: 0, t10TiltDb: -60, t0TiltDb: -60, loadedF0Hz: 0, womanToneHz: 0)
     }
     var env = [Double](repeating: -120, count: nb)
     for b in 0..<nb {
@@ -1089,25 +1288,22 @@ func analyzeMutedPickScrape(_ x: [Float]) -> PickScrapeAnalysis {
     var events: [Int] = []
     var b = 3
     while b < nb - 15 {
-        if env[b] > -60.0 && (env[b] - min(env[b - 1], env[b - 2])) > 6.5 {
+        if env[b] > -62.0 && (env[b] - min(env[b - 1], env[b - 2])) > 6.0 {
             var pk = b
             for k in b...min(nb - 1, b + 6) { if env[k] > env[pk] { pk = k } }
             events.append(pk)
-            b = pk + 22 // 220ms refractory
+            b = pk + 20 // 200ms refractory
         } else { b += 1 }
     }
     guard !events.isEmpty else {
-        return PickScrapeAnalysis(scrapeCount: 0, peakRmsDb: env.max() ?? -120, medianDecaySec: 0, spectralTiltDb: -60, trebleCutoffHz: 0, rhythmCutoffHz: 0)
+        return DualScrapeAnalysis(totalScrapes: 0, t10ScrapeCount: 0, t0ScrapeCount: 0, peakRmsDb: env.max() ?? -120, medianDecaySec: 0, t10TiltDb: -60, t0TiltDb: -60, loadedF0Hz: 0, womanToneHz: 0)
     }
 
-    var decaysT60: [Double] = []
-    var tilts: [Double] = []
     let df = TARGET_SR / 4096.0
-    var psdsFirst: [[Double]] = []
-    var psdsSecond: [[Double]] = []
-    let splitIdx = max(1, events.count / 2)
+    var decaysT60: [Double] = []
+    var scrapeItems: [(tilt: Double, normPsd: [Double])] = []
 
-    for (idx, pk) in events.enumerated() {
+    for pk in events {
         var drop20Blocks = 35
         for k in (pk + 1)..<min(nb, pk + 60) {
             if env[k] <= env[pk] - 20.0 {
@@ -1115,57 +1311,140 @@ func analyzeMutedPickScrape(_ x: [Float]) -> PickScrapeAnalysis {
                 break
             }
         }
-        // T60 extrapolated from -20 dB decay (3x T20)
         decaysT60.append(Double(drop20Blocks) * 0.010 * 3.0)
 
         let s0 = max(0, (pk - 1) * hop)
         if s0 + 4096 <= x.count {
             let p = fft4k.psd(x[s0..<(s0 + 4096)])
-            var lo = 0.0, hi = 0.0
+            var lo = 0.0, hi = 0.0, anchor = 0.0
             for k in Int(150.0/df)...Int(450.0/df) { lo += p[k] * df }
             for k in Int(1500.0/df)...Int(3500.0/df) { hi += p[k] * df }
-            tilts.append(10.0 * log10(max(hi, 1e-28)) - 10.0 * log10(max(lo, 1e-28)))
-            if idx < splitIdx { psdsFirst.append(p) } else { psdsSecond.append(p) }
+            // Anchor normalization in 110..210 Hz where Tone=10 and Tone=0 have unity passband gain
+            for k in Int(110.0/df)...Int(210.0/df) { anchor += p[k] * df }
+            let tilt = 10.0 * log10(max(hi, 1e-28)) - 10.0 * log10(max(lo, 1e-28))
+            let normRef = max(anchor, 1e-20)
+            let normP = p.map { $0 / normRef }
+            scrapeItems.append((tilt, normP))
         }
     }
 
-    func extractCutoff(_ list: [[Double]]) -> Double {
-        guard !list.isEmpty else { return 0 }
-        var avg = [Double](repeating: 0, count: 2048)
-        for p in list {
-            var ref = 0.0
-            for k in Int(600.0/df)...Int(1600.0/df) { ref += p[k] }
-            guard ref > 1e-20 else { continue }
-            for k in 2..<2048 {
-                let f = Double(k) * df
-                // Pre-whiten 1/f pick frictional scrape slope
-                avg[k] += (p[k] / ref) * (f / 1000.0)
-            }
+    let allTilts = scrapeItems.map { $0.tilt }
+    let p75Tilt = percentileVal(allTilts, 0.75)
+    let p25Tilt = percentileVal(allTilts, 0.25)
+    let tiltSpread = p75Tilt - p25Tilt
+
+    let t10Scrapes: [(tilt: Double, normPsd: [Double])]
+    let t0Scrapes: [(tilt: Double, normPsd: [Double])]
+    if scrapeItems.count >= 4 && tiltSpread >= 10.0 && p75Tilt > -31.0 {
+        let splitThresh = 0.5 * (p75Tilt + p25Tilt)
+        t10Scrapes = scrapeItems.filter { $0.tilt > splitThresh }
+        t0Scrapes  = scrapeItems.filter { $0.tilt <= splitThresh }
+    } else if medianVal(allTilts) > -28.5 {
+        t10Scrapes = scrapeItems
+        t0Scrapes  = []
+    } else {
+        t10Scrapes = []
+        t0Scrapes  = scrapeItems
+    }
+
+    var avgT10 = [Double](repeating: 1e-20, count: 2048)
+    var avgT0  = [Double](repeating: 1e-20, count: 2048)
+    if !t10Scrapes.isEmpty {
+        for item in t10Scrapes {
+            for k in 0..<2048 { avgT10[k] += item.normPsd[k] / Double(t10Scrapes.count) }
         }
-        let db = avg.map { 10.0 * log10(max($0, 1e-24)) }
+    }
+    if !t0Scrapes.isEmpty {
+        for item in t0Scrapes {
+            for k in 0..<2048 { avgT0[k] += item.normPsd[k] / Double(t0Scrapes.count) }
+        }
+    }
+
+    var loadedF0 = 0.0
+    var womanHz = 0.0
+
+    if !t10Scrapes.isEmpty && !t0Scrapes.isEmpty {
+        // 1) S_T10(f) / S_T0(f) cancels unknown pick-scrape friction spectrum S_pick(f) 100%!
+        var rawRatioDb = [Double](repeating: 0, count: 2048)
+        for k in 1..<2048 {
+            rawRatioDb[k] = 10.0 * log10(max(avgT10[k], 1e-24) / max(avgT0[k], 1e-24))
+        }
+
+        // 2) In 180..700 Hz (f << f0, where |H_T10(f)|^2 == 1), -rawRatioDb = S_T0 / S_T10 == |H_T0(f)|^2 directly!
+        var smLo = rawRatioDb.map { -$0 }
+        let rawLo = smLo
+        for k in 5..<2040 {
+            var acc = 0.0; for j in -3...3 { acc += rawLo[k + j] }
+            smLo[k] = acc / 7.0
+        }
+        var bestLoK = Int(180.0 / df)
+        for k in Int(180.0 / df)...Int(700.0 / df) {
+            if smLo[k] > smLo[bestLoK] { bestLoK = k }
+        }
+        womanHz = Double(bestLoK) * df
+
+        // 3) Above 1.2 kHz (f >> f_woman), |H_T0(f)|^2 rolls off as (f_woman / f)^4 (-40 log10 f).
+        // Multiplying S_T10/S_T0 by |H_T0_model(f)|^2 reconstructs pure |H_T10(f)|^2 free of pick spectrum AND free of +12 dB/oct f^4 tilt!
+        let fW = max(200.0, min(650.0, womanHz))
+        var h10ReconDb = [Double](repeating: -120, count: 2048)
+        for k in 2..<2048 {
+            let f = Double(k) * df
+            let u = f / fW
+            let h0AsympDb = -10.0 * log10(pow(1.0 - u * u, 2) + (u / 1.4) * (u / 1.4))
+            h10ReconDb[k] = rawRatioDb[k] + h0AsympDb
+        }
+        var smHi = h10ReconDb
+        for k in 10..<2035 {
+            var acc = 0.0; for j in -6...6 { acc += h10ReconDb[k + j] }
+            smHi[k] = acc / 13.0
+        }
+        var bestHiK = Int(1400.0 / df)
+        for k in Int(1400.0 / df)...Int(6500.0 / df) {
+            if smHi[k] > smHi[bestHiK] { bestHiK = k }
+        }
+        let passband1k = smHi[Int(1000.0 / df)]
+        if smHi[bestHiK] >= passband1k + 1.2 {
+            loadedF0 = Double(bestHiK) * df
+        } else {
+            // Overdamped coil (Q < 0.75): report -3 dB cutoff corner
+            var cutK = bestHiK
+            for k in Int(1400.0 / df)...Int(7500.0 / df) {
+                if smHi[k] <= passband1k - 3.0 { cutK = k; break }
+            }
+            loadedF0 = Double(cutK) * df
+        }
+    } else if !t10Scrapes.isEmpty {
+        // Single-condition Tone=10 fallback (legacy 1f_muted_pick_scrape)
+        var wh = [Double](repeating: -120, count: 2048)
+        for k in 2..<2048 {
+            let f = Double(k) * df
+            wh[k] = 10.0 * log10(max(avgT10[k] * (f / 1000.0), 1e-24))
+        }
+        var sm = wh
         for k in 10..<2030 {
-            var s = 0.0; for j in -8...8 { s += db[k + j] }
-            avg[k] = s / 17.0
+            var s = 0.0; for j in -8...8 { s += wh[k + j] }
+            sm[k] = s / 17.0
         }
         var pkK = Int(1500.0 / df)
-        for k in Int(1500.0 / df)...Int(5500.0 / df) { if avg[k] > avg[pkK] { pkK = k } }
+        for k in Int(1500.0 / df)...Int(5500.0 / df) { if sm[k] > sm[pkK] { pkK = k } }
         var cutK = pkK
         for k in pkK...Int(8500.0 / df) {
-            if avg[k] <= avg[pkK] - 3.0 { cutK = k; break }
+            if sm[k] <= sm[pkK] - 3.0 { cutK = k; break }
         }
-        return Double(cutK) * df
+        loadedF0 = Double(cutK) * df
     }
 
-    let c1 = extractCutoff(psdsFirst)
-    let c2 = psdsSecond.isEmpty ? c1 : extractCutoff(psdsSecond)
     let pkRms = events.map { env[$0] }.max() ?? -120.0
-    return PickScrapeAnalysis(
-        scrapeCount: events.count,
+    return DualScrapeAnalysis(
+        totalScrapes: events.count,
+        t10ScrapeCount: t10Scrapes.count,
+        t0ScrapeCount: t0Scrapes.count,
         peakRmsDb: pkRms,
         medianDecaySec: medianVal(decaysT60),
-        spectralTiltDb: medianVal(tilts),
-        trebleCutoffHz: c1,
-        rhythmCutoffHz: c2
+        t10TiltDb: medianVal(t10Scrapes.map { $0.tilt }),
+        t0TiltDb: medianVal(t0Scrapes.map { $0.tilt }),
+        loadedF0Hz: loadedF0,
+        womanToneHz: womanHz
     )
 }
 
@@ -1187,13 +1466,12 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
         return SwitchAnalysis(initChordRmsDb: -120, chordSnrDb: 0, fullSwitchFlips: 0, validSpectralFlips: 0, hasAlternatingPolarity: false, leafTransitions: 0, medianActiveChatterMs: 0, p90ContigBounceMs: 0, medianSpikeDbFS: -120, severeDropouts: 0)
     }
 
-    // Initial ringing chord RMS (0.05..0.65 s)
     let c0 = Int(0.05 * TARGET_SR), c1 = min(x.count, Int(0.65 * TARGET_SR))
     var sqInit = 0.0
     for i in c0..<c1 { let v = Double(x[i]); sqInit += v * v }
     let initChordDb = 10.0 * log10(max(sqInit / Double(max(1, c1 - c0)), 1e-26))
 
-    let sub = 12 // 0.25 ms slices
+    let sub = 12
     let start = Int(0.55 * TARGET_SR)
     let nSlices = (x.count - start - 4) / sub
     guard nSlices > 220 else {
@@ -1219,7 +1497,6 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
     let floorEst = sortedRms[max(0, sortedRms.count / 10)]
     let chordSnr = max(0.0, initChordDb - min(-90.0, floorEst))
 
-    // Fast strided local background 2nd-diff median over +/- 15ms (+/- 60 slices, 25 samples)
     func localBgMedian(_ center: Int) -> Double {
         var win: [Double] = []
         win.reserveCapacity(25)
@@ -1232,7 +1509,6 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
         return win[win.count / 2]
     }
 
-    // 1. Individual leaf contact actuations (35 ms refractory = 140 slices) for sub-ms Holm bounce metrology
     var leafCenters: [Int] = []
     var s = 80
     var cachedBg = localBgMedian(80)
@@ -1291,7 +1567,6 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
         activeTimes.append(Double(activeCnt) * 0.25)
         spikePeaks.append(d2Db[pk])
 
-        // Oxidized open-circuit leaf check AFTER switch finishes landing (+45..+110 ms = +180..+440 slices)
         if pk + 460 < nSlices {
             let preWindow = Array(rmsSlice[max(0, pk - 120)...max(1, pk - 32)]).sorted()
             let pstWindow = Array(rmsSlice[(pk + 180)...(pk + 440)]).sorted()
@@ -1304,7 +1579,6 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
         }
     }
 
-    // 2. Full toggle transitions (210 ms refractory = 840 slices) + alternating 1.5-4 kHz spectral shift
     var fullFlips: [Int] = []
     s = 80
     cachedBg = localBgMedian(80)
@@ -1332,9 +1606,7 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
     }
 
     let df2 = TARGET_SR / 2048.0
-    var validSpectral = 0
-    var posShifts = 0
-    var negShifts = 0
+    var validSpectral = 0, posShifts = 0, negShifts = 0
     for c in fullFlips {
         if c - 3600 >= 0 && c + 5300 <= x.count {
             let pPre = fft2k.psd(x[(c - 3600)..<(c - 3600 + 2048)])
@@ -1371,15 +1643,22 @@ func analyzeToggleSwitchStep(_ x: [Float]) -> SwitchAnalysis {
     )
 }
 
+// ----------------------------------------------------------------------------
+// Upgrade #3: Dual-Condition '50s vs. Modern vs. Treble-Bleed Pot Analyzer
+// ----------------------------------------------------------------------------
+
 struct PotAnalysis {
     let startPeakDb: Double
     let startTiltDb: Double
+    let endReturnTiltDb: Double
     let tone10Valid: Bool
+    let tone0StartValid: Bool
     let groundSealDbFS: Double
     let totalRangeDb: Double
     let postMinRiseDb: Double
     let mutedWiperCrackleDbFS: Double
     let trebleAtMinus6dB: Double
+    let tone0RollbackTiltDeltaDb: Double
     let wiringType: String
 }
 
@@ -1388,9 +1667,9 @@ func analyzePotStep(_ x: [Float]) -> PotAnalysis {
     let df = TARGET_SR / Double(nfft)
     let start = Int(0.35 * TARGET_SR)
     guard x.count > start + nfft * 4 else {
-        return PotAnalysis(startPeakDb: -120, startTiltDb: -60, tone10Valid: false, groundSealDbFS: -120, totalRangeDb: 0, postMinRiseDb: 0, mutedWiperCrackleDbFS: -120, trebleAtMinus6dB: 0, wiringType: "Unknown")
+        return PotAnalysis(startPeakDb: -120, startTiltDb: -60, endReturnTiltDb: -60, tone10Valid: false, tone0StartValid: false, groundSealDbFS: -120, totalRangeDb: 0, postMinRiseDb: 0, mutedWiperCrackleDbFS: -120, trebleAtMinus6dB: 0, tone0RollbackTiltDeltaDb: 0, wiringType: "Unknown")
     }
-    var times: [Double] = [], totDb: [Double] = [], tiltDb: [Double] = []
+    var times: [Double] = [], totDb: [Double] = [], loDb: [Double] = [], hiDb: [Double] = [], tiltDb: [Double] = []
     var pos = start
     while pos + nfft <= x.count {
         let p = fft4k.psd(x[pos..<(pos + nfft)])
@@ -1400,7 +1679,11 @@ func analyzePotStep(_ x: [Float]) -> PotAnalysis {
         for k in Int(1500.0/df)...Int(3500.0/df) { hi += p[k] * df }
         times.append(Double(pos) / TARGET_SR)
         totDb.append(10.0 * log10(max(tot, 1e-28)))
-        tiltDb.append(10.0 * log10(max(hi, 1e-28)) - 10.0 * log10(max(lo, 1e-28)))
+        let lD = 10.0 * log10(max(lo, 1e-28))
+        let hD = 10.0 * log10(max(hi, 1e-28))
+        loDb.append(lD)
+        hiDb.append(hD)
+        tiltDb.append(hD - lD)
         pos += hop
     }
 
@@ -1408,13 +1691,21 @@ func analyzePotStep(_ x: [Float]) -> PotAnalysis {
     for i in 0..<min(12, totDb.count) { if totDb[i] > totDb[pkStartIdx] { pkStartIdx = i } }
     let startPk = totDb[pkStartIdx]
     let initTilt = tiltDb[pkStartIdx]
-    let toneOk = initTilt > -33.0
+    let tone10Ok = initTilt > -33.0
 
     let minVal = totDb.min() ?? -137.0
     let minIdx = totDb.firstIndex(of: minVal) ?? (totDb.count / 2)
-    let postMax = totDb.suffix(from: minIdx).max() ?? minVal
-    let postRise = postMax - minVal
+    let minHiFloor = hiDb[minIdx]
 
+    var postMax = minVal
+    var postMaxIdx = minIdx
+    for i in minIdx..<totDb.count {
+        if totDb[i] > postMax { postMax = totDb[i]; postMaxIdx = i }
+    }
+    let postRise = postMax - minVal
+    let returnTilt = tiltDb[postMaxIdx]
+
+    // Tone=10 downward sweep tilt change at -6 dB attenuation
     var downTiltDeltas: [Double] = []
     for i in (pkStartIdx + 1)..<min(minIdx, pkStartIdx + 35) {
         let atten = startPk - totDb[i]
@@ -1424,13 +1715,51 @@ func analyzePotStep(_ x: [Float]) -> PotAnalysis {
         }
     }
     let trebleRet = downTiltDeltas.isEmpty ? 0.0 : (downTiltDeltas.reduce(0, +) / Double(downTiltDeltas.count))
+
+    // Tone=0 downward sweep AC circuit classifier ('50s vs Modern):
+    // Settle across the initial Vol=10 bass plateau (within 2.5 dB of max start loDb) so slow downstrokes settle across all 6 strings
+    let startWinEnd = min(minIdx, 16)
+    let maxStartLo = loDb.prefix(max(1, startWinEnd)).max() ?? loDb[0]
+    var plateauIndices: [Int] = []
+    for i in 0..<startWinEnd where loDb[i] >= maxStartLo - 2.5 {
+        plateauIndices.append(i)
+    }
+    let settledTone0Tilt = plateauIndices.isEmpty ? initTilt : percentileVal(plateauIndices.map { tiltDb[$0] }, 0.75)
+    let settledTone0Lo   = plateauIndices.isEmpty ? maxStartLo : medianVal(plateauIndices.map { loDb[$0] })
+    let settledTime      = plateauIndices.isEmpty ? times[0] : times[plateauIndices[plateauIndices.count / 2]]
+    let tone0StartOk     = settledTone0Tilt < -32.0
+
+    var tone0Deltas: [Double] = []
+    let searchStart = (plateauIndices.last ?? 0) + 1
+    if searchStart < minIdx {
+        for i in searchStart..<minIdx {
+            let loDrop = settledTone0Lo - loDb[i]
+            // Measure when 150-450 Hz drops by 5..10 dB while 1.5-3.5 kHz stays > 25 dB above ADC noise floor!
+            if loDrop >= 5.0 && loDrop <= 10.5 && hiDb[i] > minHiFloor + 25.0 {
+                let dt = max(0.0, times[i] - settledTime)
+                let decayComp = min(2.2, 1.4 * dt)
+                tone0Deltas.append((tiltDb[i] - settledTone0Tilt) + decayComp)
+            }
+        }
+    }
+    let tone0Delta = medianVal(tone0Deltas)
+
     let wiring: String
-    if trebleRet > -2.5 {
-        wiring = "Treble-Bleed Circuit"
-    } else if trebleRet >= -8.5 {
-        wiring = "1950s-Style Wiring"
+    if tone10Ok {
+        if trebleRet >= -2.2 {
+            wiring = "Treble-Bleed Circuit"
+        } else if trebleRet >= -8.5 {
+            wiring = "1950s-Style Wiring"
+        } else {
+            wiring = "Modern Standard Wiring"
+        }
     } else {
-        wiring = "Modern Standard Wiring"
+        // Tone=0 wiring topology separation ('50s jumps +3.5..+9 dB brighter; Modern stays -5..+1.8 dB flat/darker)
+        if tone0Delta >= 2.8 {
+            wiring = "1950s Vintage Wiring"
+        } else {
+            wiring = "Modern Standard Wiring"
+        }
     }
 
     var maxMutedWiperD2 = 1e-12
@@ -1444,13 +1773,16 @@ func analyzePotStep(_ x: [Float]) -> PotAnalysis {
 
     return PotAnalysis(
         startPeakDb: startPk,
-        startTiltDb: initTilt,
-        tone10Valid: toneOk,
+        startTiltDb: tone10Ok ? initTilt : settledTone0Tilt,
+        endReturnTiltDb: returnTilt,
+        tone10Valid: tone10Ok,
+        tone0StartValid: tone0StartOk,
         groundSealDbFS: minVal,
         totalRangeDb: startPk - minVal,
         postMinRiseDb: postRise,
         mutedWiperCrackleDbFS: 20.0 * log10(maxMutedWiperD2),
         trebleAtMinus6dB: trebleRet,
+        tone0RollbackTiltDeltaDb: tone0Delta,
         wiringType: wiring
     )
 }
@@ -1459,14 +1791,14 @@ struct MicrophonicsAnalysis {
     let tapCount: Int
     let treblePeakDb: Double
     let rhythmPeakDb: Double
-    let squealRatioDb: Double // (1.8 - 4.5 kHz) vs (150 - 900 Hz)
+    let squealRatioDb: Double
     let coverResHz: Double
     let decay20dBMs: Double
     let pitchedStringSustainDetected: Bool
 }
 
 func analyzeMicrophonicsStep(_ x: [Float], scaleLenM: Double) -> MicrophonicsAnalysis {
-    let hop = 240 // 5 ms
+    let hop = 240
     let nb = x.count / hop
     guard nb > 25 else {
         return MicrophonicsAnalysis(tapCount: 0, treblePeakDb: -120, rhythmPeakDb: -120, squealRatioDb: 0, coverResHz: 0, decay20dBMs: 0, pitchedStringSustainDetected: false)
@@ -1486,7 +1818,6 @@ func analyzeMicrophonicsStep(_ x: [Float], scaleLenM: Double) -> MicrophonicsAna
         } else { b += 1 }
     }
 
-    // Check if an unmuted open string rang out (> 0.60 s pitched string sustain whose 250..650 ms tail stays above -64 dBFS)
     var hasRingingOpenString = false
     let candNotes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.62, minFreq: 72.0, maxFreq: 420.0)
     for cn in candNotes where cn.durSec > 0.62 && cn.t60Energy > 1.2 {
@@ -1507,10 +1838,8 @@ func analyzeMicrophonicsStep(_ x: [Float], scaleLenM: Double) -> MicrophonicsAna
         return MicrophonicsAnalysis(tapCount: 0, treblePeakDb: -120, rhythmPeakDb: -120, squealRatioDb: 0, coverResHz: 0, decay20dBMs: 0, pitchedStringSustainDetected: hasRingingOpenString)
     }
 
-    // Focus squeal ratio on the primary intentional taps (up to strongest 8 taps) to exclude faint finger-lift noises
     let rankedTaps = taps.sorted { env[$0] > env[$1] }
     let coreTaps = Array(rankedTaps.prefix(8)).sorted()
-
     let half = max(1, coreTaps.count / 2)
     let first = coreTaps.prefix(half).map { env[$0] }.sorted()
     let second = coreTaps.suffix(coreTaps.count - half).map { env[$0] }.sorted()
@@ -1550,7 +1879,8 @@ func analyzeMicrophonicsStep(_ x: [Float], scaleLenM: Double) -> MicrophonicsAna
 }
 
 // ----------------------------------------------------------------------------
-// Pre-Onset-Subtracted Plucked Note Analyzer (Immune to Undamped Previous Strings)
+// Pre-Onset-Subtracted Plucked Note Analyzer (Upgrades #2 & #7: Clamped-End
+// Theil-Sen Dispersion on cleanSearchPsd + Wound Comb-Notch Deconvolution)
 // ----------------------------------------------------------------------------
 
 struct CapturedNote: Codable {
@@ -1569,12 +1899,12 @@ struct CapturedNote: Codable {
     let hiHarmDb: Double
     let buzzFlat: Double
     let warbleDb: Double
-    var targetSlot: Int? = nil       // stringIndex (0..5) or fret (1..14)
-    var centsOffset: Double? = nil   // intonation or nut hysteresis cents
+    var targetSlot: Int? = nil
+    var centsOffset: Double? = nil
 }
 
 func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70, minFreq: Double = 65.0, maxFreq: Double = 640.0) -> [CapturedNote] {
-    let hop = 1200 // 25 ms
+    let hop = 1200
     let nb = x.count / hop
     guard nb > 12 else { return [] }
     var env = [Double](repeating: -120, count: nb)
@@ -1611,7 +1941,7 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
 
         let psd = fft64k.psd(x[sSteady..<(sSteady + min(65536, e - sSteady))])
 
-        // Pre-onset background string carryover subtraction
+        // Pre-onset background string carryover subtraction (proven v4 32k pre-window + same-pitch re-pluck fallback)
         var cleanSearchPsd = psd
         if s >= 16384 {
             let preLen = min(32768, s - 600)
@@ -1629,96 +1959,175 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
             }
         }
 
-        var nf = 0.0
-        for k in Int(5200.0/df)...Int(6400.0/df) { nf += psd[k] }
-        nf /= Double(Int(6400.0/df) - Int(5200.0/df) + 1)
-
         let kLo = max(4, Int(minFreq / df)), kHi = min(cleanSearchPsd.count / 4 - 2, Int(maxFreq / df))
         guard kLo < kHi else { continue }
+
+        var rawBestSum = -1.0
+        for k in kLo...kHi {
+            let sRaw = psd[k] + 0.9 * psd[2*k] + 0.75 * psd[3*k] + 0.55 * psd[4*k]
+            if sRaw > rawBestSum { rawBestSum = sRaw }
+        }
+
+        var activePsd = cleanSearchPsd
         var bestK = kLo, bestSum = -1.0
         for k in kLo...kHi {
-            let sumH = cleanSearchPsd[k] + 0.9 * cleanSearchPsd[2*k] + 0.75 * cleanSearchPsd[3*k] + 0.55 * cleanSearchPsd[4*k]
+            let sumH = activePsd[k] + 0.9 * activePsd[2*k] + 0.75 * activePsd[3*k] + 0.55 * activePsd[4*k]
             if sumH > bestSum { bestSum = sumH; bestK = k }
         }
+        // Same-pitch re-pluck fallback (e.g. s9 12th-fret harmonic followed by 2 feather-light touches on the same string):
+        // if onset detection saw a >5 dB fresh pluck jump, yet pre-onset subtraction suppressed the entire spectrum because
+        // no DIFFERENT pitch appeared, analyze the fresh post-onset psd directly.
+        if rawBestSum > 0 && bestSum < rawBestSum * 0.06 {
+            activePsd = psd
+            bestK = kLo; bestSum = -1.0
+            for k in kLo...kHi {
+                let sumH = activePsd[k] + 0.9 * activePsd[2*k] + 0.75 * activePsd[3*k] + 0.55 * activePsd[4*k]
+                if sumH > bestSum { bestSum = sumH; bestK = k }
+            }
+        }
+
+        // Median high-frequency noise floor (immune to isolated upper harmonics on Fret 15-21 notes)
+        var nfBins: [Double] = []
+        let nfK0 = Int(6400.0 / df), nfK1 = Int(7900.0 / df)
+        nfBins.reserveCapacity((nfK1 - nfK0) / 4 + 2)
+        var nk = nfK0
+        while nk <= nfK1 { nfBins.append(activePsd[nk]); nk += 4 }
+        let nf = max(1e-26, medianVal(nfBins))
 
         let cand3 = bestK / 3
         if Double(cand3) * df >= minFreq {
             var pk1 = cand3
-            for k in max(3, cand3 - 3)...min(cleanSearchPsd.count - 4, cand3 + 3) { if cleanSearchPsd[k] > cleanSearchPsd[pk1] { pk1 = k } }
-            var pk2 = min(cleanSearchPsd.count - 4, 2 * pk1)
-            for k in max(3, 2 * pk1 - 4)...min(cleanSearchPsd.count - 4, 2 * pk1 + 4) { if cleanSearchPsd[k] > cleanSearchPsd[pk2] { pk2 = k } }
-            if cleanSearchPsd[pk1] > nf * 50.0 && cleanSearchPsd[pk2] > nf * 50.0 && cleanSearchPsd[pk1] > cleanSearchPsd[bestK] * 0.04 && cleanSearchPsd[pk2] > cleanSearchPsd[bestK] * 0.04 {
+            for k in max(3, cand3 - 3)...min(activePsd.count - 4, cand3 + 3) { if activePsd[k] > activePsd[pk1] { pk1 = k } }
+            var pk2 = min(activePsd.count - 4, 2 * pk1)
+            for k in max(3, 2 * pk1 - 4)...min(activePsd.count - 4, 2 * pk1 + 4) { if activePsd[k] > activePsd[pk2] { pk2 = k } }
+            if activePsd[pk1] > nf * 45.0 && activePsd[pk2] > nf * 45.0 && activePsd[pk1] > activePsd[bestK] * 0.04 && activePsd[pk2] > activePsd[bestK] * 0.04 {
                 bestK = pk1
             }
         }
         let cand2 = bestK / 2
         if Double(cand2) * df >= minFreq && bestK != cand3 {
             var pk1 = cand2
-            for k in max(3, cand2 - 3)...min(cleanSearchPsd.count - 4, cand2 + 3) { if cleanSearchPsd[k] > cleanSearchPsd[pk1] { pk1 = k } }
-            var pk3 = min(cleanSearchPsd.count - 4, 3 * pk1)
-            for k in max(3, 3 * pk1 - 5)...min(cleanSearchPsd.count - 4, 3 * pk1 + 5) { if cleanSearchPsd[k] > cleanSearchPsd[pk3] { pk3 = k } }
-            if cleanSearchPsd[pk1] > nf * 40.0 && cleanSearchPsd[pk3] > nf * 40.0 && cleanSearchPsd[pk1] > cleanSearchPsd[bestK] * 0.015 && (cleanSearchPsd[pk1] + cleanSearchPsd[pk3]) > cleanSearchPsd[bestK] * 0.04 {
+            for k in max(3, cand2 - 3)...min(activePsd.count - 4, cand2 + 3) { if activePsd[k] > activePsd[pk1] { pk1 = k } }
+            var pk3 = min(activePsd.count - 4, 3 * pk1)
+            for k in max(3, 3 * pk1 - 5)...min(activePsd.count - 4, 3 * pk1 + 5) { if activePsd[k] > activePsd[pk3] { pk3 = k } }
+            if activePsd[pk1] > nf * 35.0 && activePsd[pk3] > nf * 35.0 && activePsd[pk1] > activePsd[bestK] * 0.015 && (activePsd[pk1] + activePsd[pk3]) > activePsd[bestK] * 0.04 {
                 bestK = pk1
             }
         }
         let roughF1 = Double(bestK) * df
 
+        // Upgrade #2: Extract harmonic partial peaks pF[n] directly from pre-onset-subtracted activePsd!
         var pN: [Double] = [], pF: [Double] = [], pP: [Double] = []
-        for n in 1...14 {
+        for n in 1...12 {
             let expF = Double(n) * roughF1 * sqrt(1.0 + 3.5e-5 * Double(n * n))
-            if expF > 7800.0 { break }
+            if expF > 8200.0 { break }
             let sb = max(4, Int(round(expF * 0.020 / df)))
             let kc = Int(round(expF / df))
             var pk = max(2, kc - sb)
-            for k in max(2, kc - sb)...min(psd.count - 3, kc + sb) { if psd[k] > psd[pk] { pk = k } }
-            if psd[pk] > nf * 30.0 {
-                let yL = log(max(psd[pk - 1], 1e-28)), yC = log(max(psd[pk], 1e-28)), yR = log(max(psd[pk + 1], 1e-28))
-                let den = yL - 2.0 * yC + yR
-                let d = abs(den) > 1e-12 ? max(-0.5, min(0.5, 0.5 * (yL - yR) / den)) : 0.0
-                pN.append(Double(n)); pF.append((Double(pk) + d) * df); pP.append(psd[pk])
+            for k in max(2, kc - sb)...min(activePsd.count - 3, kc + sb) {
+                if activePsd[k] > activePsd[pk] { pk = k }
+            }
+            if activePsd[pk] > nf * 25.0 {
+                // Exact Grandke Hann-window mainlobe interpolator: |W(1-d)| / |W(-d)| = (1+d)/(2-d) => d = (2r - 1)/(r + 1)
+                let aL = sqrt(max(activePsd[pk - 1], 1e-28))
+                let aC = sqrt(max(activePsd[pk], 1e-28))
+                let aR = sqrt(max(activePsd[pk + 1], 1e-28))
+                let r = max(aL, aR) / max(aC, 1e-14)
+                let dMag = max(0.0, min(0.5, (2.0 * r - 1.0) / (r + 1.0)))
+                let d = (aR >= aL) ? dMag : -dMag
+                pN.append(Double(n))
+                pF.append((Double(pk) + d) * df)
+                pP.append(activePsd[pk])
             }
         }
         guard pN.count >= 2 else { continue }
 
-        var sw = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0, cntFit = 0
-        for i in 0..<pN.count where pN[i] <= 10.0 {
-            let n = pN[i], fn = pF[i]
-            let xv = n * n, yv = (fn / n) * (fn / n)
-            let w = log10(max(10.0, pP[i] / max(nf, 1e-28)))
-            sw += w; sx += w * xv; sy += w * yv; sxx += w * xv * xv; sxy += w * xv * yv
-            cntFit += 1
-        }
         var f1Exact = pF[0] / pN[0]
+        if pN[0] == 1.0 && pP[0] > nf * 400.0 { f1Exact = pF[0] }
+
+        // Upgrade #2: Theil-Sen pairwise median slope across (i < j, n <= 10) where slope > 0
+        var slopes: [Double] = []
+        for i in 0..<pN.count where pN[i] <= 10.0 {
+            for j in (i + 1)..<pN.count where pN[j] <= 10.0 {
+                let xi = pN[i] * pN[i], xj = pN[j] * pN[j]
+                let yi = (pF[i] / pN[i]) * (pF[i] / pN[i])
+                let yj = (pF[j] / pN[j]) * (pF[j] / pN[j])
+                let sl = (yj - yi) / (xj - xi)
+                if sl > 0.0 { slopes.append(sl) }
+            }
+        }
         var bEst = 2.0e-5
-        let det = sw * sxx - sx * sx
-        if cntFit >= 4 && det > 1e-9 {
-            let A = (sxx * sy - sx * sxy) / det
-            let C = (sw * sxy - sx * sy) / det
-            if A > 500.0 {
-                let bRaw = C / A
-                if bRaw > 1e-6 && bRaw < 1.5e-3 {
-                    bEst = bRaw
-                    f1Exact = sqrt(A) * sqrt(1.0 + bEst)
+        if !slopes.isEmpty {
+            let medSlope = medianVal(slopes)
+            bEst = min(1.5e-3, max(1.0e-6, medSlope / (f1Exact * f1Exact)))
+            if pN[0] != 1.0 || pP[0] <= nf * 400.0 {
+                // Anchor f1 from median intercept y_i - medSlope * x_i
+                var intercepts: [Double] = []
+                for i in 0..<pN.count where pN[i] <= 10.0 {
+                    let yi = (pF[i] / pN[i]) * (pF[i] / pN[i])
+                    intercepts.append(yi - medSlope * pN[i] * pN[i])
+                }
+                let medA = medianVal(intercepts)
+                if medA > 400.0 {
+                    f1Exact = sqrt(medA) * sqrt(1.0 + bEst)
                 }
             }
         }
-        if pN[0] == 1.0 && pP[0] > nf * 500.0 { f1Exact = pF[0] }
 
         let midi = Int(round(69.0 + 12.0 * log2(f1Exact / 440.0)))
-        let dMeters = (8.0 * f1Exact * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * max(bEst, 1e-7) / 200.0e9)
-        let dMils = (dMeters / 0.0254) * 1000.0
+        // Plated high-carbon music wire Es = 210 GPa, rho = 7850 kg/m^3, Fletcher clamped-end boundary factor 0.95
+        let dMeters = (8.0 * f1Exact * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * max(bEst, 1e-7) / 210.0e9)
+        let dMils = (dMeters / 0.0254) * 1000.0 * 0.95
 
+        // Upgrade #7: Pluck-position (u0 = x0 / L in [0.07, 0.28]) comb-notch deconvolution on wound strings (f1 < 175 Hz)
         var loH = 1e-26, hiH = 1e-26
-        for i in 0..<pN.count {
-            if pN[i] <= 3.0 { loH += pP[i] }
-            else if pN[i] >= 6.0 && pN[i] <= 12.0 { hiH += pP[i] }
+        if f1Exact < 175.0 && pN.count >= 4 {
+            var bestU = 0.14
+            var bestVar = 1e18
+            for uStep in 7...28 {
+                let u = Double(uStep) * 0.01
+                var xs: [Double] = [], ys: [Double] = []
+                for i in 0..<pN.count where pN[i] <= 10.0 {
+                    let s2 = max(0.14, pow(sin(Double.pi * pN[i] * u), 2))
+                    xs.append(pN[i])
+                    ys.append(log(max(pP[i], 1e-28)) - log(s2))
+                }
+                if xs.count >= 4 {
+                    let mx = xs.reduce(0, +) / Double(xs.count)
+                    let my = ys.reduce(0, +) / Double(ys.count)
+                    var num = 0.0, den = 0.0
+                    for k in 0..<xs.count {
+                        num += (xs[k] - mx) * (ys[k] - my)
+                        den += (xs[k] - mx) * (xs[k] - mx)
+                    }
+                    let sl = den > 1e-9 ? (num / den) : 0.0
+                    var rv = 0.0
+                    for k in 0..<xs.count {
+                        let r = ys[k] - (my + sl * (xs[k] - mx))
+                        rv += r * r
+                    }
+                    if rv < bestVar { bestVar = rv; bestU = u }
+                }
+            }
+            for i in 0..<pN.count {
+                let combGain = max(0.14, pow(sin(Double.pi * pN[i] * bestU), 2)) / 0.5
+                let pDeconv = pP[i] / combGain
+                if pN[i] <= 3.0 { loH += pDeconv }
+                else if pN[i] >= 6.0 && pN[i] <= 12.0 { hiH += pDeconv }
+            }
+        } else {
+            for i in 0..<pN.count {
+                if pN[i] <= 3.0 { loH += pP[i] }
+                else if pN[i] >= 6.0 && pN[i] <= 12.0 { hiH += pP[i] }
+            }
         }
         let hiDb = 10.0 * log10(hiH / loH)
 
         var sqI = 0.0
         let i0 = s + Int(0.04 * TARGET_SR), i1 = min(e, s + Int(0.18 * TARGET_SR))
         for i in i0..<i1 { let v = Double(x[i]); sqI += v * v }
-        let rmsInit = 10.0 * log10(max(sqI / Double(max(1, i1 - i0)), 1e-26))
+        let noteLinPwr = max(sqI / Double(max(1, i1 - i0)), 1e-26)
+        let rmsInit = 10.0 * log10(noteLinPwr)
 
         var buzzF = 0.0
         if s + Int(0.035 * TARGET_SR) + 4096 <= e {
@@ -1728,7 +2137,11 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
             for k in Int(2500.0/df4)...Int(7500.0/df4) {
                 let v = max(pb[k], 1e-28); sL += log(v); sV += v; cB += 1
             }
-            buzzF = exp(sL / Double(cB)) / (sV / Double(cB))
+            let rawFlat = exp(sL / Double(cB)) / (sV / Double(cB))
+            // Gate against silent ADC thermal white noise when 2.5-7.5 kHz band is >40 dB below the plucked note
+            let hfBandPwr = sV * df4
+            let hfGate = min(1.0, hfBandPwr / max(1e-26, noteLinPwr * 1.0e-4))
+            buzzF = rawFlat * hfGate
         }
 
         let step = 1200, win = 2400
@@ -1771,6 +2184,15 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         let aEff = max(0.15, -sl)
         let t60E = 6.907755 / aEff
 
+        var mxR = -99.0, mnR = 99.0
+        let ic = (syL - sl * st) / swT
+        for i in 0..<min(35, ts.count) {
+            let rDb = 8.68589 * (log(max(amps[i], 1e-12)) - (ic + sl * ts[i]))
+            if rDb > mxR { mxR = rDb }
+            if rDb < mnR { mnR = rDb }
+        }
+        let warbleSpanDb = max(0.0, mxR - mnR)
+
         let lag = min(4, max(1, ts.count / 5))
         let dtL = Double(lag * step) / TARGET_SR
         var h00 = 0.0, h11 = 0.0, h01r = 0.0, h01i = 0.0, b0r = 0.0, b0i = 0.0, b1r = 0.0, b1i = 0.0
@@ -1783,7 +2205,8 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         }
         var aFast = aEff, polHz = 0.0
         let dH = h00 * h11 - (h01r*h01r + h01i*h01i)
-        if dH > 1e-18 {
+        let relDet = dH / max(1e-30, h00 * h11)
+        if dH > 1e-18 && relDet > 1.2e-3 && warbleSpanDb > 0.45 {
             let p0r = (h11*b0r - (h01r*b1r - h01i*b1i))/dH
             let p0i = (h11*b0i - (h01r*b1i + h01i*b1r))/dH
             let p1r = (-(h01r*b0r + h01i*b0i) + h00*b1r)/dH
@@ -1803,14 +2226,6 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         }
         let t60F = 6.907755 / max(0.15, aFast)
         let eta = 2.20 / (f1Exact * t60E)
-
-        var mxR = -99.0, mnR = 99.0
-        let ic = (syL - sl * st) / swT
-        for i in 0..<min(35, ts.count) {
-            let rDb = 8.68589 * (log(max(amps[i], 1e-12)) - (ic + sl * ts[i]))
-            if rDb > mxR { mxR = rDb }
-            if rDb < mnR { mnR = rDb }
-        }
         notes.append(CapturedNote(
             onsetSec: roundTo(Double(s)/TARGET_SR, 2),
             durSec: roundTo(Double(e - s)/TARGET_SR, 2),
@@ -1826,7 +2241,7 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
             polBeatHz: roundTo(polHz, 2),
             hiHarmDb: roundTo(hiDb, 1),
             buzzFlat: roundTo(buzzF, 5),
-            warbleDb: roundTo(max(0, mxR - mnR), 2)
+            warbleDb: roundTo(warbleSpanDb, 2)
         ))
     }
     return notes
@@ -1836,55 +2251,8 @@ func noteQualityScore(_ n: CapturedNote) -> Double {
     return (n.rmsDb + 90.0) + 2.5 * min(n.t60Energy, 14.0) + 5.0 * min(n.durSec, 3.0)
 }
 
-// Pluck-attack whitened spectral corner fallback (when 1f_muted_pick_scrape is absent in legacy sessions)
-func estimatePluckImpulseRollOff(_ wavPaths: [String]) -> Double {
-    let df = TARGET_SR / 4096.0
-    var acc = [Double](repeating: 0, count: 2048)
-    var count = 0
-    for path in wavPaths {
-        let x = loadWavFloat32(path)
-        let hop = 600
-        let nb = x.count / hop
-        guard nb > 10 else { continue }
-        var env = [Double](repeating: -120, count: nb)
-        for b in 0..<nb {
-            var sq = 0.0
-            for i in 0..<hop { let v = Double(x[b * hop + i]); sq += v * v }
-            env[b] = 10.0 * log10(max(sq / Double(hop), 1e-26))
-        }
-        var b = 2
-        while b < nb - 12 {
-            if env[b] > -64.0 && (env[b] - min(env[b - 1], env[b - 2])) > 6.5 {
-                let s = max(0, (b - 1) * hop)
-                if s + 4096 <= x.count {
-                    let p = fft4k.psd(x[s..<(s + 4096)])
-                    var refE = 0.0
-                    for k in Int(500.0/df)...Int(1500.0/df) { refE += p[k] }
-                    if refE > 1e-18 {
-                        for k in 1..<2048 { acc[k] += p[k] / refE }
-                        count += 1
-                    }
-                }
-                b += 30
-            } else { b += 1 }
-        }
-    }
-    guard count > 0 else { return 0 }
-    var whitenedDb = [Double](repeating: -120, count: 2048)
-    for k in 2..<2048 {
-        let f = Double(k) * df
-        let val = (acc[k] / Double(count)) * (f / 1000.0) * (f / 1000.0)
-        whitenedDb[k] = 10.0 * log10(max(val, 1e-24))
-    }
-    var sm = whitenedDb
-    let hs = 12
-    for k in (hs + 2)..<(2048 - hs - 2) {
-        var s = 0.0; for j in -hs...hs { s += whitenedDb[k + j] }
-        sm[k] = s / Double(2 * hs + 1)
-    }
-    var bestK = Int(1500.0 / df)
-    for k in Int(1500.0 / df)...Int(5200.0 / df) { if sm[k] > sm[bestK] { bestK = k } }
-    return Double(bestK) * df
+func modalVibrationCyclesQ(_ n: CapturedNote) -> Double {
+    return (Double.pi * n.f1 * n.t60Energy) / 6.907755
 }
 
 // ============================================================================
@@ -1992,11 +2360,68 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
 
     switch canonical {
     // ------------------------------------------------------------------------
-    // 1A..1E: Quiet Electrical & Shielding Steps
+    // v2 Step 1: Combined Hands-Off (0.2..3.3s) -> Palm-On (4.1..7.3s) Shielding
+    // ------------------------------------------------------------------------
+    case "s1_shielding_safety":
+        guard x.count >= Int(6.2 * TARGET_SR) else {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0, errorCode: "CLIP_TOO_SHORT", retryPrompt: "Shielding scan ended early—let the full 7.5-second scan complete (hands off first, then palm on strings).", metricsPreview: [:], summaryText: "Clip shorter than 6.2s", capturedNotes: [])
+        }
+        let off0 = Int(0.20 * TARGET_SR), off1 = min(x.count, Int(3.30 * TARGET_SR))
+        let on0  = Int(4.10 * TARGET_SR), on1  = min(x.count, Int(7.30 * TARGET_SR))
+        let qOff = analyzeQuietStep(Array(x[off0..<off1]), minHz: 1800, maxHz: 5200, quietCeilDb: -86.0)
+        let qOn  = analyzeQuietStep(Array(x[on0..<on1]), minHz: 1800, maxHz: 5200, quietCeilDb: -86.0)
+        let touchBuzzDelta = qOn.buzz180_900Db - qOff.buzz180_900Db
+
+        let preview: [String: Double] = [
+            "handsOffFloorDb": roundTo(qOff.statFloorDb, 1),
+            "handsOnFloorDb": roundTo(qOn.statFloorDb, 1),
+            "hum60Db": roundTo(qOn.hum60Db, 1),
+            "touchBuzzDeltaDb": roundTo(touchBuzzDelta, 1),
+            "quietOffPct": roundTo(qOff.quietFramesPct, 1),
+            "quietOnPct": roundTo(qOn.quietFramesPct, 1)
+        ]
+
+        if qOff.quietFramesPct < 68.0 || qOn.quietFramesPct < 68.0 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 20.0,
+                errorCode: "QUIET_CONTAMINATED",
+                retryPrompt: "Strings rang out during the quiet scan—keep hands off for the first 3.5s, then rest your palm gently across all 6 strings without plucking them.",
+                metricsPreview: preview,
+                summaryText: "String vibration detected during quiet scan",
+                capturedNotes: []
+            )
+        }
+        if qOff.combinedMainsDb < qOn.combinedMainsDb - 0.5 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 25.0,
+                errorCode: "HANDSOFF_QUIETER_THAN_HANDSON",
+                retryPrompt: "First half measured quieter than second half—make sure BOTH hands are completely off the guitar during the first 3.5 seconds, then touch the strings.",
+                metricsPreview: preview,
+                summaryText: "Hands-off noise below hands-on baseline",
+                capturedNotes: []
+            )
+        }
+
+        context.step1aRef = QuietStepRef(statFloorDb: qOn.statFloorDb, hum60Db: qOn.hum60Db, buzz180_900Db: qOn.buzz180_900Db, combinedMainsDb: qOn.combinedMainsDb)
+        context.step1bRef = QuietStepRef(statFloorDb: qOff.statFloorDb, hum60Db: qOff.hum60Db, buzz180_900Db: qOff.buzz180_900Db, combinedMainsDb: qOff.combinedMainsDb)
+        let qScore = roundTo(max(15.0, (-qOn.statFloorDb - 75.0) * 1.8 - (qOn.frameStdDb + qOff.frameStdDb) * 2.0), 2)
+        let summary = String(format: "Hum %.1f dBFS • Touch buzz change %+.1f dB", qOn.hum60Db, touchBuzzDelta)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
+
+    // ------------------------------------------------------------------------
+    // Legacy v1 1A..1E: Quiet Electrical & Shielding Steps
     // ------------------------------------------------------------------------
     case "1a_treble_t10_muted", "1b_treble_handsoff", "1c_treble_t0_muted", "1d_rhythm_t10_muted", "1e_rhythm_t0_muted":
         let isTone0 = canonical.contains("_t0_")
-        let qa = analyzeQuietStep(x, minHz: isTone0 ? 220 : 1800, maxHz: isTone0 ? 750 : 5200)
+        let qa = analyzeQuietStep(x, minHz: isTone0 ? 255 : 1800, maxHz: isTone0 ? 750 : 5200)
         var preview: [String: Double] = [
             "statFloorDb": roundTo(qa.statFloorDb, 1),
             "hum60Db": roundTo(qa.hum60Db, 1),
@@ -2011,104 +2436,156 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 : "Strings rang out during the quiet scan—rest your palm flat across all 6 strings without bumping them."
             return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: max(1.0, qa.quietFramesPct * 0.3), errorCode: "QUIET_CONTAMINATED", retryPrompt: msg, metricsPreview: preview, summaryText: "Transient noise detected (\(Int(qa.quietFramesPct))% quiet frames)", capturedNotes: [])
         }
-
         if canonical == "1a_treble_t10_muted" {
             context.step1aRef = QuietStepRef(statFloorDb: qa.statFloorDb, hum60Db: qa.hum60Db, buzz180_900Db: qa.buzz180_900Db, combinedMainsDb: qa.combinedMainsDb)
         }
-
         if canonical == "1b_treble_handsoff", let ref1a = context.step1aRef {
             let touchDelta = ref1a.buzz180_900Db - qa.buzz180_900Db
             preview["touchBuzzDeltaDb"] = roundTo(touchDelta, 1)
             if qa.combinedMainsDb < ref1a.combinedMainsDb - 0.5 {
-                return StepValidationResult(
-                    ok: true,
-                    step: canonical,
-                    wavPath: wavPath,
-                    valid: false,
-                    qualityScore: 25.0,
-                    errorCode: "HANDSOFF_QUIETER_THAN_HANDSON",
-                    retryPrompt: "Hands-off noise measured quieter than hands-on—take both hands completely off the strings and metal hardware.",
-                    metricsPreview: preview,
-                    summaryText: "Hands-off mains noise dropped below 1A baseline",
-                    capturedNotes: []
-                )
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 25.0, errorCode: "HANDSOFF_QUIETER_THAN_HANDSON", retryPrompt: "Hands-off noise measured quieter than hands-on—take both hands completely off the strings and metal hardware.", metricsPreview: preview, summaryText: "Hands-off mains noise dropped below 1A baseline", capturedNotes: [])
             }
         }
-
         let qScore = roundTo(max(10.0, (-qa.statFloorDb - 75.0) * 1.8 - qa.frameStdDb * 3.5), 2)
-        let summary = String(format: "Noise floor %.1f dBFS • 60 Hz hum %.1f dBFS", qa.statFloorDb, qa.hum60Db)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "Noise floor %.1f dBFS • 60 Hz hum %.1f dBFS", qa.statFloorDb, qa.hum60Db), capturedNotes: [])
 
     // ------------------------------------------------------------------------
-    // 1F: Broadband Muted Pick-Scrape Pickup Cutoff Step
+    // v2 Step 2: Dual Tone=10 / Tone=0 Muted Pick-Scrape Resonance Ratio
     // ------------------------------------------------------------------------
-    case "1f_muted_pick_scrape":
-        let ps = analyzeMutedPickScrape(x)
+    case "s2_pickup_scrape_t10_t0":
+        let ds = analyzeDualTonePickScrape(x)
         let preview: [String: Double] = [
-            "scrapeCount": Double(ps.scrapeCount),
-            "peakRmsDb": roundTo(ps.peakRmsDb, 1),
-            "medianDecaySec": roundTo(ps.medianDecaySec, 2),
-            "spectralTiltDb": roundTo(ps.spectralTiltDb, 1),
-            "trebleCutoffHz": roundTo(ps.trebleCutoffHz, 0),
-            "rhythmCutoffHz": roundTo(ps.rhythmCutoffHz, 0)
+            "totalScrapes": Double(ds.totalScrapes),
+            "t10ScrapeCount": Double(ds.t10ScrapeCount),
+            "t0ScrapeCount": Double(ds.t0ScrapeCount),
+            "loadedF0Hz": roundTo(ds.loadedF0Hz, 0),
+            "womanToneHz": roundTo(ds.womanToneHz, 0),
+            "medianDecaySec": roundTo(ds.medianDecaySec, 2)
         ]
-        if ps.scrapeCount < 4 || ps.peakRmsDb < -55.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(ps.scrapeCount) * 10.0, errorCode: "TOO_FEW_SCRAPES", retryPrompt: "Only detected \(ps.scrapeCount) muted pick scrapes—hold the strings damped at the neck and brush your pick briskly across all 6 muted strings at least 4 times.", metricsPreview: preview, summaryText: "Insufficient muted pick scrapes", capturedNotes: [])
+        if ds.medianDecaySec >= 0.38 && ds.totalScrapes >= 2 {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "STRINGS_NOT_MUTED", retryPrompt: "Open strings rang out—hold all 4 fretting fingers flat across the strings so each pick brush dies out immediately.", metricsPreview: preview, summaryText: "Strings rang during muted pick scrape", capturedNotes: [])
         }
-        if ps.peakRmsDb > -18.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 25.0, errorCode: "SCRAPE_CLIPPING", retryPrompt: "Pick scrape was too hot—brush lightly across the muted strings without clipping your interface.", metricsPreview: preview, summaryText: "Scrape level above -18 dBFS", capturedNotes: [])
-        }
-        if ps.medianDecaySec >= 0.35 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 30.0, errorCode: "STRINGS_NOT_MUTED", retryPrompt: "Open strings rang out—hold all 4 fretting fingers flat across the strings so each pick click dies out immediately.", metricsPreview: preview, summaryText: "Sustained pitch detected during muted scrape", capturedNotes: [])
-        }
-        if ps.spectralTiltDb <= -32.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "TONE_ROLLED_DOWN", retryPrompt: "Looks like a Tone knob is rolled down—turn all Tone and Volume knobs up to 10 before scraping.", metricsPreview: preview, summaryText: "Tone=10 check failed (\(roundTo(ps.spectralTiltDb, 1)) dB)", capturedNotes: [])
-        }
-        let qScore = roundTo(100.0 + Double(min(10, ps.scrapeCount)) * 6.0 + max(0.0, ps.spectralTiltDb + 32.0), 2)
-        let summary = String(format: "Loaded pickup roll-off %.0f Hz (%@) / %.0f Hz (%@)", ps.trebleCutoffHz, trebleLbl, ps.rhythmCutoffHz, rhythmLbl)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
-
-    // ------------------------------------------------------------------------
-    // 2A: Toggle Switch Contact Audit
-    // ------------------------------------------------------------------------
-    case "2a_toggle_switch_drycircuit":
-        let sw = analyzeToggleSwitchStep(x)
-        let preview: [String: Double] = [
-            "initChordRmsDb": roundTo(sw.initChordRmsDb, 1),
-            "validTransitions": Double(sw.validSpectralFlips),
-            "leafTransitions": Double(sw.leafTransitions),
-            "medianChatterMs": roundTo(sw.medianActiveChatterMs, 2),
-            "severeDropouts": Double(sw.severeDropouts)
-        ]
-        if sw.initChordRmsDb < -58.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 10.0, errorCode: "CHORD_TOO_QUIET", retryPrompt: "Open chord was too faint—strum all 6 open strings softly once and flip the pickup switch 5 times while they ring.", metricsPreview: preview, summaryText: "Chord below -58 dBFS", capturedNotes: [])
-        }
-        if sw.initChordRmsDb > -24.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "CHORD_TOO_LOUD", retryPrompt: "Strummed a bit too hard—strum a gentle open chord so we test switch contact tarnish at low signal voltage.", metricsPreview: preview, summaryText: "Chord above -24 dBFS", capturedNotes: [])
-        }
-        let nFlips = sw.hasAlternatingPolarity ? sw.validSpectralFlips : min(2, sw.validSpectralFlips)
-        if nFlips < 5 {
+        if ds.t10ScrapeCount >= 3 && ds.t0ScrapeCount < 3 {
             return StepValidationResult(
                 ok: true,
                 step: canonical,
                 wavPath: wavPath,
                 valid: false,
-                qualityScore: Double(nFlips) * 15.0,
-                errorCode: "TOO_FEW_SWITCH_FLIPS",
-                retryPrompt: "I only detected \(nFlips) switch flips—let a soft open chord ring and flip \(rhythmLbl) to \(trebleLbl) 5 times.",
+                qualityScore: 45.0,
+                errorCode: "MISSING_TONE0_SCRAPES",
+                retryPrompt: "Caught the Tone-10 scrapes—remember to roll \(trebleLbl) Tone down to 0 for the second 4 scrapes.",
                 metricsPreview: preview,
-                summaryText: "Detected \(nFlips)/5 switch transitions",
+                summaryText: "Captured \(ds.t10ScrapeCount) Tone-10 scrapes, \(ds.t0ScrapeCount) Tone-0 scrapes",
                 capturedNotes: []
             )
         }
-        let qScore = roundTo(Double(sw.validSpectralFlips) * 15.0 + sw.chordSnrDb, 2)
-        let summary = String(format: "%d flips • %.2f ms contact bounce • %d dropouts", sw.validSpectralFlips, sw.medianActiveChatterMs, sw.severeDropouts)
+        if ds.t0ScrapeCount >= 3 && ds.t10ScrapeCount < 3 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 45.0,
+                errorCode: "MISSING_TONE10_SCRAPES",
+                retryPrompt: "Tone started at 0—turn \(trebleLbl) Tone up to 10 for the first 4 muted scrapes, then roll Tone to 0 for 4 more.",
+                metricsPreview: preview,
+                summaryText: "Tone=10 scrapes missing at start",
+                capturedNotes: []
+            )
+        }
+        if ds.t10ScrapeCount < 3 || ds.t0ScrapeCount < 3 || ds.peakRmsDb < -56.0 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: Double(ds.totalScrapes) * 8.0,
+                errorCode: "TOO_FEW_SCRAPES",
+                retryPrompt: "Only caught \(ds.t10ScrapeCount) Tone-10 and \(ds.t0ScrapeCount) Tone-0 scrapes—brush briskly across all 6 muted strings 4 times at Tone 10, then 4 times at Tone 0.",
+                metricsPreview: preview,
+                summaryText: "Insufficient Tone-10 / Tone-0 scrapes",
+                capturedNotes: []
+            )
+        }
+        let qScore = roundTo(110.0 + Double(min(10, ds.totalScrapes)) * 5.0 + max(0.0, ds.t10TiltDb - ds.t0TiltDb), 2)
+        let summary = String(format: "Loaded f0 %.2f kHz • Woman-Tone Peak %.0f Hz", ds.loadedF0Hz / 1000.0, ds.womanToneHz)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
+
+    // Legacy 1F single-tone muted scrape
+    case "1f_muted_pick_scrape":
+        let ds = analyzeDualTonePickScrape(x)
+        let preview: [String: Double] = ["scrapeCount": Double(ds.totalScrapes), "loadedF0Hz": roundTo(ds.loadedF0Hz, 0)]
+        if ds.t10ScrapeCount < 4 {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "TOO_FEW_SCRAPES", retryPrompt: "Brush briskly across all 6 muted strings at least 4 times with Tone at 10.", metricsPreview: preview, summaryText: "Insufficient Tone=10 scrapes", capturedNotes: [])
+        }
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: 120.0, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "Loaded roll-off %.0f Hz", ds.loadedF0Hz), capturedNotes: [])
+
+    // ------------------------------------------------------------------------
+    // v2 Step 3: '50s vs. Modern Wiring (Tone = 0 Vol Sweep) + Treble Pot Health
+    // ------------------------------------------------------------------------
+    case "s3_treble_wiring_and_pot":
+        let pot = analyzePotStep(x)
+        let preview: [String: Double] = [
+            "startTiltDb": roundTo(pot.startTiltDb, 1),
+            "tone0RollbackTiltDeltaDb": roundTo(pot.tone0RollbackTiltDeltaDb, 2),
+            "groundSealDbFS": roundTo(pot.groundSealDbFS, 1),
+            "totalRangeDb": roundTo(pot.totalRangeDb, 1),
+            "postMinRiseDb": roundTo(pot.postMinRiseDb, 1),
+            "wiperCrackleDbFS": roundTo(pot.mutedWiperCrackleDbFS, 1)
+        ]
+        if pot.startPeakDb < -66.0 {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 5.0, errorCode: "NO_CHORD_AT_START", retryPrompt: "Didn't catch the initial chord—keep \(trebleLbl) Tone at 0, strum open strings with Volume at 10, roll Volume to 0, then turn both knobs to 10.", metricsPreview: preview, summaryText: "No chord detected at start", capturedNotes: [])
+        }
+        if !pot.tone0StartValid {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 30.0,
+                errorCode: "TONE_NOT_AT_ZERO",
+                retryPrompt: "Keep \(trebleLbl) Tone at 0 at the start of this sweep so we can test '50s vs. Modern wiring.",
+                metricsPreview: preview,
+                summaryText: String(format: "Tone knob was not at 0 (start tilt %.1f dB)", pot.startTiltDb),
+                capturedNotes: []
+            )
+        }
+        if pot.groundSealDbFS >= -108.0 && pot.totalRangeDb < 48.0 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 40.0,
+                errorCode: "NO_VOLUME_SHUTOFF",
+                retryPrompt: "The guitar didn't mute at 0—make sure you're rolling the \(trebleLbl) Volume knob all the way down to 0.",
+                metricsPreview: preview,
+                summaryText: "Incomplete Volume=0 shutoff",
+                capturedNotes: []
+            )
+        }
+        if pot.postMinRiseDb < 14.0 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: 55.0,
+                errorCode: "NO_RETURN_TO_10",
+                retryPrompt: "Remember to turn BOTH \(trebleLbl) Volume and \(trebleLbl) Tone back up to 10 right after hitting 0.",
+                metricsPreview: preview,
+                summaryText: "Volume did not return to 10 after shutoff",
+                capturedNotes: []
+            )
+        }
+        let qScore = roundTo(110.0 + min(50.0, pot.totalRangeDb * 0.5), 2)
+        let summary = String(format: "%@ (Tone-0 rollback %+.1f dB) • Shutoff %.1f dBFS • Wiper %.1f dBFS", pot.wiringType, pot.tone0RollbackTiltDeltaDb, pot.groundSealDbFS, pot.mutedWiperCrackleDbFS)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
 
     // ------------------------------------------------------------------------
-    // 2B & 2C: Volume Pot Sweeps
+    // v2 Step 4 (alias 2C) & Legacy 2B: Tone=10 Volume Pot Sweeps & Treble-Bleed
     // ------------------------------------------------------------------------
-    case "2b_treble_vol_sweep", "2c_rhythm_vol_sweep":
+    case "s4_rhythm_pot_and_bleed", "2b_treble_vol_sweep":
         let pot = analyzePotStep(x)
         let preview: [String: Double] = [
             "startTiltDb": roundTo(pot.startTiltDb, 1),
@@ -2164,13 +2641,51 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             )
         }
         let qScore = roundTo(100.0 + min(50.0, pot.totalRangeDb * 0.5), 2)
-        let summary = String(format: "Shutoff %.1f dBFS • Wiper %.1f dBFS • %@ (%+.1f dB @ -6dB)", pot.groundSealDbFS, pot.mutedWiperCrackleDbFS, pot.wiringType, pot.trebleAtMinus6dB)
+        let bleedLabel = pot.trebleAtMinus6dB >= -2.2 ? "Treble-Bleed Cap Detected" : "No Treble-Bleed (\(String(format: "%+.1f dB", pot.trebleAtMinus6dB)) @ -6dB)"
+        let summary = String(format: "Shutoff %.1f dBFS • Wiper %.1f dBFS • %@", pot.groundSealDbFS, pot.mutedWiperCrackleDbFS, bleedLabel)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
 
     // ------------------------------------------------------------------------
-    // 3A: Pickup Cover Microphonics Tap
+    // v2 Step 5 (alias 2A): Toggle Switch Contact Audit
     // ------------------------------------------------------------------------
-    case "3a_microphonics_tap":
+    case "s5_toggle_switch":
+        let sw = analyzeToggleSwitchStep(x)
+        let preview: [String: Double] = [
+            "initChordRmsDb": roundTo(sw.initChordRmsDb, 1),
+            "validTransitions": Double(sw.validSpectralFlips),
+            "leafTransitions": Double(sw.leafTransitions),
+            "medianChatterMs": roundTo(sw.medianActiveChatterMs, 2),
+            "severeDropouts": Double(sw.severeDropouts)
+        ]
+        if sw.initChordRmsDb < -58.0 {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 10.0, errorCode: "CHORD_TOO_QUIET", retryPrompt: "Open chord was too faint—strum all 6 open strings softly once and flip the pickup switch 5 times while they ring.", metricsPreview: preview, summaryText: "Chord below -58 dBFS", capturedNotes: [])
+        }
+        if sw.initChordRmsDb > -24.0 {
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "CHORD_TOO_LOUD", retryPrompt: "Strummed a bit too hard—strum a gentle open chord so we test switch contact tarnish at low signal voltage.", metricsPreview: preview, summaryText: "Chord above -24 dBFS", capturedNotes: [])
+        }
+        let nFlips = sw.hasAlternatingPolarity ? sw.validSpectralFlips : min(2, sw.validSpectralFlips)
+        if nFlips < 5 {
+            return StepValidationResult(
+                ok: true,
+                step: canonical,
+                wavPath: wavPath,
+                valid: false,
+                qualityScore: Double(nFlips) * 15.0,
+                errorCode: "TOO_FEW_SWITCH_FLIPS",
+                retryPrompt: "I only detected \(nFlips) switch flips—let a soft open chord ring and flip \(rhythmLbl) to \(trebleLbl) 5 times.",
+                metricsPreview: preview,
+                summaryText: "Detected \(nFlips)/5 switch transitions",
+                capturedNotes: []
+            )
+        }
+        let qScore = roundTo(Double(sw.validSpectralFlips) * 15.0 + sw.chordSnrDb - Double(sw.severeDropouts) * 60.0, 2)
+        let summary = String(format: "%d flips • %.2f ms contact bounce • %d dropouts", sw.validSpectralFlips, sw.medianActiveChatterMs, sw.severeDropouts)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
+
+    // ------------------------------------------------------------------------
+    // v2 Step 6 (alias 3A): Pickup Cover Microphonics Tap
+    // ------------------------------------------------------------------------
+    case "s6_cover_microphonics":
         let mic = analyzeMicrophonicsStep(x, scaleLenM: scaleLenM)
         let preview: [String: Double] = [
             "tapCount": Double(mic.tapCount),
@@ -2211,9 +2726,9 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: [])
 
     // ------------------------------------------------------------------------
-    // 4A: Open Strings Baseline (6th -> 1st)
+    // v2 Step 7 (alias 4A): Open Strings Baseline (6th -> 1st)
     // ------------------------------------------------------------------------
-    case "4a_open_strings":
+    case "s7_open_strings":
         let rawNotes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.10, minFreq: 65.0, maxFreq: 390.0)
         let fit = fitOpenStringTuning(rawNotes)
         var verified: [CapturedNote] = []
@@ -2227,7 +2742,6 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
         }
 
-        // Verify strictly monotonically ascending f1 across captured slots
         var monotonic = true
         if verified.count >= 2 {
             for i in 1..<verified.count {
@@ -2235,10 +2749,11 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
         }
 
+        let plainSum = verified.filter { ($0.targetSlot ?? 0) >= 3 }.reduce(0.0) { $0 + $1.plainDiaMils }
         let preview: [String: Double] = [
             "stringsCaptured": Double(verified.count),
             "expectedStrings": 6.0,
-            "plainDiaSumMils": roundTo(verified.filter { ($0.targetSlot ?? 0) >= 3 }.reduce(0.0) { $0 + $1.plainDiaMils }, 1)
+            "plainDiaSumMils": roundTo(plainSum, 2)
         ]
 
         if verified.count == 6 && monotonic {
@@ -2259,26 +2774,25 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                     rmsDb: n.rmsDb
                 )
             }
+            let gaugeInfo = formatKnownGaugeSet(context.knownStringSet)?.label ?? classifyPlainGaugeSum(plainSum).label
             let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.25, 2)
             let names = verified.map { $0.name }.joined(separator: " ")
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names))", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names)) • \(gaugeInfo)", capturedNotes: verified)
         } else {
             let missedDesc = missedSlots.isEmpty ? "one or more strings" : formatMissedStrings(missedSlots)
             let prompt = verified.isEmpty
                 ? "Didn't catch distinct open strings—pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring 2 seconds."
                 : "Got \(verified.count) of 6 open strings—missed \(missedDesc); pluck each open string from 6th to 1st and let each ring 2 seconds."
-            let qScore = roundTo(Double(verified.count) * 18.0, 2)
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: qScore, errorCode: "INCOMPLETE_OPEN_STRINGS", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 open strings", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 18.0, 2), errorCode: "INCOMPLETE_OPEN_STRINGS", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 open strings", capturedNotes: verified)
         }
 
     // ------------------------------------------------------------------------
-    // 4B: Nut Pinching Post-Bend (Strings 4=D, 3=G, 2=B)
+    // v2 Step 8 (alias 4B): Nut Pinching Post-Bend (Strings 4=D, 3=G, 2=B)
     // ------------------------------------------------------------------------
-    case "4b_nut_binding_postbend":
+    case "s8_nut_postbend":
         let openRefs = context.openStrings ?? defaultOpenStrings()
-        let targetIndices = [2, 3, 4] // 4th (D), 3rd (G), 2nd (B)
+        let targetIndices = [2, 3, 4]
 
-        // 1) Detect short-window fretted/bent pitch activity (>= +2 semitones above open) per target string
         let df4 = TARGET_SR / 4096.0
         var earliestBendSec: [Int: Double] = [:]
         var bendFrameCounts: [Int: Int] = [2: 0, 3: 0, 4: 0]
@@ -2287,8 +2801,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let p = fft4k.psd(x[pos..<(pos + 4096)])
             var e = 0.0
             for k in 3..<Int(4200.0 / df4) { e += p[k] * df4 }
-            let db = 10.0 * log10(max(e, 1e-26))
-            if db > -66.0 {
+            if 10.0 * log10(max(e, 1e-26)) > -66.0 {
                 var bk = Int(120.0 / df4), bs = -1.0
                 for k in Int(120.0 / df4)...Int(450.0 / df4) {
                     let s = p[k] + 0.9 * p[2*k] + 0.7 * p[3*k] - 1.4 * p[k/2]
@@ -2297,7 +2810,6 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 let f = Double(bk) * df4
                 for sIdx in targetIndices {
                     let semi = 12.0 * log2(f / openRefs[sIdx].f1)
-                    // Fretted at Fret 3 (+3) and bent up (+4..+6.5)
                     if semi >= 2.0 && semi <= 6.6 {
                         bendFrameCounts[sIdx, default: 0] += 1
                         if bendFrameCounts[sIdx, default: 0] == 2 && earliestBendSec[sIdx] == nil {
@@ -2306,10 +2818,9 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                     }
                 }
             }
-            pos += 4800 // 0.10 s stride
+            pos += 4800
         }
 
-        // 2) Extract clean stationary notes (dur >= 0.80 s) and match post-bend open plucks within ±45 cents
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 380.0)
         var postBendOpenBySlot: [Int: CapturedNote] = [:]
         for var n in notes {
@@ -2319,7 +2830,6 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 if abs(cents) <= 45.0 {
                     n.targetSlot = sIdx
                     n.centsOffset = roundTo(cents, 2)
-                    // Keep the latest clean open pluck for that string
                     postBendOpenBySlot[sIdx] = n
                 }
             }
@@ -2336,68 +2846,36 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         if let bNote = postBendOpenBySlot[4] { preview["bNutCents"] = bNote.centsOffset ?? 0 }
 
         if bendsDetected < 2 {
-            return StepValidationResult(
-                ok: true,
-                step: canonical,
-                wavPath: wavPath,
-                valid: false,
-                qualityScore: 15.0,
-                errorCode: "NO_BENDS_DETECTED",
-                retryPrompt: "Didn't catch the Fret-3 bends—bend the D, G, and B strings up a full step at Fret 3, release, then pluck each open string cleanly.",
-                metricsPreview: preview,
-                summaryText: "Fewer than 2 string bends detected",
-                capturedNotes: verifiedOpens
-            )
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 15.0, errorCode: "NO_BENDS_DETECTED", retryPrompt: "Didn't catch the Fret-3 bends—bend the D, G, and B strings up a full step at Fret 3, release, then pluck each open string cleanly.", metricsPreview: preview, summaryText: "Fewer than 2 string bends detected", capturedNotes: verifiedOpens)
         }
-
         if verifiedOpens.count < 2 {
-            return StepValidationResult(
-                ok: true,
-                step: canonical,
-                wavPath: wavPath,
-                valid: false,
-                qualityScore: 25.0 + Double(verifiedOpens.count) * 20.0,
-                errorCode: "NO_POSTBEND_OPEN_PLUCKS",
-                retryPrompt: "I heard the bends, great—now remember to release each bend and pluck the OPEN string cleanly so I can measure nut return.",
-                metricsPreview: preview,
-                summaryText: "Bends detected (\(bendsDetected)) without post-bend open plucks (\(verifiedOpens.count)/3)",
-                capturedNotes: verifiedOpens
-            )
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 25.0 + Double(verifiedOpens.count) * 20.0, errorCode: "NO_POSTBEND_OPEN_PLUCKS", retryPrompt: "I heard the bends, great—now remember to release each bend and pluck the OPEN string cleanly so I can measure nut return.", metricsPreview: preview, summaryText: "Bends detected (\(bendsDetected)) without post-bend open plucks (\(verifiedOpens.count)/3)", capturedNotes: verifiedOpens)
         }
 
         let qScore = roundTo(100.0 + Double(verifiedOpens.count) * 25.0 + verifiedOpens.reduce(0.0) { $0 + min(3.0, $1.durSec) * 4.0 }, 2)
         let parts = verifiedOpens.map { n -> String in
-            let lbl = STRING_SHORT[n.targetSlot ?? 3]
-            return String(format: "%@ %+.1fc", lbl, n.centsOffset ?? 0)
+            String(format: "%@ %+.1fc", STRING_SHORT[n.targetSlot ?? 3], n.centsOffset ?? 0)
         }
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Post-bend nut return: " + parts.joined(separator: " • "), capturedNotes: verifiedOpens)
 
     // ------------------------------------------------------------------------
-    // 5A: Fret 1 All 6 Strings
+    // Legacy 5A: Fret 1 All 6 Strings
     // ------------------------------------------------------------------------
     case "5a_fret1_all6":
         let openRefs = context.openStrings ?? defaultOpenStrings()
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.75, minFreq: 68.0, maxFreq: 410.0)
-
         var openPluckCount = 0
         var fret1BySlot: [Int: CapturedNote] = [:]
 
         for var n in notes where n.rmsDb > -66.0 {
-            // Check if user accidentally plucked an open string
             var matchedOpen = false
             for s in 0..<6 {
-                let semi = 12.0 * log2(n.f1 / openRefs[s].f1)
-                if abs(semi) < 0.44 {
-                    openPluckCount += 1
-                    matchedOpen = true
-                    break
+                if abs(12.0 * log2(n.f1 / openRefs[s].f1)) < 0.44 {
+                    openPluckCount += 1; matchedOpen = true; break
                 }
             }
             if matchedOpen { continue }
-
-            // Match Fret 1 (allow up to +1.88 semitones above open for tall-nut / firm low-string Fret-1 press)
-            var bestSlot = -1
-            var bestDist = 99.0
+            var bestSlot = -1, bestDist = 99.0
             for s in 0..<6 {
                 let semi = 12.0 * log2(n.f1 / openRefs[s].f1)
                 if semi >= 0.55 && semi <= 1.88 {
@@ -2415,90 +2893,90 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 }
             }
         }
-
         let verified = (0..<6).compactMap { fret1BySlot[$0] }
         let missed = (0..<6).filter { fret1BySlot[$0] == nil }
-        let preview: [String: Double] = [
-            "fret1StringsCaptured": Double(verified.count),
-            "openPlucksDetected": Double(openPluckCount)
-        ]
+        let preview: [String: Double] = ["fret1StringsCaptured": Double(verified.count), "openPlucksDetected": Double(openPluckCount)]
 
         if openPluckCount >= 3 && verified.count <= 2 {
-            return StepValidationResult(
-                ok: true,
-                step: canonical,
-                wavPath: wavPath,
-                valid: false,
-                qualityScore: 5.0,
-                errorCode: "OPEN_STRINGS_INSTEAD_OF_FRET1",
-                retryPrompt: "Those were open strings—press down at Fret 1 on each string from 6th to 1st.",
-                metricsPreview: preview,
-                summaryText: "Open strings plucked instead of Fret 1",
-                capturedNotes: []
-            )
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 5.0, errorCode: "OPEN_STRINGS_INSTEAD_OF_FRET1", retryPrompt: "Those were open strings—press down at Fret 1 on each string from 6th to 1st.", metricsPreview: preview, summaryText: "Open strings plucked instead of Fret 1", capturedNotes: [])
         }
-
         if verified.count < 6 {
             let prompt = verified.isEmpty
                 ? "Didn't catch Fret-1 notes—press down behind the 1st fret and pluck each string from 6th to 1st."
                 : "Got \(verified.count) of 6 strings at Fret 1—missed \(formatMissedStrings(missed))."
-            let qScore = roundTo(Double(verified.count) * 16.0, 2)
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: qScore, errorCode: "INCOMPLETE_FRET1", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-1 strings", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 16.0, 2), errorCode: "INCOMPLETE_FRET1", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-1 strings", capturedNotes: verified)
         }
-
         let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.25, 2)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "All 6 Fret-1 strings captured cleanly", capturedNotes: verified)
 
     // ------------------------------------------------------------------------
-    // 5B: Fret 12 Intonation & Sustain (Supports Harmonic + Multi-Touch Protocol)
+    // v2 Step 9 (alias 5B): 12th-Fret Natural Harmonic + Multi-Touch Intonation
     // ------------------------------------------------------------------------
-    case "5b_fret12_all6":
+    case "s9_fret12_intonation":
         let openRefs = context.openStrings ?? defaultOpenStrings()
-        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.00, minFreq: 130.0, maxFreq: 860.0)
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 130.0, maxFreq: 860.0)
 
-        var touchesBySlot: [Int: [CapturedNote]] = [:]
+        var rawTouchesBySlot: [Int: [CapturedNote]] = [:]
         for var n in notes where n.rmsDb > -64.5 {
             var bestSlot = -1
-            var bestAbsCents = 70.0
-            var signedCents = 0.0
+            var bestAbsCents = 72.0
             for s in 0..<6 {
                 let c = 1200.0 * log2(n.f1 / (2.0 * openRefs[s].f1))
                 if abs(c) <= bestAbsCents {
                     bestAbsCents = abs(c)
-                    signedCents = c
                     bestSlot = s
                 }
             }
             if bestSlot >= 0 {
                 n.targetSlot = bestSlot
-                n.centsOffset = roundTo(signedCents, 2)
-                touchesBySlot[bestSlot, default: []].append(n)
+                rawTouchesBySlot[bestSlot, default: []].append(n)
             }
         }
 
         var selectedBySlot: [Int: CapturedNote] = [:]
-        for (s, list) in touchesBySlot {
-            if list.count == 1 {
-                selectedBySlot[s] = list[0]
-            } else {
-                // If user played natural harmonic first (within ±2.5c of 2*f1_open) followed by fretted touches, skip first harmonic and take minimum-pitch fretted touch!
-                var candidates = list
-                if candidates.count >= 2, let c0 = candidates[0].centsOffset, abs(c0) <= 2.5 {
-                    let rest = Array(candidates.dropFirst())
-                    if rest.contains(where: { abs(($0.centsOffset ?? 0) - c0) > 1.8 }) {
-                        candidates = rest
-                    }
+        var harmonicLockedCount = 0
+        for (s, list) in rawTouchesBySlot {
+            let bOpen = openRefs[s].inharmonicityB
+            // Upgrade #5: Check if first note on string s is a chimed 12th-fret natural harmonic
+            // (within ±3.5 cents of n=2 stiff-string partial 2*f1*sqrt(1 + 3*B), followed by >= 1 fretted touch)
+            var octaveRefHz = 2.0 * openRefs[s].f1
+            var frettedCandidates = list
+            if list.count >= 2 {
+                let expectedHarmHz = 2.0 * openRefs[s].f1 * sqrt(1.0 + 3.0 * bOpen)
+                let harmDiffCents = 1200.0 * log2(list[0].f1 / expectedHarmHz)
+                let rest = Array(list.dropFirst())
+                let maxRestHiHarm = rest.map { $0.hiHarmDb }.max() ?? -99.0
+                // A chimed 12th-fret harmonic (fleshy finger pad at the string midpoint node) damps H6..H12
+                // by >= 6 dB relative to metal-fretted touches and sits within ±4.5 cents of 2*f_open*sqrt(1 + 3*B)
+                if abs(harmDiffCents) <= 4.5 && list[0].hiHarmDb < maxRestHiHarm - 6.0 {
+                    // Instantaneous temperature-locked 2*f_open reference derived directly from chimed harmonic!
+                    octaveRefHz = list[0].f1 / sqrt(1.0 + 3.0 * bOpen)
+                    frettedCandidates = rest
+                    harmonicLockedCount += 1
                 }
-                // Minimum pitch among clean touches bounds finger over-pressure from below!
-                selectedBySlot[s] = candidates.min(by: { ($0.centsOffset ?? 99) < ($1.centsOffset ?? 99) })
+            }
+            var scored: [CapturedNote] = []
+            for var cand in frettedCandidates where cand.durSec >= 1.00 {
+                cand.centsOffset = roundTo(1200.0 * log2(cand.f1 / octaveRefHz), 2)
+                scored.append(cand)
+            }
+            if scored.isEmpty {
+                var fallback = frettedCandidates[0]
+                fallback.centsOffset = roundTo(1200.0 * log2(fallback.f1 / octaveRefHz), 2)
+                selectedBySlot[s] = fallback
+            } else {
+                // Minimum-pitch clean fretted touch bounds finger squeeze tension from below!
+                selectedBySlot[s] = scored.min(by: { ($0.centsOffset ?? 99) < ($1.centsOffset ?? 99) })
             }
         }
 
         let verified = (0..<6).compactMap { selectedBySlot[$0] }
         let missed = (0..<6).filter { selectedBySlot[$0] == nil }
-        let meanCents = verified.isEmpty ? 0.0 : (verified.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(verified.count))
+        let rawMeanCents = verified.isEmpty ? 0.0 : (verified.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(verified.count))
+        let meanCents = abs(rawMeanCents) < 0.05 ? 0.0 : rawMeanCents
         let preview: [String: Double] = [
             "fret12StringsCaptured": Double(verified.count),
+            "harmonicLockedStrings": Double(harmonicLockedCount),
             "meanIntonationCents": roundTo(meanCents, 2)
         ]
 
@@ -2506,32 +2984,77 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let prompt = verified.isEmpty
                 ? "Didn't catch Fret-12 notes—press lightly behind the 12th fret on each string from 6th to 1st and let each ring 2 seconds."
                 : "Got \(verified.count) of 6 strings at Fret 12—missed \(formatMissedStrings(missed))."
-            let qScore = roundTo(Double(verified.count) * 16.0, 2)
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: qScore, errorCode: "INCOMPLETE_FRET12", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-12 strings", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 16.0, 2), errorCode: "INCOMPLETE_FRET12", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-12 strings", capturedNotes: verified)
         }
 
-        let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.2 - abs(meanCents) * 0.5, 2)
+        let qScore = roundTo(120.0 + Double(harmonicLockedCount) * 4.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.2 - abs(meanCents) * 0.5, 2)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "6/6 Fret-12 strings • Mean intonation %+.1f cents", meanCents), capturedNotes: verified)
 
     // ------------------------------------------------------------------------
-    // 5C: Fret 15 Neck-Pickup Magnetic Pull (Strings 3=G, 2=B, 1=High E)
+    // v2 Step 11: Upper-Register Lead Sustain (Frets 15-21) & Neck Magnetic Pull
     // ------------------------------------------------------------------------
+    case "s11_upper_lead_and_stratitis":
+        let openRefs = context.openStrings ?? defaultOpenStrings()
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.78, minFreq: 310.0, maxFreq: 1350.0)
+
+        var bySlot: [Int: CapturedNote] = [:]
+        for var n in notes where n.rmsDb > -68.0 {
+            var bestSlot = -1
+            var bestDist = 0.66
+            for def in UPPER_LEAD_TARGET_DEFS {
+                let targetF = openRefs[def.stringIdx].f1 * pow(2.0, Double(def.fret) / 12.0)
+                let semiErr = abs(12.0 * log2(n.f1 / targetF))
+                if semiErr <= bestDist {
+                    bestDist = semiErr
+                    bestSlot = def.slot
+                }
+            }
+            if bestSlot >= 0 {
+                n.targetSlot = bestSlot
+                if let cur = bySlot[bestSlot] {
+                    if noteQualityScore(n) > noteQualityScore(cur) { bySlot[bestSlot] = n }
+                } else {
+                    bySlot[bestSlot] = n
+                }
+            }
+        }
+
+        let verified = UPPER_LEAD_TARGET_DEFS.compactMap { bySlot[$0.slot] }
+        let stratSlots = [0, 1, 5].compactMap { bySlot[$0] } // G15, B15, E15
+        let upperLeadSlots = [2, 3, 4, 6, 7, 8].compactMap { bySlot[$0] } // B17..21, E17..21
+        let missedLabels = UPPER_LEAD_TARGET_DEFS.filter { bySlot[$0.slot] == nil }.map { $0.label }
+
+        let medLeadT60 = medianVal(upperLeadSlots.map { $0.t60Energy })
+        let medPolSplit = medianVal(stratSlots.map { $0.polBeatHz })
+        let preview: [String: Double] = [
+            "notesCaptured": Double(verified.count),
+            "expectedNotes": 9.0,
+            "upperLeadHangT20Sec": roundTo(medLeadT60 / 3.0, 2),
+            "upperLeadT60Sec": roundTo(medLeadT60, 2),
+            "medianPolBeatHz": roundTo(medPolSplit, 2)
+        ]
+
+        if verified.count < 7 || stratSlots.count < 2 || upperLeadSlots.count < 4 {
+            let missedStr = missedLabels.joined(separator: ", ")
+            let prompt = "Captured \(verified.count) of 9 upper-fret notes (missed \(missedStr))—on \(rhythmLbl) pickup, play G-15, B-15/17/19/21, and High-E 15/17/19/21 (~2 seconds each)."
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 14.0, errorCode: "INCOMPLETE_UPPER_LEAD", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/9 upper-register notes", capturedNotes: verified)
+        }
+
+        let qScore = roundTo(115.0 + Double(verified.count) * 10.0 + medLeadT60 * 3.0, 2)
+        let summary = String(format: "%d/9 lead notes • Hang %.2f s (%.2f s T60) • Beat split %.2f Hz", verified.count, medLeadT60 / 3.0, medLeadT60, medPolSplit)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: verified)
+
+    // Legacy 5C: Fret 15 Neck Magnetic Pull (3 notes: G15, B15, E15)
     case "5c_fret15_neck_stratitis":
         let openRefs = context.openStrings ?? defaultOpenStrings()
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 310.0, maxFreq: 950.0)
-        let targetSlots = [3, 4, 5] // 3rd (G), 2nd (B), 1st (High E)
-
+        let targetSlots = [3, 4, 5]
         var bySlot: [Int: CapturedNote] = [:]
         for var n in notes where n.rmsDb > -66.0 {
-            var bestS = -1
-            var bestDist = 0.80
+            var bestS = -1, bestDist = 0.80
             for s in targetSlots {
-                let semi = 12.0 * log2(n.f1 / openRefs[s].f1)
-                let dist = abs(semi - 15.0)
-                if dist <= bestDist {
-                    bestDist = dist
-                    bestS = s
-                }
+                let dist = abs(12.0 * log2(n.f1 / openRefs[s].f1) - 15.0)
+                if dist <= bestDist { bestDist = dist; bestS = s }
             }
             if bestS >= 0 {
                 n.targetSlot = bestS
@@ -2542,16 +3065,11 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 }
             }
         }
-
         let verified = targetSlots.compactMap { bySlot[$0] }
         let missed = targetSlots.filter { bySlot[$0] == nil }
         let medSplit = medianVal(verified.map { $0.polBeatHz })
         let meanT60 = verified.isEmpty ? 0 : (verified.reduce(0.0) { $0 + $1.t60Energy } / Double(verified.count))
-        let preview: [String: Double] = [
-            "fret15StringsCaptured": Double(verified.count),
-            "medianPolBeatHz": roundTo(medSplit, 2),
-            "meanSustainSec": roundTo(meanT60, 2)
-        ]
+        let preview: [String: Double] = ["fret15StringsCaptured": Double(verified.count), "medianPolBeatHz": roundTo(medSplit, 2), "meanSustainSec": roundTo(meanT60, 2)]
 
         if verified.count < 3 {
             let prompt = verified.isEmpty
@@ -2559,16 +3077,15 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 : "Got \(verified.count) of 3 strings at Fret 15—missed \(formatMissedStrings(missed))."
             return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 25.0, errorCode: "INCOMPLETE_FRET15", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/3 Fret-15 notes", capturedNotes: verified)
         }
-
         let qScore = roundTo(110.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.3, 2)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "Fret-15 sustain %.2f s • Beat split %.2f Hz", meanT60, medSplit), capturedNotes: verified)
 
     // ------------------------------------------------------------------------
-    // 6A (G-String Frets 1..14) & 6B (D-String Frets 1..12) Chromatic Sweeps
+    // v2 Step 10 (alias 6A) & Legacy 6B: Chromatic Neck Structural Sweeps
     // ------------------------------------------------------------------------
-    case "6a_g_string_chromatic_1_14", "6b_d_string_chromatic_1_12":
-        let is6A = canonical == "6a_g_string_chromatic_1_14"
-        let strIdx = is6A ? 3 : 2 // 3 = G string, 2 = D string
+    case "s10_mid_neck_sustain", "6b_d_string_chromatic_1_12":
+        let is6A = canonical == "s10_mid_neck_sustain"
+        let strIdx = is6A ? 3 : 2
         let maxFret = is6A ? 14 : 12
         let minRequired = is6A ? 11 : 10
 
@@ -2578,99 +3095,36 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         let maxHz = openF1 * pow(2.0, Double(maxFret + 3) / 12.0)
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.70, minFreq: minHz, maxFreq: maxHz)
 
-        // Wrong-string detector on the opening 2..4 plucks!
         let head = Array(notes.prefix(3))
         if !is6A && head.count >= 2 {
-            // Check if user started on G (3rd) string Frets 1..4 instead of D (4th) string!
             let gF1 = openRefs[3].f1
-            let gMatches = head.filter {
-                let sG = 12.0 * log2($0.f1 / gF1)
-                return sG >= 0.65 && sG <= 4.65
-            }.count
+            let gMatches = head.filter { let sG = 12.0 * log2($0.f1 / gF1); return sG >= 0.65 && sG <= 4.65 }.count
             if gMatches >= 2 {
-                return StepValidationResult(
-                    ok: true,
-                    step: canonical,
-                    wavPath: wavPath,
-                    valid: false,
-                    qualityScore: 0.0,
-                    errorCode: "WRONG_STRING_G_INSTEAD_OF_D",
-                    retryPrompt: "Looks like you started on the G (3rd) string—move one string thicker to the wound D (4th) string and play Frets 1 through 12.",
-                    metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)],
-                    summaryText: "Started on G (3rd) string instead of wound D (4th) string",
-                    capturedNotes: [] // Zero out so wrong-string notes NEVER contaminate D-string merges!
-                )
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0.0, errorCode: "WRONG_STRING_G_INSTEAD_OF_D", retryPrompt: "Looks like you started on the G (3rd) string—move one string thicker to the wound D (4th) string and play Frets 1 through 12.", metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)], summaryText: "Started on G (3rd) string instead of wound D (4th) string", capturedNotes: [])
             }
-            // Check if user started on A (5th) string
             let aF1 = openRefs[1].f1
-            let aMatches = head.filter {
-                let sA = 12.0 * log2($0.f1 / aF1)
-                return sA >= 0.65 && sA <= 4.40
-            }.count
+            let aMatches = head.filter { let sA = 12.0 * log2($0.f1 / aF1); return sA >= 0.65 && sA <= 4.40 }.count
             if aMatches >= 2 {
-                return StepValidationResult(
-                    ok: true,
-                    step: canonical,
-                    wavPath: wavPath,
-                    valid: false,
-                    qualityScore: 0.0,
-                    errorCode: "WRONG_STRING_A_INSTEAD_OF_D",
-                    retryPrompt: "Looks like you started on the A (5th) string—move one string thinner to the D (4th) string and play Frets 1 through 12.",
-                    metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)],
-                    summaryText: "Started on A (5th) string instead of D (4th) string",
-                    capturedNotes: []
-                )
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0.0, errorCode: "WRONG_STRING_A_INSTEAD_OF_D", retryPrompt: "Looks like you started on the A (5th) string—move one string thinner to the D (4th) string and play Frets 1 through 12.", metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)], summaryText: "Started on A (5th) string instead of D (4th) string", capturedNotes: [])
             }
         } else if is6A && head.count >= 2 {
-            // Check if user started on B (2nd) string or D (4th) string instead of G (3rd) string
             let bF1 = openRefs[4].f1
-            let bMatches = head.filter {
-                let sB = 12.0 * log2($0.f1 / bF1)
-                return sB >= 0.65 && sB <= 4.50
-            }.count
+            let bMatches = head.filter { let sB = 12.0 * log2($0.f1 / bF1); return sB >= 0.65 && sB <= 4.50 }.count
             if bMatches >= 2 && (12.0 * log2(head[0].f1 / openF1)) > 4.6 {
-                return StepValidationResult(
-                    ok: true,
-                    step: canonical,
-                    wavPath: wavPath,
-                    valid: false,
-                    qualityScore: 0.0,
-                    errorCode: "WRONG_STRING_B_INSTEAD_OF_G",
-                    retryPrompt: "Looks like you started on the B (2nd) string—move one string thicker to the plain G (3rd) string and play Frets 1 through 14.",
-                    metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)],
-                    summaryText: "Started on B (2nd) string instead of G (3rd) string",
-                    capturedNotes: []
-                )
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0.0, errorCode: "WRONG_STRING_B_INSTEAD_OF_G", retryPrompt: "Looks like you started on the B (2nd) string—move one string thicker to the plain G (3rd) string and play Frets 1 through 14.", metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)], summaryText: "Started on B (2nd) string instead of G (3rd) string", capturedNotes: [])
             }
             let dF1 = openRefs[2].f1
-            let dMatches = head.filter {
-                let sD = 12.0 * log2($0.f1 / dF1)
-                return sD >= 0.65 && sD <= 4.30
-            }.count
+            let dMatches = head.filter { let sD = 12.0 * log2($0.f1 / dF1); return sD >= 0.65 && sD <= 4.30 }.count
             if dMatches >= 2 && (12.0 * log2(head[0].f1 / openF1)) < 0.4 {
-                return StepValidationResult(
-                    ok: true,
-                    step: canonical,
-                    wavPath: wavPath,
-                    valid: false,
-                    qualityScore: 0.0,
-                    errorCode: "WRONG_STRING_D_INSTEAD_OF_G",
-                    retryPrompt: "Looks like you started on the D (4th) string—move one string thinner to the plain G (3rd) string and play Frets 1 through 14.",
-                    metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)],
-                    summaryText: "Started on D (4th) string instead of G (3rd) string",
-                    capturedNotes: []
-                )
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0.0, errorCode: "WRONG_STRING_D_INSTEAD_OF_G", retryPrompt: "Looks like you started on the D (4th) string—move one string thinner to the plain G (3rd) string and play Frets 1 through 14.", metricsPreview: ["fretsCaptured": 0.0, "expectedFrets": Double(maxFret)], summaryText: "Started on D (4th) string instead of G (3rd) string", capturedNotes: [])
             }
         }
 
-        // Estimate uniform finger-pressure sharp bias (clamped to [0.0, +0.38] semitones) so notes pressed +45..+55c sharp still map to their true fret!
         var fracOffsets: [Double] = []
         for n in notes {
             let semi = 12.0 * log2(n.f1 / openF1)
             if semi >= 0.6 && semi <= Double(maxFret) + 0.7 {
-                let fl = floor(semi)
-                let rem = semi - fl
-                // Typically notes sit at integer + 0.05..0.55 when pressed sharp
+                let rem = semi - floor(semi)
                 if rem <= 0.62 { fracOffsets.append(rem) }
                 else if rem >= 0.80 { fracOffsets.append(rem - 1.0) }
             }
@@ -2682,7 +3136,6 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let semiAdj = 12.0 * log2(n.f1 / openF1) - sharpBias
             let fret = Int(round(semiAdj))
             if fret >= 1 && fret <= maxFret && abs(semiAdj - Double(fret)) <= 0.56 {
-                // Guard against momentary harmonic octave jumps out of sequence (e.g. Fret 4 jumping to Fret 11 early in sweep)
                 let expectedOrderFret = Double(byFret.count + 1)
                 if fret > Int(expectedOrderFret) + 4 && notes.count >= minRequired {
                     continue
@@ -2702,6 +3155,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         let preview: [String: Double] = [
             "fretsCaptured": Double(verified.count),
             "expectedFrets": Double(maxFret),
+            "medianHangT20Sec": roundTo(medT60 / 3.0, 2),
             "medianSustainSec": roundTo(medT60, 2),
             "minSustainSec": roundTo(minT60, 2)
         ]
@@ -2714,7 +3168,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         }
 
         let qScore = roundTo(100.0 + Double(verified.count) * 10.0 + medT60 * 3.0, 2)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "%d/%d frets • Median sustain %.2f s (min %.2f s)", verified.count, maxFret, medT60, minT60), capturedNotes: verified)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "%d/%d frets • Hang %.2f s (%.2f s T60, min %.2f s)", verified.count, maxFret, medT60 / 3.0, medT60, minT60), capturedNotes: verified)
 
     default:
         return StepValidationResult(ok: false, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0, errorCode: "UNHANDLED_STEP", retryPrompt: nil, metricsPreview: [:], summaryText: "Unhandled step", capturedNotes: [])
@@ -2722,7 +3176,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
 }
 
 // ============================================================================
-// Best-of-3 Session Scorer & 12-Metric Plain-English Guitar Store Scorecard
+// Best-of-3 Session Scorer & 13-Metric Plain-English Guitar Store Scorecard
 // ============================================================================
 
 struct StepResolutionSummary: Codable {
@@ -2744,7 +3198,7 @@ struct ScorecardMetric: Codable {
     let measuredValue: String
     let status: String // "Healthy" | "Attention" | "Inconclusive"
     let typicalRangeLabel: String
-    let barPercent: Double // 0..100 visual position on store range bar
+    let barPercent: Double
     let sweetSpotStartPct: Double
     let sweetSpotEndPct: Double
     let explanation: String
@@ -2752,6 +3206,7 @@ struct ScorecardMetric: Codable {
 
 struct SessionScorecard: Codable {
     let ok: Bool
+    let protocolVersion: Int
     let generatedAt: String
     let guitarName: String
     let controlStyle: String
@@ -2814,11 +3269,10 @@ func clampPct(_ v: Double) -> Double {
     return roundTo(max(4.0, min(96.0, v)), 1)
 }
 
-func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: String, guitarName: String?, controlStyle: String?, scaleInches: Double?) -> SessionScorecard {
+func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: String, guitarName: String?, controlStyle: String?, scaleInches: Double?, knownGauge: String?) -> SessionScorecard {
     let fm = FileManager.default
     var attemptDirs = attemptDirsArg
     if attemptDirs.isEmpty, let sDir = sessionDir {
-        // Auto-detect subdirectories try1/try2/try3 or run1/run2/run3 if present
         var subRuns: [String] = []
         for prefix in ["try", "run"] {
             for k in 1...3 {
@@ -2837,6 +3291,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     if let gn = guitarName, !gn.isEmpty { ctx.guitarName = gn }
     if let cs = controlStyle, !cs.isEmpty { ctx.controlStyle = cs }
     if let sc = scaleInches, sc > 18.0 { ctx.scaleLengthInches = sc }
+    if let kg = knownGauge, !kg.isEmpty { ctx.knownStringSet = kg }
     let scaleLenM = ctx.scaleLengthInches * 0.0254
     let isLP = ctx.controlStyle != "standard"
     let rhythmLbl = isLP ? "Rhythm" : "Neck"
@@ -2845,27 +3300,26 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     var resolutionsByStep: [String: StepResolutionSummary] = [:]
 
     // ------------------------------------------------------------------------
-    // Pass 1: Resolve 4A Open Strings FIRST (plus per-attempt 4A open maps so
-    // between-attempt minor tuning drift never biases 4B or 5B cent metrics!)
+    // Pass 1: Resolve Open Strings (`s7_open_strings` / `4a_open_strings`) FIRST
     // ------------------------------------------------------------------------
-    let spec4A = resolveStepSpec("4a_open_strings")!
-    let wavs4A = findAttemptWavs(for: spec4A, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
+    let specS7 = resolveStepSpec("s7_open_strings")!
+    let wavsS7 = findAttemptWavs(for: specS7, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
     var openMapByAttempt: [Int: [LockedOpenString]] = [:]
     var mergedOpenSlots: [Int: CapturedNote] = [:]
-    var best4AAttempt: Int? = nil
-    var best4AScore = -1.0
+    var bestS7Attempt: Int? = nil
+    var bestS7Score = -1.0
     var detectedTuning = "E Standard"
-    var merged4A = false
+    var mergedS7 = false
 
-    for (att, path) in wavs4A {
+    for (att, path) in wavsS7 {
         var tmpCtx = ctx
-        let res = validateStepWav(stepId: spec4A.id, wavPath: path, context: &tmpCtx)
+        let res = validateStepWav(stepId: specS7.id, wavPath: path, context: &tmpCtx)
         if let locked = tmpCtx.openStrings {
             openMapByAttempt[att] = locked
         }
-        if res.valid && res.qualityScore > best4AScore {
-            best4AScore = res.qualityScore
-            best4AAttempt = att
+        if res.valid && res.qualityScore > bestS7Score {
+            bestS7Score = res.qualityScore
+            bestS7Attempt = att
             if let t = tmpCtx.tuningLabel { detectedTuning = t }
         }
         for n in res.capturedNotes {
@@ -2873,7 +3327,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
                 if let cur = mergedOpenSlots[slot] {
                     if noteQualityScore(n) > noteQualityScore(cur) {
                         mergedOpenSlots[slot] = n
-                        if best4AAttempt != att { merged4A = true }
+                        if bestS7Attempt != att { mergedS7 = true }
                     }
                 } else {
                     mergedOpenSlots[slot] = n
@@ -2891,37 +3345,41 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             let s = n.targetSlot ?? 0
             return LockedOpenString(stringNumber: 6 - s, stringIndex: s, midi: n.midi, name: n.name, f1: n.f1, inharmonicityB: n.B, plainDiaMils: n.plainDiaMils, hiHarmDb: n.hiHarmDb, t60Energy: n.t60Energy, etaStruct: n.etaStruct, rmsDb: n.rmsDb)
         }
-        resolutionsByStep[spec4A.id] = StepResolutionSummary(
-            stepId: spec4A.id,
-            title: spec4A.title,
-            attemptsFound: wavs4A.count,
-            selectedAttempt: best4AAttempt ?? wavs4A.first?.attemptNum,
-            mergedAcrossAttempts: best4AAttempt == nil || merged4A,
-            status: best4AAttempt != nil ? "Valid" : "Merged",
-            qualityScore: roundTo(max(best4AScore, 120.0), 1),
+        resolutionsByStep[specS7.id] = StepResolutionSummary(
+            stepId: specS7.id,
+            title: specS7.title,
+            attemptsFound: wavsS7.count,
+            selectedAttempt: bestS7Attempt ?? wavsS7.first?.attemptNum,
+            mergedAcrossAttempts: bestS7Attempt == nil || mergedS7,
+            status: bestS7Attempt != nil ? "Valid" : "Merged",
+            qualityScore: roundTo(max(bestS7Score, 120.0), 1),
             note: "Locked \(detectedTuning) across 6/6 open strings"
         )
     } else {
-        resolutionsByStep[spec4A.id] = StepResolutionSummary(
-            stepId: spec4A.id,
-            title: spec4A.title,
-            attemptsFound: wavs4A.count,
+        resolutionsByStep[specS7.id] = StepResolutionSummary(
+            stepId: specS7.id,
+            title: specS7.title,
+            attemptsFound: wavsS7.count,
             selectedAttempt: nil,
             mergedAcrossAttempts: false,
             status: "Inconclusive",
             qualityScore: 0,
-            note: "Captured \(mergedOpenSlots.count)/6 open strings across \(wavs4A.count) attempt(s)"
+            note: "Captured \(mergedOpenSlots.count)/6 open strings across \(wavsS7.count) attempt(s)"
         )
     }
 
     // ------------------------------------------------------------------------
-    // Pass 2: Best-of-3 Selection for Single-Waveform Steps (1A..3A)
+    // Pass 2: Best-of-3 Selection for Single-Waveform Steps (v2 + Legacy v1)
     // ------------------------------------------------------------------------
     func selectBestAttempt(_ stepId: String, optional: Bool = false) -> (attempt: Int, path: String, res: StepValidationResult)? {
         let spec = resolveStepSpec(stepId)!
         let wavs = findAttemptWavs(for: spec, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
-        if wavs.isEmpty && optional {
-            resolutionsByStep[spec.id] = StepResolutionSummary(stepId: spec.id, title: spec.title, attemptsFound: 0, selectedAttempt: nil, mergedAcrossAttempts: false, status: "OptionalSkipped", qualityScore: 0, note: "Optional step not recorded; using pluck-attack spectral fallback")
+        if wavs.isEmpty {
+            if !optional {
+                resolutionsByStep[spec.id] = StepResolutionSummary(stepId: spec.id, title: spec.title, attemptsFound: 0, selectedAttempt: nil, mergedAcrossAttempts: false, status: "Inconclusive", qualityScore: 0, note: "Step not recorded")
+            } else {
+                resolutionsByStep[spec.id] = StepResolutionSummary(stepId: spec.id, title: spec.title, attemptsFound: 0, selectedAttempt: nil, mergedAcrossAttempts: false, status: "OptionalSkipped", qualityScore: 0, note: "Not present in this session version")
+            }
             return nil
         }
         var best: (Int, String, StepValidationResult)? = nil
@@ -2929,8 +3387,9 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         for (att, path) in wavs {
             var subCtx = ctx
             let res = validateStepWav(stepId: spec.id, wavPath: path, context: &subCtx)
-            if spec.id == "1a_treble_t10_muted", res.valid {
+            if (spec.id == "1a_treble_t10_muted" || spec.id == "s1_shielding_safety"), res.valid {
                 ctx.step1aRef = subCtx.step1aRef
+                if let b1 = subCtx.step1bRef { ctx.step1bRef = b1 }
             }
             if res.valid {
                 if best == nil || res.qualityScore > best!.2.qualityScore {
@@ -2967,38 +3426,57 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         }
     }
 
-    let best1A = selectBestAttempt("1a_treble_t10_muted")
-    let best1B = selectBestAttempt("1b_treble_handsoff")
-    let best1C = selectBestAttempt("1c_treble_t0_muted")
-    let best1D = selectBestAttempt("1d_rhythm_t10_muted")
-    let best1E = selectBestAttempt("1e_rhythm_t0_muted")
-    let best1F = selectBestAttempt("1f_muted_pick_scrape", optional: true)
-    let best2A = selectBestAttempt("2a_toggle_switch_drycircuit")
-    let best2B = selectBestAttempt("2b_treble_vol_sweep")
-    let best2C = selectBestAttempt("2c_rhythm_vol_sweep")
-    let best3A = selectBestAttempt("3a_microphonics_tap")
-    let best4B = selectBestAttempt("4b_nut_binding_postbend")
+    // v2 steps
+    let bestS1 = selectBestAttempt("s1_shielding_safety", optional: true)
+    let bestS2 = selectBestAttempt("s2_pickup_scrape_t10_t0", optional: true)
+    let bestS3 = selectBestAttempt("s3_treble_wiring_and_pot", optional: true)
+    let bestS4 = selectBestAttempt("s4_rhythm_pot_and_bleed", optional: true)
+    let bestS5 = selectBestAttempt("s5_toggle_switch", optional: true)
+    let bestS6 = selectBestAttempt("s6_cover_microphonics", optional: true)
+    let bestS8 = selectBestAttempt("s8_nut_postbend", optional: true)
 
-    // Re-evaluate 4B against its own attempt's 4A open strings if available for sub-0.1c precision
-    var clean4BNotes: [CapturedNote] = []
-    if let b4b = best4B {
+    // Legacy v1 fallbacks (used automatically when scoring run1/run2!)
+    let best1A = bestS1 == nil ? selectBestAttempt("1a_treble_t10_muted", optional: true) : nil
+    let best1B = bestS1 == nil ? selectBestAttempt("1b_treble_handsoff", optional: true) : nil
+    let best1C = bestS2 == nil ? selectBestAttempt("1c_treble_t0_muted", optional: true) : nil
+    let best1D = bestS2 == nil ? selectBestAttempt("1d_rhythm_t10_muted", optional: true) : nil
+    let best1E = bestS2 == nil ? selectBestAttempt("1e_rhythm_t0_muted", optional: true) : nil
+    let best1F = bestS2 == nil ? selectBestAttempt("1f_muted_pick_scrape", optional: true) : nil
+    let best2B = bestS3 == nil ? selectBestAttempt("2b_treble_vol_sweep", optional: true) : nil
+
+    var cleanNutNotes: [CapturedNote] = []
+    if let b8 = bestS8 {
         var attCtx = ctx
-        if let attOpen = openMapByAttempt[b4b.attempt] { attCtx.openStrings = attOpen }
-        let refined = validateStepWav(stepId: "4b_nut_binding_postbend", wavPath: b4b.path, context: &attCtx)
-        clean4BNotes = refined.capturedNotes
+        if let attOpen = openMapByAttempt[b8.attempt] { attCtx.openStrings = attOpen }
+        let refined = validateStepWav(stepId: "s8_nut_postbend", wavPath: b8.path, context: &attCtx)
+        cleanNutNotes = refined.capturedNotes
     }
 
     // ------------------------------------------------------------------------
-    // Pass 3: Multi-Note Merging Across Attempts (5A, 5B, 5C, 6A, 6B)
+    // Pass 3: Multi-Note Merging Across Attempts (s9/5B, s10/6A, s11, + v1 5A/5C/6B)
     // ------------------------------------------------------------------------
     func resolveMergedNotesStep(
         _ stepId: String,
         totalSlots: Int,
         minSlotsForScorecard: Int,
-        preferLowerPitch: Bool = false
-    ) -> (notesBySlot: [Int: CapturedNote], valid: Bool) {
+        preferLowerPitch: Bool = false,
+        optional: Bool = false
+    ) -> (notesBySlot: [Int: CapturedNote], valid: Bool, recorded: Bool) {
         let spec = resolveStepSpec(stepId)!
         let wavs = findAttemptWavs(for: spec, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
+        if wavs.isEmpty {
+            resolutionsByStep[spec.id] = StepResolutionSummary(
+                stepId: spec.id,
+                title: spec.title,
+                attemptsFound: 0,
+                selectedAttempt: nil,
+                mergedAcrossAttempts: false,
+                status: optional ? "OptionalSkipped" : "Inconclusive",
+                qualityScore: 0,
+                note: optional ? "Not present in this session version" : "No files recorded"
+            )
+            return ([:], false, false)
+        }
         var slots: [Int: CapturedNote] = [:]
         var slotAttemptOrigin: [Int: Int] = [:]
         var bestSingleAttempt: Int? = nil
@@ -3016,13 +3494,11 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             if !res.valid {
                 lastError = res.retryPrompt ?? res.summaryText
             }
-            // Merge ONLY physics-verified target notes (wrong-string / open-mistake takes have capturedNotes == [])
             for n in res.capturedNotes {
                 guard let slot = n.targetSlot else { continue }
                 if let cur = slots[slot] {
                     let replace: Bool
                     if preferLowerPitch {
-                        // Fret 12 intonation: prefer lower-pitch clean fretted touch to eliminate heavy finger-pressure sharp bias!
                         let cNew = n.centsOffset ?? 99.0
                         let cCur = cur.centsOffset ?? 99.0
                         replace = (n.rmsDb > -63.5) && (cNew < cCur - 0.5 || (abs(cNew - cCur) <= 0.5 && noteQualityScore(n) > noteQualityScore(cur)))
@@ -3069,41 +3545,68 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
                 note: "Quarantined (\(slots.count)/\(totalSlots) notes): \(lastError)"
             )
         }
-        return (slots, okForScore)
+        return (slots, okForScore, true)
     }
 
-    let merged5A = resolveMergedNotesStep("5a_fret1_all6", totalSlots: 6, minSlotsForScorecard: 4)
-    let merged5B = resolveMergedNotesStep("5b_fret12_all6", totalSlots: 6, minSlotsForScorecard: 5, preferLowerPitch: true)
-    let merged5C = resolveMergedNotesStep("5c_fret15_neck_stratitis", totalSlots: 3, minSlotsForScorecard: 2)
-    let merged6A = resolveMergedNotesStep("6a_g_string_chromatic_1_14", totalSlots: 14, minSlotsForScorecard: 10)
-    let merged6B = resolveMergedNotesStep("6b_d_string_chromatic_1_12", totalSlots: 12, minSlotsForScorecard: 9)
+    let mergedS9  = resolveMergedNotesStep("s9_fret12_intonation", totalSlots: 6, minSlotsForScorecard: 5, preferLowerPitch: true)
+    let mergedS10 = resolveMergedNotesStep("s10_mid_neck_sustain", totalSlots: 14, minSlotsForScorecard: 10)
+    let mergedS11 = resolveMergedNotesStep("s11_upper_lead_and_stratitis", totalSlots: 9, minSlotsForScorecard: 6, optional: true)
 
-    let orderedResolutions = BENCH_STEPS.compactMap { resolutionsByStep[$0.id] }
+    let merged5A  = resolveMergedNotesStep("5a_fret1_all6", totalSlots: 6, minSlotsForScorecard: 4, optional: true)
+    let merged5C  = !mergedS11.recorded ? resolveMergedNotesStep("5c_fret15_neck_stratitis", totalSlots: 3, minSlotsForScorecard: 2, optional: true) : (notesBySlot: [Int: CapturedNote](), valid: false, recorded: false)
+    let merged6B  = resolveMergedNotesStep("6b_d_string_chromatic_1_12", totalSlots: 12, minSlotsForScorecard: 9, optional: true)
+
+    let orderedResolutions = ALL_BENCH_STEPS.compactMap { resolutionsByStep[$0.id] }.filter { $0.status != "OptionalSkipped" }
 
     // ------------------------------------------------------------------------
-    // Pass 4: Synthesize the 12 Plain-English Store Scorecard Metrics
+    // Pass 4: Determine String Gauge & Wave-Impedance Normalization Factor
+    // ------------------------------------------------------------------------
+    var detectedSetLabel = "Unknown Gauge"
+    var nominalGMils = 17.0
+    if let opens = ctx.openStrings, opens.count == 6 {
+        let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
+        if let locked = formatKnownGaugeSet(ctx.knownStringSet) {
+            detectedSetLabel = locked.label
+            nominalGMils = locked.plainGMils
+        } else {
+            let auto = classifyPlainGaugeSum(plainSum)
+            detectedSetLabel = auto.label
+            nominalGMils = auto.nominalGMils
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Pass 5: Synthesize the 13 Plain-English Store Scorecard Metrics
     // ------------------------------------------------------------------------
     var metrics: [ScorecardMetric] = []
-    var detectedSetLabel = "Unknown Gauge"
 
-    // 1. Neck Sustain (G-String Frets 1-12 median T60)
-    if merged6A.valid {
-        let frets1to12 = (1...12).compactMap { merged6A.notesBySlot[$0]?.t60Energy }
-        let medSustain = medianVal(frets1to12)
-        let status = medSustain >= 5.2 ? "Healthy" : "Attention"
-        let pct = clampPct((medSustain - 2.5) / (10.5 - 2.5) * 100.0)
+    // 1. Neck Sustain (Upgrade #6: T20 Audible Hang + T60 + Wave-Impedance Zc Gauge-Normalized T60)
+    if mergedS10.valid {
+        let frets1to12 = (1...12).compactMap { mergedS10.notesBySlot[$0]?.t60Energy }
+        let medT60 = medianVal(frets1to12)
+        let medT20 = medT60 / 3.0
+
+        // Wave impedance ratio Zc_actual / Zc_(.010 E-std: 24.75", 17.0 mil plain G, 196.0 Hz G3)
+        let fOpenG = ctx.openStrings?[3].f1 ?? 196.0
+        let zRef = 24.75 * 17.0 * 17.0 * 196.0
+        let zActual = ctx.scaleLengthInches * nominalGMils * nominalGMils * fOpenG
+        let zRatio = max(0.45, min(2.0, zActual / zRef))
+        let gaugeNormT60 = medT60 * max(0.85, min(1.18, pow(1.0 / zRatio, 0.18)))
+
+        let status = medT60 >= 5.2 ? "Healthy" : "Attention"
+        let pct = clampPct((medT60 - 2.5) / (10.5 - 2.5) * 100.0)
         metrics.append(ScorecardMetric(
             number: 1,
             id: "neck_sustain",
             group: "Neck & Wood Resonance",
             title: "Neck Sustain",
-            measuredValue: String(format: "%.2f s", medSustain),
+            measuredValue: String(format: "%.2f s Audible Hang (%.2f s T60 • Gauge-Norm %.2f s)", medT20, medT60, gaugeNormT60),
             status: status,
-            typicalRangeLabel: "3.5–5.0 s damped/bolted budget • 6.5–8.5 s rigid set-neck • > 8.5 s exceptional",
+            typicalRangeLabel: "1.2–1.7 s hang (3.5–5.0 s T60) budget • 2.2–2.8 s hang (6.5–8.5 s T60) rigid set-neck • > 2.8 s exceptional",
             barPercent: pct,
             sweetSpotStartPct: 44.0,
             sweetSpotEndPct: 92.0,
-            explanation: "Measures how long fretted notes keep ringing along the middle of the neck (G string, Frets 1–12) after factoring out pick force. Because a vibrating string loses energy primarily by flexing the neck and neck-to-body joint, longer times mean a stiffer, tighter neck assembly that wastes less string energy as internal heat. When comparing two guitars wearing similar string gauges, a difference larger than 0.6 seconds reflects a real physical difference in structural rigidity."
+            explanation: "Audible Hang (T20) is how long a clean fretted note hangs in the air before dropping 20 dB, while T60 is full 60 dB laboratory decay along the middle of the neck (G string, Frets 1–12). We also normalize by string wave impedance (Zc) so lighter .009s in Eb and .010s in E Standard compare on an equal structural footing."
         ))
     } else {
         metrics.append(ScorecardMetric(
@@ -3113,21 +3616,21 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             title: "Neck Sustain",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "3.5–5.0 s damped/bolted budget • 6.5–8.5 s rigid set-neck • > 8.5 s exceptional",
+            typicalRangeLabel: "2.2–2.8 s hang (6.5–8.5 s T60) rigid set-neck",
             barPercent: 50,
             sweetSpotStartPct: 44,
             sweetSpotEndPct: 92,
-            explanation: "Requires a valid G-string chromatic sweep (Step 6A) to measure structural sustain across the neck."
+            explanation: "Requires a valid G-string mid-neck sweep (Step 10) to measure structural hang time and T60 sustain."
         ))
     }
 
     // 2. Dead-Spot Check
-    if merged6A.valid {
-        let allChromatic = merged6A.notesBySlot.values.sorted { ($0.targetSlot ?? 0) < ($1.targetSlot ?? 0) }
+    if mergedS10.valid {
+        let allChromatic = mergedS10.notesBySlot.values.sorted { ($0.targetSlot ?? 0) < ($1.targetSlot ?? 0) }
         let wolfNotes = allChromatic.filter { $0.t60Energy < 2.2 }
         let weakest = allChromatic.min(by: { $0.t60Energy < $1.t60Energy })
         let weakText = weakest != nil
-            ? String(format: " (Weakest: %@ Fret %d = %.2f s)", weakest!.name, weakest!.targetSlot ?? 12, weakest!.t60Energy)
+            ? String(format: " (Weakest: %@ Fret %d = %.2f s T60)", weakest!.name, weakest!.targetSlot ?? 12, weakest!.t60Energy)
             : ""
         let valStr = wolfNotes.isEmpty
             ? "0 Wolf Dead Spots\(weakText)"
@@ -3142,11 +3645,11 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             title: "Dead-Spot Check",
             measuredValue: valStr,
             status: status,
-            typicalRangeLabel: "0 dead spots (weakest > 3.5 s) healthy • < 2.0 s severe wolf dead spot",
+            typicalRangeLabel: "0 dead spots (weakest > 3.5 s T60) healthy • < 2.0 s severe wolf dead spot",
             barPercent: pct,
             sweetSpotStartPct: 42.0,
             sweetSpotEndPct: 95.0,
-            explanation: "Scans every half-step up the neck looking for a pitch that matches the neck's own mechanical bending resonance, where headstock motion sucks energy out of the string and chokes the note in under two seconds. Zero wolf dead spots with even the fastest-decaying structural dip ringing past 3.5 seconds confirms uniform modal balance across the fingerboard."
+            explanation: "Scans every half-step up the neck looking for a pitch that matches the neck's own mechanical bending resonance, where headstock motion sucks energy out of the string and chokes the note in under two seconds. Zero wolf dead spots with even the fastest-decaying dip ringing past 3.5 seconds T60 confirms uniform modal balance."
         ))
     } else {
         metrics.append(ScorecardMetric(
@@ -3156,22 +3659,91 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             title: "Dead-Spot Check",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "0 dead spots (weakest > 3.5 s) healthy • < 2.0 s severe wolf dead spot",
+            typicalRangeLabel: "0 dead spots (weakest > 3.5 s T60) healthy • < 2.0 s severe wolf dead spot",
             barPercent: 50,
             sweetSpotStartPct: 42,
             sweetSpotEndPct: 95,
-            explanation: "Requires a valid chromatic neck sweep (Step 6A) to scan every half-step for wolf resonances."
+            explanation: "Requires a valid chromatic neck sweep (Step 10) to scan every half-step for wolf resonances."
         ))
     }
 
-    // 3. Toggle Switch Health
-    if let b2a = best2A {
-        let sw = analyzeToggleSwitchStep(loadWavFloat32(b2a.path))
-        let status = (sw.medianActiveChatterMs <= 2.5 && sw.severeDropouts == 0) ? "Healthy" : "Attention"
-        // Invert scale so faster sub-ms settling sits high in the green zone
-        let pct = clampPct(95.0 - min(85.0, sw.medianActiveChatterMs * 8.0) - Double(sw.severeDropouts) * 35.0)
+    // 3. Upgrade #1: Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)
+    let upperLeadNotes = [2, 3, 4, 6, 7, 8].compactMap { mergedS11.notesBySlot[$0] } // B17..21, E17..21
+    if mergedS11.valid && upperLeadNotes.count >= 3 {
+        let medLeadT60 = medianVal(upperLeadNotes.map { $0.t60Energy })
+        let medLeadT20 = medLeadT60 / 3.0
+        let fret19Notes = [3, 7].compactMap { mergedS11.notesBySlot[$0] } // B19, E19
+        let fret19T20 = fret19Notes.isEmpty ? medLeadT20 : (medianVal(fret19Notes.map { $0.t60Energy }) / 3.0)
+
+        let qLead = medianVal(upperLeadNotes.map { modalVibrationCyclesQ($0) })
+        let midNotes = (1...12).compactMap { mergedS10.notesBySlot[$0] }
+        let qMid = midNotes.isEmpty ? qLead : medianVal(midNotes.map { modalVibrationCyclesQ($0) })
+        let qPct = qMid > 10 ? Int(round(100.0 * qLead / qMid)) : 100
+
+        let leadBuzz = medianVal(upperLeadNotes.map { $0.buzzFlat })
+        let midBuzz = midNotes.isEmpty ? 0.002 : max(0.0008, medianVal(midNotes.map { $0.buzzFlat }))
+        let heelBuzzRatio = leadBuzz / midBuzz
+        let heelChoked = fret19T20 < 0.70 || (leadBuzz > 0.020 && heelBuzzRatio > 3.5)
+
+        let status = (!heelChoked && medLeadT60 >= 2.6) ? "Healthy" : "Attention"
+        let pct = clampPct((medLeadT60 - 1.2) / (6.5 - 1.2) * 100.0 - (heelChoked ? 25.0 : 0.0))
+        let valText = String(format: "%.2f s Hang (%.2f s T60 • Fret 19: %.2f s • Q=%d cycles, %d%% of Mid)", medLeadT20, medLeadT60, fret19T20, Int(round(qLead)), qPct)
         metrics.append(ScorecardMetric(
             number: 3,
+            id: "upper_lead_sustain",
+            group: "Neck & Wood Resonance",
+            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
+            measuredValue: valText,
+            status: status,
+            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60), Q > 80% of mid-neck • Ski-jump heel choke: < 0.6 s & buzz spike",
+            barPercent: pct,
+            sweetSpotStartPct: 42.0,
+            sweetSpotEndPct: 95.0,
+            explanation: "High solo notes (Frets 15–21, including Fret 19) vibrate roughly three times faster on one-third the speaking string length, which naturally shortens wall-clock hang time even on a great guitar. Comparing total vibration cycles (Q) and fret-grazing sizzle against the middle of the neck separates normal high-pitch physics from proud 20th–22nd frets over the neck heel choking out 19th-fret bends."
+        ))
+    } else if merged5C.valid {
+        // Clean legacy v1 fallback using Fret-15 notes from 5C
+        let n5c = Array(merged5C.notesBySlot.values)
+        let medT60 = medianVal(n5c.map { $0.t60Energy })
+        let q15 = medianVal(n5c.map { modalVibrationCyclesQ($0) })
+        let status = medT60 >= 3.0 ? "Healthy" : "Attention"
+        let pct = clampPct((medT60 - 1.5) / (7.0 - 1.5) * 100.0)
+        metrics.append(ScorecardMetric(
+            number: 3,
+            id: "upper_lead_sustain",
+            group: "Neck & Wood Resonance",
+            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
+            measuredValue: String(format: "%.2f s Fret-15 Hang (%.2f s T60 • Q=%d cycles • Frets 17–21 not in v1 run)", medT60 / 3.0, medT60, Int(round(q15))),
+            status: status,
+            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60) • Choked heel: < 0.6 s",
+            barPercent: pct,
+            sweetSpotStartPct: 42.0,
+            sweetSpotEndPct: 95.0,
+            explanation: "High solo notes vibrate roughly three times faster on one-third the speaking string length, naturally shortening wall-clock hang time. Comparing total vibration cycles (Q) and high-fret sizzle separates normal high-pitch string physics from proud upper frets over the neck heel."
+        ))
+    } else {
+        metrics.append(ScorecardMetric(
+            number: 3,
+            id: "upper_lead_sustain",
+            group: "Neck & Wood Resonance",
+            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
+            measuredValue: "Not in v1 run / Inconclusive",
+            status: "Inconclusive",
+            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60)",
+            barPercent: 50,
+            sweetSpotStartPct: 42,
+            sweetSpotEndPct: 95,
+            explanation: "Requires upper-register lead notes at Frets 15–21 (Step 11) to audit Fret-19 sustain, modal Q cycles, and heel-fallaway clearance."
+        ))
+    }
+
+    // 4. Toggle Switch Health
+    if let b5 = bestS5 {
+        let sw = analyzeToggleSwitchStep(loadWavFloat32(b5.path))
+        let status = (sw.medianActiveChatterMs <= 2.5 && sw.severeDropouts == 0) ? "Healthy" : "Attention"
+        let pct = clampPct(95.0 - min(85.0, sw.medianActiveChatterMs * 8.0) - Double(sw.severeDropouts) * 35.0)
+        metrics.append(ScorecardMetric(
+            number: 4,
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
             title: "Toggle Switch Health",
@@ -3185,25 +3757,25 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 3,
+            number: 4,
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
             title: "Toggle Switch Health",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter or dropouts",
+            typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter",
             barPercent: 50,
             sweetSpotStartPct: 65,
             sweetSpotEndPct: 96,
-            explanation: "Toggle switch step (Step 2A) did not pass validation across attempts."
+            explanation: "Toggle switch step (Step 5) did not pass validation across attempts."
         ))
     }
 
-    // 4. Volume Knob Track Health & Zero Shutoff
-    let potB = best2B != nil ? analyzePotStep(loadWavFloat32(best2B!.path)) : nil
-    let potC = best2C != nil ? analyzePotStep(loadWavFloat32(best2C!.path)) : nil
-    if potB != nil || potC != nil {
-        let pots = [potB, potC].compactMap { $0 }
+    // 5. Volume Knob Track Health & Zero Shutoff
+    let potTreble = (bestS3 ?? best2B) != nil ? analyzePotStep(loadWavFloat32((bestS3 ?? best2B)!.path)) : nil
+    let potRhythm = bestS4 != nil ? analyzePotStep(loadWavFloat32(bestS4!.path)) : nil
+    if potTreble != nil || potRhythm != nil {
+        let pots = [potTreble, potRhythm].compactMap { $0 }
         let avgCrackle = pots.reduce(0.0) { $0 + $1.mutedWiperCrackleDbFS } / Double(pots.count)
         let avgSeal = pots.reduce(0.0) { $0 + $1.groundSealDbFS } / Double(pots.count)
         let worstCrackle = pots.map { $0.mutedWiperCrackleDbFS }.max() ?? avgCrackle
@@ -3211,7 +3783,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let status = (worstCrackle < -76.0 && worstSeal < -108.0) ? "Healthy" : "Attention"
         let pct = clampPct((-avgCrackle - 50.0) / 55.0 * 100.0)
         metrics.append(ScorecardMetric(
-            number: 4,
+            number: 5,
             id: "volume_pot_health",
             group: "Electronics & Contact Health",
             title: "Volume Knob Track Health & Zero Shutoff",
@@ -3225,58 +3797,84 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 4,
+            number: 5,
             id: "volume_pot_health",
             group: "Electronics & Contact Health",
             title: "Volume Knob Track Health & Zero Shutoff",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy: < -80 dBFS crackle, < -110 dBFS shutoff • Dirty/Bad Ground: > -60 dBFS scratch or bleed at 0",
+            typicalRangeLabel: "Healthy: < -80 dBFS crackle, < -110 dBFS shutoff",
             barPercent: 50,
             sweetSpotStartPct: 55,
             sweetSpotEndPct: 96,
-            explanation: "Requires at least one valid Volume knob sweep with Tone at 10 (Steps 2B/2C)."
+            explanation: "Requires at least one valid Volume knob sweep (Steps 3–4)."
         ))
     }
 
-    // 5. Volume Roll-Back Brightness (Wiring Type)
-    if potB != nil || potC != nil {
-        let primaryStyle = (potC ?? potB)!.wiringType
-        var parts: [String] = []
-        if let pc = potC { parts.append(String(format: "%+.1f dB (%@)", pc.trebleAtMinus6dB, rhythmLbl)) }
-        if let pb = potB { parts.append(String(format: "%+.1f dB (%@)", pb.trebleAtMinus6dB, trebleLbl)) }
-        let avgTilt = ([potC?.trebleAtMinus6dB, potB?.trebleAtMinus6dB].compactMap { $0 }).reduce(0.0, +) / Double([potC, potB].compactMap { $0 }.count)
-        let pct = clampPct((avgTilt + 18.0) / 22.0 * 100.0)
+    // 6. Upgrade #3: Dual-Condition '50s vs. Modern vs. Treble-Bleed Wiring Classifier
+    let potS3Tone0 = bestS3 != nil ? analyzePotStep(loadWavFloat32(bestS3!.path)) : nil
+    let potTone10  = potRhythm ?? (best2B != nil ? analyzePotStep(loadWavFloat32(best2B!.path)) : nil)
+    if potS3Tone0 != nil || potTone10 != nil {
+        let hasTrebleBleed = (potTone10?.trebleAtMinus6dB ?? -99.0) >= -2.2
+        var topology = "Modern Standard Wiring (No Treble-Bleed)"
+        var details: [String] = []
+
+        if let p0 = potS3Tone0 {
+            let is50s = p0.tone0RollbackTiltDeltaDb >= 2.8
+            details.append(String(format: "Tone-0 Rollback %+.1f dB", p0.tone0RollbackTiltDeltaDb))
+            if hasTrebleBleed {
+                topology = is50s ? "1950s Vintage Wiring + Treble-Bleed Cap" : "Modern Wiring + Treble-Bleed Cap"
+            } else {
+                topology = is50s ? "1950s Vintage Wiring (No Treble-Bleed)" : "Modern Standard Wiring (No Treble-Bleed)"
+            }
+        } else if let p10 = potTone10 {
+            if hasTrebleBleed {
+                topology = "Treble-Bleed Cap Circuit"
+            } else if p10.trebleAtMinus6dB >= -8.5 {
+                topology = "1950s-Style Wiring (No Treble-Bleed)"
+            } else {
+                topology = "Modern Standard Wiring (No Treble-Bleed)"
+            }
+        }
+        if let pR = potRhythm {
+            details.append(String(format: "%@ Tone-10 %+.1f dB", rhythmLbl, pR.trebleAtMinus6dB))
+        }
+        if bestS3 == nil, let pB = (best2B != nil ? analyzePotStep(loadWavFloat32(best2B!.path)) : nil) {
+            details.append(String(format: "%@ Tone-10 %+.1f dB", trebleLbl, pB.trebleAtMinus6dB))
+        }
+
+        let barVal = potTone10?.trebleAtMinus6dB ?? -10.0
+        let pct = clampPct((barVal + 18.0) / 22.0 * 100.0)
         metrics.append(ScorecardMetric(
-            number: 5,
+            number: 6,
             id: "volume_rollback_wiring",
             group: "Electronics & Contact Health",
             title: "Volume Roll-Back Brightness (Wiring Type)",
-            measuredValue: "\(parts.joined(separator: " / ")) → \(primaryStyle)",
+            measuredValue: "\(details.joined(separator: " / ")) → \(topology)",
             status: "Healthy",
-            typicalRangeLabel: "Treble-Bleed: -1 to +3 dB • 50s Wiring: -4 to -8 dB • Modern Wiring: -10 to -15 dB",
+            typicalRangeLabel: "Treble-Bleed: -1 to +3 dB @ Tone 10 • '50s Wiring: +3.5 to +9 dB @ Tone 0 • Modern: flat/darker @ Tone 0, -10 to -15 dB @ Tone 10",
             barPercent: pct,
             sweetSpotStartPct: 15.0,
             sweetSpotEndPct: 92.0,
-            explanation: "Measures how much high-end sparkle (1.5–3.5 kHz vs. 150–450 Hz) rolls off when you turn your Volume knob down by 6 dB to clean up an amp. Rolling down a 500 kΩ pot wired the modern way puts ~125 kΩ of resistance in series with your cable capacitance for a smooth, warm roll-off, whereas 1950s wiring or a treble-bleed capacitor preserves upper bite as you turn down."
+            explanation: "'50s and Modern wiring are 100% electrically identical when Volume is at 10, differing only when you roll Volume back to clean up an amp. Sweeping Volume at Tone = 0 separates '50s wiring (which unloads the tone capacitor and jumps +4 to +9 dB brighter) from Modern wiring (which stays dark) by a massive 10 dB margin, while sweeping at Tone = 10 detects any Treble-Bleed capacitor."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 5,
+            number: 6,
             id: "volume_rollback_wiring",
             group: "Electronics & Contact Health",
             title: "Volume Roll-Back Brightness (Wiring Type)",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Treble-Bleed: -1 to +3 dB • 50s Wiring: -4 to -8 dB • Modern Wiring: -10 to -15 dB",
+            typicalRangeLabel: "Treble-Bleed • 1950s Vintage Wiring • Modern Standard Wiring",
             barPercent: 50,
             sweetSpotStartPct: 15,
             sweetSpotEndPct: 92,
-            explanation: "Requires a valid Tone=10 Volume sweep (Steps 2B/2C) to classify the internal wiring circuit."
+            explanation: "Requires Volume pot sweeps (Steps 3 and 4) to classify internal harness topology."
         ))
     }
 
-    // Helper to pick a matched same-attempt valid pair for differential quiet steps (avoids between-run thermal drift)
+    // 7. Hum Shielding & Ground-Wire Safety (v2 single-file S1 OR legacy paired 1A+1B)
     func selectMatchedQuietPair(_ stepA: String, _ stepB: String) -> (pathA: String, pathB: String)? {
         let wavsA = findAttemptWavs(for: resolveStepSpec(stepA)!, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
         let wavsB = findAttemptWavs(for: resolveStepSpec(stepB)!, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
@@ -3288,19 +3886,27 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             let rB = validateStepWav(stepId: stepB, wavPath: pB, context: &c)
             if rA.valid && rB.valid {
                 let sc = rA.qualityScore + rB.qualityScore
-                if bestPair == nil || sc > bestPair!.score {
-                    bestPair = (sc, pA, pB)
-                }
+                if bestPair == nil || sc > bestPair!.score { bestPair = (sc, pA, pB) }
             }
         }
         return bestPair.map { ($0.pA, $0.pB) }
     }
 
-    // 6. Hum Shielding & Ground-Wire Safety
-    if let b1a = best1A, let b1b = best1B {
+    var qHandsOn: QuietAnalysis? = nil
+    var qHandsOff: QuietAnalysis? = nil
+    if let b1 = bestS1 {
+        let x1 = loadWavFloat32(b1.path)
+        let off0 = Int(0.20 * TARGET_SR), off1 = min(x1.count, Int(3.30 * TARGET_SR))
+        let on0  = Int(4.10 * TARGET_SR), on1  = min(x1.count, Int(7.30 * TARGET_SR))
+        qHandsOff = analyzeQuietStep(Array(x1[off0..<off1]), minHz: 1800, maxHz: 5200, quietCeilDb: -86.0)
+        qHandsOn  = analyzeQuietStep(Array(x1[on0..<on1]), minHz: 1800, maxHz: 5200, quietCeilDb: -86.0)
+    } else if let b1a = best1A, let b1b = best1B {
         let pair1AB = selectMatchedQuietPair("1a_treble_t10_muted", "1b_treble_handsoff") ?? (b1a.path, b1b.path)
-        let qOn = analyzeQuietStep(loadWavFloat32(pair1AB.0), minHz: 1800, maxHz: 5200)
-        let qOff = analyzeQuietStep(loadWavFloat32(pair1AB.1), minHz: 1800, maxHz: 5200)
+        qHandsOn  = analyzeQuietStep(loadWavFloat32(pair1AB.0), minHz: 1800, maxHz: 5200)
+        qHandsOff = analyzeQuietStep(loadWavFloat32(pair1AB.1), minHz: 1800, maxHz: 5200)
+    }
+
+    if let qOn = qHandsOn, let qOff = qHandsOff {
         let touchBuzzDelta = qOn.buzz180_900Db - qOff.buzz180_900Db
         let verdict: String
         let status: String
@@ -3319,7 +3925,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         }
         let pct = clampPct((-qOn.hum60Db - 75.0) / 55.0 * 100.0)
         metrics.append(ScorecardMetric(
-            number: 6,
+            number: 7,
             id: "hum_shielding_ground",
             group: "Electronics & Contact Health",
             title: "Hum Shielding & Ground-Wire Safety",
@@ -3329,26 +3935,43 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             barPercent: pct,
             sweetSpotStartPct: 52.0,
             sweetSpotEndPct: 96.0,
-            explanation: "Compares 60 Hz power-line hum and 180–900 Hz electrical buzz with your hands off the guitar versus touching the strings. When buzz drops cleanly on string touch, it proves your bridge-ground wire is connected to the hardware and your output jack polarity is wired safely, catching broken bridge grounds or reversed hot/ground wiring immediately."
+            explanation: "Compares 60 Hz power-line hum and 180–900 Hz electrical buzz with your hands off the guitar versus touching the strings in a single continuous window. When buzz drops cleanly on touch, it proves your bridge-ground wire is connected to the hardware and your output jack polarity is wired safely."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 6,
+            number: 7,
             id: "hum_shielding_ground",
             group: "Electronics & Contact Health",
             title: "Hum Shielding & Ground-Wire Safety",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Safe shielded humbucker: < -105 dBFS, drops on touch • Broken ground: 0 dB change • Reversed jack: +10 dB louder",
+            typicalRangeLabel: "Safe shielded humbucker: < -105 dBFS, drops on touch",
             barPercent: 50,
             sweetSpotStartPct: 52,
             sweetSpotEndPct: 96,
-            explanation: "Requires clean quiet hands-on (Step 1A) and hands-off (Step 1B) scans."
+            explanation: "Requires a clean hands-off to palm-mute shielding scan (Step 1)."
         ))
     }
 
-    // 7. Tone-Zero "Woman Tone" Peak (& Loaded Pickup Roll-Off if 1F recorded)
-    if (best1A != nil && best1C != nil) || (best1D != nil && best1E != nil) {
+    // 8. Upgrade #4: Loaded Pickup Resonance & Tone-Zero "Woman Tone" Peak
+    if let b2 = bestS2 {
+        let ds = analyzeDualTonePickScrape(loadWavFloat32(b2.path))
+        let status = (ds.loadedF0Hz >= 1400 && ds.womanToneHz >= 170 && ds.womanToneHz <= 660) ? "Healthy" : "Attention"
+        let pct = clampPct((ds.womanToneHz - 140.0) / (560.0 - 140.0) * 100.0)
+        metrics.append(ScorecardMetric(
+            number: 8,
+            id: "tone_zero_woman_tone",
+            group: "Electronics & Contact Health",
+            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
+            measuredValue: String(format: "%.2f kHz Loaded f0 / %.0f Hz Woman-Tone Peak (%@)", ds.loadedF0Hz / 1000.0, ds.womanToneHz, trebleLbl),
+            status: status,
+            typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz",
+            barPercent: pct,
+            sweetSpotStartPct: 22.0,
+            sweetSpotEndPct: 78.0,
+            explanation: "Dividing the muted pick-scrape spectrum at Tone = 10 by Tone = 0 cancels out pick friction and isolates both the pickup's loaded treble resonance (f0) and the warm Tone-0 'Woman Tone' capacitor peak at +75 dB above any interface noise floor or store lighting EMI."
+        ))
+    } else if (best1A != nil && best1C != nil) || (best1D != nil && best1E != nil) {
         var parts: [String] = []
         var peaks: [Double] = []
         if let b1d = best1D, let b1e = best1E {
@@ -3368,50 +3991,50 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             peaks.append(fw)
         }
         if let b1f = best1F {
-            let ps = analyzeMutedPickScrape(loadWavFloat32(b1f.path))
-            if ps.trebleCutoffHz > 1200 {
-                parts.append(String(format: "Tone-10 Cutoff %.2f kHz", ps.trebleCutoffHz / 1000.0))
+            let ds = analyzeDualTonePickScrape(loadWavFloat32(b1f.path))
+            if ds.loadedF0Hz > 1200 {
+                parts.append(String(format: "Loaded Cutoff %.2f kHz", ds.loadedF0Hz / 1000.0))
             }
         }
         let avgPeak = peaks.reduce(0.0, +) / Double(max(1, peaks.count))
         let status = (avgPeak >= 160.0 && avgPeak <= 620.0) ? "Healthy" : "Attention"
         let pct = clampPct((avgPeak - 140.0) / (560.0 - 140.0) * 100.0)
         metrics.append(ScorecardMetric(
-            number: 7,
+            number: 8,
             id: "tone_zero_woman_tone",
             group: "Electronics & Contact Health",
-            title: "Tone-Zero \"Woman Tone\" Peak",
+            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
             measuredValue: parts.joined(separator: " / "),
             status: status,
-            typicalRangeLabel: "Typical 0.022 µF humbucker: 240–430 Hz • 0.047 µF cap: 170–260 Hz • Disconnected cap: no shift",
+            typicalRangeLabel: "0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz • Disconnected cap: no shift",
             barPercent: pct,
             sweetSpotStartPct: 22.0,
             sweetSpotEndPct: 75.0,
-            explanation: "Measures the warm resonant bass-mid hump created when rolling each Tone knob to 0 places the tone capacitor directly across the pickup coil. Lower frequencies indicate a larger capacitor or higher-inductance coil for a thicker 'Woman Tone', while higher frequencies give a tighter vocal midrange—verifying both Tone pots and capacitors are electrically active without opening the back plate."
+            explanation: "Measures the warm resonant bass-mid hump created when rolling Tone to 0 places the tone capacitor directly across the pickup coil, verifying Tone pot and capacitor health without opening the back plate."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 7,
+            number: 8,
             id: "tone_zero_woman_tone",
             group: "Electronics & Contact Health",
-            title: "Tone-Zero \"Woman Tone\" Peak",
+            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Typical 0.022 µF humbucker: 240–430 Hz • 0.047 µF cap: 170–260 Hz",
+            typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz",
             barPercent: 50,
             sweetSpotStartPct: 22,
             sweetSpotEndPct: 75,
-            explanation: "Requires paired Tone=10 and Tone=0 quiet scans (Steps 1A/1C and 1D/1E)."
+            explanation: "Requires the Tone=10 / Tone=0 muted pick-scrape step (Step 2)."
         ))
     }
 
-    // 8. Pickup Cover Squeal Resistance (Microphonics)
-    if let b3a = best3A {
-        let mic = analyzeMicrophonicsStep(loadWavFloat32(b3a.path), scaleLenM: scaleLenM)
+    // 9. Pickup Cover Squeal Resistance (Microphonics)
+    if let b6 = bestS6 {
+        let mic = analyzeMicrophonicsStep(loadWavFloat32(b6.path), scaleLenM: scaleLenM)
         let status = (mic.squealRatioDb <= -26.0 && mic.decay20dBMs <= 140.0) ? "Healthy" : "Attention"
         let pct = clampPct((-mic.squealRatioDb - 12.0) / 40.0 * 100.0)
         metrics.append(ScorecardMetric(
-            number: 8,
+            number: 9,
             id: "pickup_microphonics",
             group: "Electronics & Contact Health",
             title: "Pickup Cover Squeal Resistance (Microphonics)",
@@ -3421,69 +4044,62 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             barPercent: pct,
             sweetSpotStartPct: 45.0,
             sweetSpotEndPct: 96.0,
-            explanation: "Compares high-pitched metallic cover ringing (1.8–4.5 kHz) against low wooden body thump (150–900 Hz) when you tap each pickup cover with your pick—a force-invariant ratio that cancels out how hard you tapped. Strong high-frequency suppression below -30 dB with sub-100 ms damping means the covers sit snug against the bobbins and won't whistle into microphonic feedback at loud stage volume."
+            explanation: "Compares high-pitched metallic cover ringing (1.8–4.5 kHz) against low wooden body thump (150–900 Hz) when you tap each pickup cover with your pick—a force-invariant ratio that cancels out tap strength. Strong high-frequency suppression below -30 dB with sub-100 ms damping means the covers sit snug against the bobbins and won't whistle into microphonic feedback."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 8,
+            number: 9,
             id: "pickup_microphonics",
             group: "Electronics & Contact Health",
             title: "Pickup Cover Squeal Resistance (Microphonics)",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Potted / Tight Cover: < -30 dB, < 100 ms • Loose Microphonic Cover: > -20 dB, rings > 200 ms",
+            typicalRangeLabel: "Potted / Tight Cover: < -30 dB, < 100 ms • Loose Cover: > -20 dB",
             barPercent: 50,
             sweetSpotStartPct: 45,
             sweetSpotEndPct: 96,
-            explanation: "Requires a valid muted-string pickup cover tap test (Step 3A)."
+            explanation: "Requires a valid muted-string pickup cover tap test (Step 6)."
         ))
     }
 
-    // 9. String Gauge & Freshness Baseline
+    // 10. Upgrades #2 & #7: String Gauge & Comb-Deconvolved Freshness Baseline
     if let opens = ctx.openStrings, opens.count == 6 {
         let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
-        if plainSum < 36.2 {
-            detectedSetLabel = ".009–.042 Super Light Set"
-        } else if plainSum <= 42.8 {
-            detectedSetLabel = ".010–.046 Regular Set"
-        } else {
-            detectedSetLabel = ".011–.049 Medium Set"
-        }
         let lowCrisp = opens[0].hiHarmDb
-        let status = lowCrisp >= -16.5 ? "Healthy" : "Attention"
-        let pct = clampPct((lowCrisp + 28.0) / 24.0 * 100.0)
+        let status = lowCrisp >= -17.5 ? "Healthy" : "Attention"
+        let pct = clampPct((lowCrisp + 30.0) / 26.0 * 100.0)
         metrics.append(ScorecardMetric(
-            number: 9,
+            number: 10,
             id: "string_gauge_freshness",
             group: "Strings, Nut & Setup",
             title: "String Gauge & Freshness Baseline",
-            measuredValue: String(format: "%@ / %.1f dB Low-String Crispness", detectedSetLabel, lowCrisp),
+            measuredValue: String(format: "%@ (%.1f mil plain sum) / %.1f dB Wound Crispness", detectedSetLabel, plainSum, lowCrisp),
             status: status,
-            typicalRangeLabel: "Fresh wound 6th string: -6 to -12 dB • Dead/corroded wound string: -18 to -28 dB",
+            typicalRangeLabel: "Fresh wound 6th (comb-deconvolved): -6 to -15 dB • Dead/corroded wound string: -19 to -28 dB",
             barPercent: pct,
-            sweetSpotStartPct: 58.0,
+            sweetSpotStartPct: 54.0,
             sweetSpotEndPct: 95.0,
-            explanation: "Calculates physical string diameter directly from harmonic stretching (inharmonicity B across your scale length) and checks upper-harmonic brightness (H6–H12 vs. H1–H3) on the wound bass strings. Measuring string gauge and freshness first prevents you from mistaking dead, corroded shop strings for dark pickups or dull tonewood."
+            explanation: "Estimates physical plain-string thickness via clamped-end Theil-Sen harmonic dispersion (B across your scale length) and measures wound-string upper-harmonic brightness after mathematically removing where along the string your pick struck. Measuring gauge and freshness first prevents mistaking dead shop strings for dark pickups."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 9,
+            number: 10,
             id: "string_gauge_freshness",
             group: "Strings, Nut & Setup",
             title: "String Gauge & Freshness Baseline",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Fresh wound 6th string: -6 to -12 dB • Dead/corroded wound string: -18 to -28 dB",
+            typicalRangeLabel: "Fresh wound 6th: -6 to -15 dB • Dead wound string: -19 to -28 dB",
             barPercent: 50,
-            sweetSpotStartPct: 58,
+            sweetSpotStartPct: 54,
             sweetSpotEndPct: 95,
-            explanation: "Requires all 6 open strings (Step 4A) to calculate string gauge and freshness."
+            explanation: "Requires all 6 open strings (Step 7) to calculate string gauge and freshness."
         ))
     }
 
-    // 10. Nut Slot Pinching (Post-Bend Tuning Return)
-    if !clean4BNotes.isEmpty {
-        let sortedBySlot = clean4BNotes.sorted { ($0.targetSlot ?? 0) > ($1.targetSlot ?? 0) } // G/B first
+    // 11. Nut Slot Pinching (Post-Bend Tuning Return)
+    if !cleanNutNotes.isEmpty {
+        let sortedBySlot = cleanNutNotes.sorted { ($0.targetSlot ?? 0) > ($1.targetSlot ?? 0) }
         let parts = sortedBySlot.map { n -> String in
             let sName = (n.targetSlot == 2) ? "D String" : ((n.targetSlot == 3) ? "G String" : "B String")
             return String(format: "%.1f cents (%@)", abs(n.centsOffset ?? 0), sName)
@@ -3492,7 +4108,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let status = maxAbs <= 4.0 ? "Healthy" : "Attention"
         let pct = clampPct(95.0 - min(88.0, maxAbs * 7.5))
         metrics.append(ScorecardMetric(
-            number: 10,
+            number: 11,
             id: "nut_slot_pinching",
             group: "Strings, Nut & Setup",
             title: "Nut Slot Pinching (Post-Bend Tuning Return)",
@@ -3502,47 +4118,48 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             barPercent: pct,
             sweetSpotStartPct: 62.0,
             sweetSpotEndPct: 96.0,
-            explanation: "Measures how many hundredths of a semitone (cents) an open string stays out of tune after a whole-step bend pulls tension across the nut slot and releases. Return within 1.5 cents confirms a smooth, well-angled nut slot, whereas guitars scoring above 5 cents will bind and ping out of tune whenever you bend strings."
+            explanation: "Measures how many hundredths of a semitone (cents) an open string stays out of tune after a whole-step bend pulls tension across the nut slot and releases. Return within 1.5 cents confirms a smooth, properly angled nut slot, whereas guitars scoring above 5 cents will bind and ping out of tune whenever you bend."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 10,
+            number: 11,
             id: "nut_slot_pinching",
             group: "Strings, Nut & Setup",
             title: "Nut Slot Pinching (Post-Bend Tuning Return)",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Lubricated Bone/TUSQ: < 1.5 cents • Mild slot drag: 1.5–4.0 cents • Pinching nut: 5–15 cents",
+            typicalRangeLabel: "Lubricated Bone/TUSQ: < 1.5 cents • Pinching nut: 5–15 cents",
             barPercent: 50,
             sweetSpotStartPct: 62,
             sweetSpotEndPct: 96,
-            explanation: "Requires Fret-3 string bends followed by clean open-string plucks (Step 4B)."
+            explanation: "Requires Fret-3 string bends followed by clean open-string plucks (Step 8)."
         ))
     }
 
-    // 11. Neck-Pickup Magnetic Pull ("Stratitis" Check)
-    if merged5C.valid {
-        let notes5C = Array(merged5C.notesBySlot.values)
-        let medBeat = medianVal(notes5C.map { $0.polBeatHz })
-        let meanT60 = notes5C.reduce(0.0) { $0 + $1.t60Energy } / Double(notes5C.count)
+    // 12. Neck-Pickup Magnetic Pull ("Stratitis" Check) — from s11 [G15, B15, E15] or legacy 5C
+    let stratNotesS11 = [0, 1, 5].compactMap { mergedS11.notesBySlot[$0] }
+    let stratNotes: [CapturedNote] = stratNotesS11.count >= 2 ? stratNotesS11 : (merged5C.valid ? Array(merged5C.notesBySlot.values) : [])
+    if stratNotes.count >= 2 {
+        let medBeat = medianVal(stratNotes.map { $0.polBeatHz })
+        let meanT60 = stratNotes.reduce(0.0) { $0 + $1.t60Energy } / Double(stratNotes.count)
         let status = (medBeat <= 2.8 && meanT60 >= 3.2) ? "Healthy" : "Attention"
         let pct = clampPct(94.0 - min(84.0, medBeat * 14.0))
         metrics.append(ScorecardMetric(
-            number: 11,
+            number: 12,
             id: "neck_magnetic_pull",
             group: "Strings, Nut & Setup",
             title: "Neck-Pickup Magnetic Pull (\"Stratitis\" Check)",
-            measuredValue: String(format: "%.1f Hz Beat Split / %.2f s Fret-15 Sustain", medBeat, meanT60),
+            measuredValue: String(format: "%.1f Hz Beat Split / %.2f s Fret-15 Hang (%.2f s T60)", medBeat, meanT60 / 3.0, meanT60),
             status: status,
-            typicalRangeLabel: "Healthy clearance: < 2.5 Hz split, > 3.5 s sustain • Pickup too close: > 4.0 Hz warble & choked sustain",
+            typicalRangeLabel: "Healthy clearance: < 2.5 Hz split, > 1.1 s hang (> 3.3 s T60) • Pickup too close: > 4.0 Hz warble",
             barPercent: pct,
             sweetSpotStartPct: 56.0,
             sweetSpotEndPct: 96.0,
-            explanation: "Checks high notes at Fret 15 on the neck/rhythm pickup, where an overly high magnet pulls asymmetrically on the vibrating string, choking sustain and splitting the note into an out-of-tune beating warble. Low beat splitting under 2.5 Hz with multi-second sustain confirms healthy pickup-to-string clearance."
+            explanation: "Checks high notes at Fret 15 on the neck/rhythm pickup, where an overly high magnet pulls asymmetrically on the vibrating string, choking sustain and splitting the note into an out-of-tune beating warble. Low beat splitting under 2.5 Hz confirms healthy pickup-to-string clearance."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 11,
+            number: 12,
             id: "neck_magnetic_pull",
             group: "Strings, Nut & Setup",
             title: "Neck-Pickup Magnetic Pull (\"Stratitis\" Check)",
@@ -3552,27 +4169,29 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             barPercent: 50,
             sweetSpotStartPct: 56,
             sweetSpotEndPct: 96,
-            explanation: "Requires Fret-15 treble string plucks on the neck/rhythm pickup (Step 5C)."
+            explanation: "Requires Fret-15 treble string plucks on the neck/rhythm pickup (Step 11)."
         ))
     }
 
-    // 12. Fret Clearance & 12th-Fret Intonation
-    if merged5B.valid {
+    // 13. Upgrade #5: Fret Clearance & 12th-Fret Harmonic/Light-Touch Intonation
+    if mergedS9.valid {
         var buzzSamples: [Double] = []
-        if merged6A.valid { buzzSamples.append(contentsOf: merged6A.notesBySlot.values.map { $0.buzzFlat }) }
-        if merged6B.valid { buzzSamples.append(contentsOf: merged6B.notesBySlot.values.map { $0.buzzFlat }) }
-        if merged5A.valid { buzzSamples.append(contentsOf: merged5A.notesBySlot.values.map { $0.buzzFlat }) }
-        if buzzSamples.isEmpty { buzzSamples.append(contentsOf: merged5B.notesBySlot.values.map { $0.buzzFlat }) }
+        if mergedS10.valid { buzzSamples.append(contentsOf: mergedS10.notesBySlot.values.map { $0.buzzFlat }) }
+        if mergedS11.valid { buzzSamples.append(contentsOf: mergedS11.notesBySlot.values.map { $0.buzzFlat }) }
+        if merged6B.valid  { buzzSamples.append(contentsOf: merged6B.notesBySlot.values.map { $0.buzzFlat }) }
+        if merged5A.valid  { buzzSamples.append(contentsOf: merged5A.notesBySlot.values.map { $0.buzzFlat }) }
+        if buzzSamples.isEmpty { buzzSamples.append(contentsOf: mergedS9.notesBySlot.values.map { $0.buzzFlat }) }
         let medBuzz = medianVal(buzzSamples)
         let buzzLabel = medBuzz < 0.015 ? "Zero Fret Buzz" : "Audible Fret Sizzle"
 
-        let notes5B = (0..<6).compactMap { merged5B.notesBySlot[$0] }
-        let meanSigned = notes5B.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(max(1, notes5B.count))
-        let meanAbs = notes5B.reduce(0.0) { $0 + abs($1.centsOffset ?? 0) } / Double(max(1, notes5B.count))
+        let notes12 = (0..<6).compactMap { mergedS9.notesBySlot[$0] }
+        let rawMeanSigned = notes12.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
+        let meanSigned = abs(rawMeanSigned) < 0.05 ? 0.0 : rawMeanSigned
+        let meanAbs = notes12.reduce(0.0) { $0 + abs($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
         let status = (medBuzz < 0.018 && meanAbs <= 6.5) ? "Healthy" : "Attention"
         let pct = clampPct(95.0 - min(85.0, meanAbs * 6.5) - (medBuzz >= 0.018 ? 25.0 : 0.0))
         metrics.append(ScorecardMetric(
-            number: 12,
+            number: 13,
             id: "fret_clearance_intonation",
             group: "Strings, Nut & Setup",
             title: "Fret Clearance & 12th-Fret Intonation",
@@ -3582,21 +4201,21 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             barPercent: pct,
             sweetSpotStartPct: 58.0,
             sweetSpotEndPct: 96.0,
-            explanation: "Checks the 2.5–7.5 kHz metallic rattle signature across fretted notes and compares each 12th-fret pitch against exact octave doubling of the open string (selecting the lightest clean fretted touch to eliminate heavy finger-pressure bias). Clean clearance and low cent offset confirm level fretwork and properly compensated bridge saddles."
+            explanation: "Checks the 2.5–7.5 kHz metallic rattle signature across fretted notes and compares each 12th-fret pitch against the 12th-fret harmonic / octave open pitch (taking the lowest-pitch feather touch to eliminate finger-pressure sharp bias). Clean clearance and sub-5-cent octave accuracy confirm level fretwork and compensated bridge saddles."
         ))
     } else {
         metrics.append(ScorecardMetric(
-            number: 12,
+            number: 13,
             id: "fret_clearance_intonation",
             group: "Strings, Nut & Setup",
             title: "Fret Clearance & 12th-Fret Intonation",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
-            typicalRangeLabel: "Clean frets: < 0.015 flatness • Spot-on intonation: ±4 cents • Audible saddle error: > ±8 cents",
+            typicalRangeLabel: "Clean frets: < 0.015 flatness • Spot-on intonation: ±4 cents",
             barPercent: 50,
             sweetSpotStartPct: 58,
             sweetSpotEndPct: 96,
-            explanation: "Requires 12th-fret notes across the strings (Step 5B) compared against open strings (Step 4A)."
+            explanation: "Requires 12th-fret notes across all 6 strings (Step 9) compared against open strings (Step 7)."
         ))
     }
 
@@ -3604,13 +4223,12 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     let attentionCnt = metrics.filter { $0.status == "Attention" }.count
     let inconclusiveCnt = metrics.filter { $0.status == "Inconclusive" }.count
 
-    // Write Markdown + JSON into outDir (gitignored memory/)
     try? fm.createDirectory(atPath: outDir, withIntermediateDirectories: true)
     let mdPath = "\(outDir)/scorecard.md"
     let jsonPath = "\(outDir)/scorecard.json"
 
     let iso = ISO8601DateFormatter().string(from: Date())
-    var md = "# Universal 1 MΩ Guitar Bench Scorecard — \(ctx.guitarName)\n\n"
+    var md = "# Universal 1 MΩ Guitar Bench Scorecard (v2) — \(ctx.guitarName)\n\n"
     md += "- **Scale Length:** `\(String(format: "%.2f", ctx.scaleLengthInches))\"`  •  **Tuning:** `\(detectedTuning)`  •  **Detected Strings:** `\(detectedSetLabel)`\n"
     md += "- **Summary:** `\(healthyCnt)` Healthy  •  `\(attentionCnt)` Attention  •  `\(inconclusiveCnt)` Inconclusive\n\n"
 
@@ -3624,7 +4242,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     }
 
     md += "## Step Validation & Best-of-3 Resolution Log\n\n"
-    for r in orderedResolutions where r.status != "OptionalSkipped" {
+    for r in orderedResolutions {
         md += "- **\(r.stepId)** (`\(r.status)`): \(r.note)\n"
     }
 
@@ -3632,6 +4250,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
 
     let scorecard = SessionScorecard(
         ok: true,
+        protocolVersion: 2,
         generatedAt: iso,
         guitarName: ctx.guitarName,
         controlStyle: ctx.controlStyle,
@@ -3658,7 +4277,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
 }
 
 // ============================================================================
-// Interactive Voice Talkback CLI Mode (`run-cli`)
+// Interactive Voice Talkback CLI Mode (`run-cli`) — v2 11-Step Default Flow
 // ============================================================================
 
 func speakIfEnabled(_ text: String, enabled: Bool, rate: Int = 165, postWaitMs: UInt32 = 300) {
@@ -3675,7 +4294,7 @@ func speakIfEnabled(_ text: String, enabled: Bool, rate: Int = 165, postWaitMs: 
     usleep(postWaitMs * 1000)
 }
 
-func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int?, scaleInches: Double, guitarName: String, controlStyle: String, voiceOn: Bool) -> Int32 {
+func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int?, scaleInches: Double, guitarName: String, controlStyle: String, knownGauge: String?, voiceOn: Bool) -> Int32 {
     guard let dev = resolveAudioDevice(deviceQuery) else {
         fputs("ERROR: No CoreAudio input device found.\n", stderr)
         return 1
@@ -3686,23 +4305,23 @@ func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int
     ctx.guitarName = guitarName
     ctx.controlStyle = controlStyle
     ctx.scaleLengthInches = scaleInches
+    ctx.knownStringSet = knownGauge
     saveSessionContext(ctx, to: ctxPath)
 
-    speakIfEnabled("Starting Universal 1 Megohm Guitar Bench Check on \(dev.name), channel \(ch).", enabled: voiceOn, postWaitMs: 600)
+    speakIfEnabled("Starting Universal 1 Megohm Guitar Bench Check v2 on \(dev.name), channel \(ch). 11 steps.", enabled: voiceOn, postWaitMs: 600)
 
-    for spec in BENCH_STEPS {
+    for spec in V2_BENCH_STEPS {
         let prompt = (controlStyle == "standard") ? spec.standardPrompt : spec.lesPaulPrompt
-        var passed = false
         for tryNum in 1...3 {
             if tryNum == 1 {
-                speakIfEnabled("Step \(spec.order) of \(BENCH_STEPS.count): \(spec.title). \(prompt)", enabled: voiceOn, postWaitMs: spec.triggerMode == "fixed" ? 2200 : 400)
+                speakIfEnabled("Step \(spec.order) of \(V2_BENCH_STEPS.count): \(spec.title). \(prompt)", enabled: voiceOn, postWaitMs: spec.triggerMode == "fixed" ? 2000 : 350)
             }
             if spec.triggerMode == "fixed" {
                 speakIfEnabled("3, 2, 1, recording.", enabled: voiceOn, rate: 172, postWaitMs: 250)
             }
             let outPath = "\(sessionDir)/\(spec.id)_try\(tryNum).wav"
             do {
-                try captureStepAudio(device: dev, channel: ch, spec: spec, outPath: outPath, durationOverride: nil, emitTelemetry: false)
+                try captureStepAudio(device: dev, channel: ch, spec: spec, outPath: outPath, context: ctx, durationOverride: nil, emitTelemetry: false, cliCue: true)
             } catch {
                 fputs("ERROR capturing \(spec.id): \(error.localizedDescription)\n", stderr)
                 return 1
@@ -3710,21 +4329,19 @@ func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int
             let res = validateStepWav(stepId: spec.id, wavPath: outPath, context: &ctx)
             saveSessionContext(ctx, to: ctxPath)
             if res.valid {
-                speakIfEnabled("Captured cleanly.", enabled: voiceOn, rate: 175, postWaitMs: 600)
-                passed = true
+                speakIfEnabled("Captured cleanly.", enabled: voiceOn, rate: 176, postWaitMs: 550)
                 break
             } else if tryNum < 3 {
                 let fix = res.retryPrompt ?? "Let's retry that step."
                 speakIfEnabled("Retry \(tryNum + 1) of 3: \(fix)", enabled: voiceOn, rate: 165, postWaitMs: 2800)
             } else {
-                speakIfEnabled("Moving to next step after 3 tries.", enabled: voiceOn, rate: 170, postWaitMs: 700)
+                speakIfEnabled("Moving to next step after 3 tries.", enabled: voiceOn, rate: 170, postWaitMs: 650)
             }
         }
-        _ = passed
     }
 
-    let card = scoreBenchSession(sessionDir: sessionDir, attemptDirsArg: [], outDir: sessionDir, guitarName: guitarName, controlStyle: controlStyle, scaleInches: scaleInches)
-    speakIfEnabled("Bench check complete. \(card.healthyCount) metrics healthy.", enabled: voiceOn, postWaitMs: 100)
+    let card = scoreBenchSession(sessionDir: sessionDir, attemptDirsArg: [], outDir: sessionDir, guitarName: guitarName, controlStyle: controlStyle, scaleInches: scaleInches, knownGauge: knownGauge)
+    speakIfEnabled("Bench check complete. \(card.healthyCount) of \(card.metrics.count) metrics healthy.", enabled: voiceOn, postWaitMs: 100)
     printJSON(card)
     return 0
 }
@@ -3769,6 +4386,7 @@ func parseFlags(_ args: [String]) -> [String: String] {
 
 struct StepsCatalogResponse: Codable {
     let ok: Bool
+    let protocolVersion: Int
     let steps: [StepSpec]
 }
 
@@ -3781,17 +4399,18 @@ case "list-devices":
     printJSON(enumerateCoreAudioInputDevices())
 
 case "list-steps":
-    printJSON(StepsCatalogResponse(ok: true, steps: BENCH_STEPS))
+    printJSON(StepsCatalogResponse(ok: true, protocolVersion: 2, steps: V2_BENCH_STEPS))
 
 case "validate-file":
     guard let stepId = flags["step"], let wavPath = flags["wav"] else {
-        print("{\"ok\":false,\"error\":\"Usage: guitar_bench validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>]\"}")
+        print("{\"ok\":false,\"error\":\"Usage: guitar_bench validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>] [--gauge <auto|009|010|011>]\"}")
         exit(1)
     }
     let ctxPath = flags["context"]
     var ctx = loadSessionContext(ctxPath)
     if let scStr = flags["scale"], let sc = Double(scStr) { ctx.scaleLengthInches = sc }
     if let cs = flags["controls"] { ctx.controlStyle = cs }
+    if let kg = flags["gauge"] { ctx.knownStringSet = kg }
     let res = validateStepWav(stepId: stepId, wavPath: wavPath, context: &ctx)
     saveSessionContext(ctx, to: ctxPath)
     printJSON(res)
@@ -3811,14 +4430,15 @@ case "capture-and-validate":
     }
     let ch = Int(flags["channel"] ?? "") ?? dev.suggestedChannel
     let durOverride = flags["duration"] != nil ? Double(flags["duration"]!) : nil
-    let maxWait = Double(flags["max-wait"] ?? "") ?? 38.0
+    let maxWait = Double(flags["max-wait"] ?? "") ?? 42.0
     let ctxPath = flags["context"]
     var ctx = loadSessionContext(ctxPath)
     if let scStr = flags["scale"], let sc = Double(scStr) { ctx.scaleLengthInches = sc }
     if let cs = flags["controls"] { ctx.controlStyle = cs }
+    if let kg = flags["gauge"] { ctx.knownStringSet = kg }
 
     do {
-        try captureStepAudio(device: dev, channel: ch, spec: spec, outPath: outPath, durationOverride: durOverride, maxWaitSec: maxWait, emitTelemetry: flags["quiet"] != "true")
+        try captureStepAudio(device: dev, channel: ch, spec: spec, outPath: outPath, context: ctx, durationOverride: durOverride, maxWaitSec: maxWait, emitTelemetry: flags["quiet"] != "true")
         let res = validateStepWav(stepId: spec.id, wavPath: outPath, context: &ctx)
         saveSessionContext(ctx, to: ctxPath)
         printJSON(res)
@@ -3844,7 +4464,8 @@ case "score-session":
         outDir: outDir,
         guitarName: flags["name"],
         controlStyle: flags["controls"],
-        scaleInches: scale
+        scaleInches: scale,
+        knownGauge: flags["gauge"]
     )
     printJSON(card, pretty: flags["pretty"] == "true")
 
@@ -3856,17 +4477,17 @@ case "run-cli", "--cli":
     let gName = flags["name"] ?? "Studio Bench Guitar"
     let cStyle = flags["controls"] ?? "les_paul"
     let voice = (flags["voice"] ?? "on").lowercased() != "off"
-    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, voiceOn: voice))
+    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, knownGauge: flags["gauge"], voiceOn: voice))
 
 default:
     print("""
-    AmpTailor Universal 1 MΩ Guitar Bench Engine
+    AmpTailor Universal 1 MΩ Guitar Bench Engine (v2 — 11-Step Event-Driven Protocol)
     Subcommands:
       list-devices
       list-steps
-      capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>]
-      validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>]
-      score-session --dir <sessionDir> [--attempts <dir1,dir2>] [--out <outDir>] [--name <guitarName>] [--scale <inches>]
+      capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>] [--gauge <auto|009|010|011>]
+      validate-file --step <stepId> --wav <wavPath> [--context <jsonPath>] [--scale <inches>] [--gauge <auto|009|010|011>]
+      score-session --dir <sessionDir> [--attempts <dir1,dir2>] [--out <outDir>] [--name <guitarName>] [--scale <inches>] [--gauge <auto|009|010|011>]
       run-cli --dir <sessionDir> [--device <id>] [--channel <ch>] [--voice <on|off>]
     """)
 }

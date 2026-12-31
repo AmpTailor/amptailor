@@ -1,8 +1,10 @@
 /**
- * AmpTailor Studio — Universal 1 MΩ Guitar Bench Check Stage Controller
+ * AmpTailor Studio — Universal 1 MΩ Guitar Bench Check Stage Controller (v2)
  *
- * Shared dependency-free frontend controller mounted inside the right-hand 50%
- * Workbench Stage of both `sidecars/studio/index.html` and `mcp/app.html`.
+ * Event-driven 11-step live protocol with real-time `checkedSlots` note check-off,
+ * Step 1 mid-step "NOW REST PALM FLAT ON ALL 6 STRINGS" flip banner, `SIGUSR1`
+ * early finish ("Done / Check Step"), Best-of-3 retry engine, and 13-Metric
+ * Plain-English Guitar Scorecard.
  */
 
 (function () {
@@ -16,15 +18,33 @@
 
   function dbToMeterPct(db) {
     if (typeof db !== 'number' || !Number.isFinite(db)) return 1.5;
-    // Map -112 dBFS .. -4 dBFS -> 1.5% .. 100%
     const norm = ((db + 112) / 108) * 100;
     return Math.max(1.5, Math.min(100, norm));
+  }
+
+  function playSoftFlipBlip() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(784, ctx.currentTime);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.055);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.06);
+      setTimeout(() => ctx.close().catch(() => {}), 140);
+    } catch {}
   }
 
   function formatScorecardForChat(sc) {
     const lines = [];
     lines.push(
-      `Here is my measured **1 MΩ Guitar Bench Check Scorecard** for **${sc.guitarName || 'my guitar'}** (\`${Number(sc.scaleLengthInches || 24.75).toFixed(2)}"\` scale, \`${sc.detectedTuning || 'Standard'}\`, \`${sc.detectedStringSet || 'detected set'}\` — **${sc.healthyCount} Healthy**, **${sc.attentionCount} Attention**, **${sc.inconclusiveCount} Inconclusive**):`
+      `Here is my measured **1 MΩ Guitar Bench Check Scorecard (v2)** for **${sc.guitarName || 'my guitar'}** (\`${Number(sc.scaleLengthInches || 24.75).toFixed(2)}"\` scale, \`${sc.detectedTuning || 'Standard'}\`, \`${sc.detectedStringSet || 'detected set'}\` — **${sc.healthyCount} Healthy**, **${sc.attentionCount} Attention**, **${sc.inconclusiveCount} Inconclusive**):`
     );
     lines.push('');
     for (const grp of [
@@ -71,6 +91,7 @@
       controlStyle: 'les_paul', // 'les_paul' | 'standard'
       scaleMode: '24.75', // '24.75' | '25.5' | 'custom'
       customScaleInches: '25.00',
+      knownStringSet: 'auto', // 'auto' | '009' | '010' | '011'
       guitarName: '',
       voiceTalkback: true,
 
@@ -84,9 +105,13 @@
       completedStepsCount: 0,
 
       // Live step execution state
-      execPhase: 'idle', // 'speaking' | 'countdown' | 'capturing' | 'passed' | 'retry_wait' | 'paused' | 'error'
+      execPhase: 'idle', // 'speaking' | 'countdown' | 'capturing' | 'passed' | 'retry_wait' | 'retry_exhausted' | 'paused' | 'error'
       countdownSec: 0,
       retryCountdownSec: 0,
+      liveSubPhase: '',
+      liveCheckedSlots: [],
+      s1FlipBlipPlayed: false,
+      finishingEarly: false,
       liveTriggered: false,
       liveRmsDb: -118.0,
       livePeakDb: -118.0,
@@ -97,13 +122,13 @@
 
       // Scorecard state
       scorecard: null,
-      expandedMetrics: { 1: true },
+      expandedMetrics: { 1: true, 3: true },
       expandAll: false,
     };
 
     let statusPollTimer = 0;
     let countdownTimer = 0;
-    let seqToken = 0; // Cancels stale async step sequences on pause/skip/redo
+    let seqToken = 0;
 
     function notify(msg) {
       if (typeof showToast === 'function') showToast(msg);
@@ -151,7 +176,10 @@
         st.steps = Array.isArray(data.steps) ? data.steps : st.steps;
         st.recentRuns = Array.isArray(data.recentRuns) ? data.recentRuns : [];
 
-        if (!st.selectedDeviceId || !st.devices.some((d) => String(d.id) === String(st.selectedDeviceId))) {
+        if (
+          !st.selectedDeviceId ||
+          !st.devices.some((d) => String(d.id) === String(st.selectedDeviceId))
+        ) {
           const defDev =
             st.devices.find((d) => d.id === data.defaultDeviceId) || st.devices[0] || null;
           st.selectedDeviceId = defDev ? String(defDev.id) : '';
@@ -161,9 +189,6 @@
           if (curDev && st.selectedChannel > curDev.inputChannels) {
             st.selectedChannel = curDev.suggestedChannel || 1;
           }
-        }
-        if (!silent) {
-          // Ready
         }
       } catch (err) {
         if (!silent) notify(`Bench audio check: ${err.message}`);
@@ -215,6 +240,7 @@
           guitarName: st.guitarName.trim() || 'Studio Bench Guitar',
           controlStyle: st.controlStyle,
           scaleLengthInches: getEffectiveScaleInches(),
+          knownStringSet: st.knownStringSet,
         });
         if (!res || res.ok === false || !res.runId) {
           throw new Error(res?.error || 'Could not create bench session');
@@ -248,6 +274,10 @@
       }
 
       st.paused = false;
+      st.finishingEarly = false;
+      st.s1FlipBlipPlayed = false;
+      st.liveSubPhase = spec.id === 's1_shielding_safety' ? 'hands_off' : '';
+      st.liveCheckedSlots = [];
       st.errorText = '';
       if (!isRetry) {
         st.lastResult = null;
@@ -257,7 +287,6 @@
       st.liveElapsedSec = 0;
       st.liveTargetSec = spec.durationSec || 6.0;
 
-      // 1. Optional Voice Talkback before capture begins (on Try 1; retries already spoke the retryPrompt!)
       if (!isRetry && st.voiceTalkback) {
         st.execPhase = 'speaking';
         render();
@@ -272,7 +301,6 @@
         if (myToken !== seqToken || st.paused) return;
       }
 
-      // 2. Fixed-window steps give a calm 3-2-1 visual (and optional voice) countdown
       if (spec.triggerMode === 'fixed') {
         st.execPhase = 'countdown';
         st.countdownSec = 3;
@@ -299,7 +327,6 @@
         if (myToken !== seqToken || st.paused) return;
       }
 
-      // 3. Begin CoreAudio 48 kHz Float32 DI Capture + <150ms Physics Validation
       st.execPhase = 'capturing';
       st.lastResult = null;
       render();
@@ -314,6 +341,7 @@
           channel: st.selectedChannel,
           controlStyle: st.controlStyle,
           scaleLengthInches: getEffectiveScaleInches(),
+          knownStringSet: st.knownStringSet,
         });
         if (!startRes || startRes.ok === false) {
           throw new Error(startRes?.error || 'Failed to start CoreAudio capture');
@@ -327,7 +355,6 @@
         return;
       }
 
-      // 4. Poll live RMS dBFS telemetry every 140ms until validator completes
       statusPollTimer = setInterval(async () => {
         if (myToken !== seqToken || st.paused) {
           clearTimers();
@@ -344,6 +371,20 @@
           st.liveTriggered = Boolean(cap.triggered);
           st.liveElapsedSec = cap.elapsedSec || 0;
           st.liveTargetSec = cap.targetSec || spec.durationSec || 6.0;
+          if (typeof cap.subPhase === 'string') {
+            if (
+              spec.id === 's1_shielding_safety' &&
+              cap.subPhase === 'touch_strings' &&
+              !st.s1FlipBlipPlayed
+            ) {
+              st.s1FlipBlipPlayed = true;
+              if (st.voiceTalkback) playSoftFlipBlip();
+            }
+            st.liveSubPhase = cap.subPhase;
+          }
+          if (Array.isArray(cap.checkedSlots)) {
+            st.liveCheckedSlots = cap.checkedSlots;
+          }
 
           if (cap.running) {
             renderMeterAndBannerOnly();
@@ -372,12 +413,26 @@
       }, 140);
     }
 
+    async function finishCurrentCaptureEarly() {
+      if (st.execPhase !== 'capturing' || st.finishingEarly) return;
+      st.finishingEarly = true;
+      renderMeterAndBannerOnly();
+      try {
+        await callBenchApi('capture_finish', {});
+      } catch {}
+    }
+
     async function handleStepValidationVerdict(result, myToken) {
       if (myToken !== seqToken) return;
+      st.finishingEarly = false;
       st.lastResult = result;
       st.completedStepsCount = Math.max(st.completedStepsCount, st.stepIdx + 1);
 
       if (result.valid) {
+        const spec = currentStepSpec();
+        if (spec && Array.isArray(spec.slotLabels)) {
+          st.liveCheckedSlots = spec.slotLabels.map((_, idx) => idx);
+        }
         st.execPhase = 'passed';
         render();
         if (st.voiceTalkback) {
@@ -390,7 +445,6 @@
         return;
       }
 
-      // Failed validation: Best-of-3 Retry Engine (up to 3 total attempts = initial + 2 retries)
       if (st.attempt < 3) {
         const nextTry = st.attempt + 1;
         st.execPhase = 'retry_wait';
@@ -407,7 +461,6 @@
           if (myToken !== seqToken || st.paused) return;
         }
 
-        // Wait 3 seconds for the player to adjust knob/hand position, then launch Try nextTry
         countdownTimer = setInterval(() => {
           if (myToken !== seqToken || st.paused) {
             clearInterval(countdownTimer);
@@ -425,7 +478,6 @@
           }
         }, 1000);
       } else {
-        // Exhausted 3 attempts: advance and let Best-of-3 scorer merge any clean notes or quarantine
         st.execPhase = 'retry_exhausted';
         render();
         if (st.voiceTalkback) {
@@ -521,6 +573,7 @@
           guitarName: st.guitarName.trim() || 'Studio Bench Guitar',
           controlStyle: st.controlStyle,
           scaleLengthInches: getEffectiveScaleInches(),
+          knownStringSet: st.knownStringSet,
         });
         if (!res || res.ok === false || !res.scorecard) {
           throw new Error(res?.error || 'Could not score bench session');
@@ -558,7 +611,7 @@
     }
 
     function autoExpandAttentionMetrics(sc) {
-      const next = { 1: true };
+      const next = { 1: true, 3: true };
       for (const m of sc?.metrics || []) {
         if (m.status === 'Attention') next[m.number] = true;
       }
@@ -567,17 +620,23 @@
     }
 
     // -----------------------------------------------------------------------
-    // Fast Partial Meter Updater (Zero DOM thrash at 7 Hz)
+    // Fast Partial Meter & Live Slot Check-Off Updater (Zero DOM thrash)
     // -----------------------------------------------------------------------
 
     function buildPhaseStatusLabel(spec) {
-      if (st.scoring) return 'Computing Best-of-3 12-Metric Scorecard…';
+      if (st.scoring) return 'Computing Best-of-3 13-Metric Scorecard…';
+      if (st.finishingEarly) return 'Validating captured notes (< 150 ms)…';
       if (st.paused || st.execPhase === 'paused') return 'Paused — click Resume when ready';
       if (st.execPhase === 'speaking') return 'Speaking step guidance…';
       if (st.execPhase === 'countdown') return `Get ready — recording in ${st.countdownSec}…`;
       if (st.execPhase === 'capturing') {
-        if (spec?.triggerMode === 'onset' && !st.liveTriggered) {
+        if ((spec?.triggerMode === 'onset' || spec?.triggerMode === 'event_notes') && !st.liveTriggered) {
           return 'Waiting for your first pluck…';
+        }
+        if (spec?.triggerMode === 'event_notes') {
+          const doneCnt = st.liveCheckedSlots.length;
+          const totCnt = Array.isArray(spec.slotLabels) ? spec.slotLabels.length : 0;
+          return `Listening (${doneCnt}/${totCnt} checked) • ${st.liveElapsedSec.toFixed(1)}s — no rush`;
         }
         return `Recording 48 kHz Float32 DI • ${st.liveElapsedSec.toFixed(1)}s / ${st.liveTargetSec.toFixed(1)}s`;
       }
@@ -590,6 +649,29 @@
       return 'Ready';
     }
 
+    function renderSlotsPillsInnerHtml(spec) {
+      const labels = Array.isArray(spec?.slotLabels) ? spec.slotLabels : [];
+      if (!labels.length) return '';
+      const checkedSet = new Set(st.liveCheckedSlots || []);
+      let nextUncheckedAssigned = false;
+      return labels
+        .map((lbl, idx) => {
+          const isChecked = checkedSet.has(idx);
+          let cls = 'bench-slot-pill';
+          let icon = '';
+          if (isChecked) {
+            cls += ' bench-slot-pill--checked';
+            icon = '<span>&#10003;</span>';
+          } else if (!nextUncheckedAssigned && spec.triggerMode === 'event_notes') {
+            nextUncheckedAssigned = true;
+            cls += ' bench-slot-pill--next';
+            icon = '<span>&#9679;</span>';
+          }
+          return `<span class="${cls}">${icon}<span>${esc(lbl)}</span></span>`;
+        })
+        .join('');
+    }
+
     function renderMeterAndBannerOnly() {
       const spec = currentStepSpec();
       const phaseEl = rootEl.querySelector('#bench-phase-lbl');
@@ -597,6 +679,10 @@
       const vuEl = rootEl.querySelector('#bench-vu-fill');
       const tmEl = rootEl.querySelector('#bench-timer-fill');
       const retryCdEl = rootEl.querySelector('#bench-retry-cd');
+      const slotsGridEl = rootEl.querySelector('#bench-slots-grid');
+      const slotsCountEl = rootEl.querySelector('#bench-slots-count');
+      const s1CueEl = rootEl.querySelector('#bench-s1-cue');
+      const finishBtnEl = rootEl.querySelector('#bench-finish-early-btn');
 
       if (phaseEl) phaseEl.textContent = buildPhaseStatusLabel(spec);
       if (dbEl) {
@@ -606,13 +692,37 @@
       if (vuEl) vuEl.style.width = `${dbToMeterPct(st.liveRmsDb).toFixed(1)}%`;
       if (tmEl) {
         const pct =
-          st.liveTargetSec > 0
-            ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
-            : 0;
+          spec?.triggerMode === 'event_notes' && Array.isArray(spec.slotLabels) && spec.slotLabels.length
+            ? Math.min(100, (st.liveCheckedSlots.length / spec.slotLabels.length) * 100)
+            : st.liveTargetSec > 0
+              ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
+              : 0;
         tmEl.style.width = `${pct.toFixed(1)}%`;
       }
       if (retryCdEl) {
         retryCdEl.textContent = `Try ${st.attempt + 1} in ${st.retryCountdownSec}s`;
+      }
+      if (slotsGridEl && spec) {
+        slotsGridEl.innerHTML = renderSlotsPillsInnerHtml(spec);
+      }
+      if (slotsCountEl && spec && Array.isArray(spec.slotLabels)) {
+        slotsCountEl.textContent = `${st.liveCheckedSlots.length}/${spec.slotLabels.length} checked`;
+      }
+      if (s1CueEl && spec?.id === 's1_shielding_safety') {
+        const isTouch = st.liveSubPhase === 'touch_strings';
+        s1CueEl.className = isTouch ? 'bench-s1-cue bench-s1-cue--touch' : 'bench-s1-cue';
+        s1CueEl.textContent = isTouch
+          ? 'NOW REST PALM FLAT ON ALL 6 STRINGS'
+          : 'KEEP BOTH HANDS COMPLETELY OFF THE GUITAR (0 – 3.5s)';
+      }
+      if (finishBtnEl) {
+        const showFinish =
+          st.execPhase === 'capturing' &&
+          st.liveTriggered &&
+          (spec?.triggerMode === 'event_notes' || spec?.triggerMode === 'onset');
+        finishBtnEl.classList.toggle('hidden', !showFinish);
+        finishBtnEl.disabled = st.finishingEarly;
+        finishBtnEl.textContent = st.finishingEarly ? 'Checking…' : 'Done / Check Step \u2713';
       }
     }
 
@@ -666,7 +776,7 @@
                         <div class="bench-recent-row__title">${esc(r.guitarName)}</div>
                         <div class="bench-recent-row__meta">${esc(r.detectedTuning || 'Bench Profile')}${r.detectedStringSet ? ' • ' + esc(r.detectedStringSet) : ''}</div>
                       </div>
-                      <span class="bench-badge bench-badge--healthy">${r.healthyCount}/12 Healthy &rarr;</span>
+                      <span class="bench-badge bench-badge--healthy">${r.healthyCount}/${r.totalMetrics || 13} Healthy &rarr;</span>
                     </button>
                   `
                   )
@@ -716,7 +826,7 @@
 
             <div class="bench-field-grid">
               <div class="bench-field">
-                <span class="bench-label">Scale Length (String Gauge Physics)</span>
+                <span class="bench-label">Scale Length</span>
                 <div class="bench-seg" role="group" aria-label="Scale length">
                   <button type="button" class="bench-seg-btn ${st.scaleMode === '24.75' ? 'active' : ''}" data-bench-act="set-scale" data-val="24.75">24.75&Prime;</button>
                   <button type="button" class="bench-seg-btn ${st.scaleMode === '25.5' ? 'active' : ''}" data-bench-act="set-scale" data-val="25.5">25.5&Prime;</button>
@@ -730,28 +840,40 @@
               </div>
 
               <div class="bench-field">
-                <span class="bench-label">Voice Talkback</span>
-                <div class="bench-seg" role="group" aria-label="Voice talkback">
-                  <button type="button" class="bench-seg-btn ${st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="on">On (Spoken + Visual)</button>
-                  <button type="button" class="bench-seg-btn ${!st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="off">Off (Visual Only)</button>
+                <span class="bench-label">String Gauge</span>
+                <div class="bench-seg" role="group" aria-label="String gauge">
+                  <button type="button" class="bench-seg-btn ${st.knownStringSet === 'auto' ? 'active' : ''}" data-bench-act="set-gauge" data-val="auto">Auto</button>
+                  <button type="button" class="bench-seg-btn ${st.knownStringSet === '009' ? 'active' : ''}" data-bench-act="set-gauge" data-val="009">.009</button>
+                  <button type="button" class="bench-seg-btn ${st.knownStringSet === '010' ? 'active' : ''}" data-bench-act="set-gauge" data-val="010">.010</button>
+                  <button type="button" class="bench-seg-btn ${st.knownStringSet === '011' ? 'active' : ''}" data-bench-act="set-gauge" data-val="011">.011</button>
                 </div>
               </div>
             </div>
 
-            <div class="bench-field">
-              <label class="bench-label" for="bench-guitar-name">
-                <span>Guitar Name / Tag</span>
-                <span class="bench-subnote">Gitignored private memory/</span>
-              </label>
-              <input
-                id="bench-guitar-name"
-                type="text"
-                class="bench-input"
-                maxlength="80"
-                value="${esc(st.guitarName)}"
-                placeholder="e.g. Sunburst Single-Cut, '62 S-Style, Shop Floor Test #1…"
-                autocomplete="off"
-              />
+            <div class="bench-field-grid">
+              <div class="bench-field">
+                <label class="bench-label" for="bench-guitar-name">
+                  <span>Guitar Name / Tag</span>
+                  <span class="bench-subnote">Private memory/</span>
+                </label>
+                <input
+                  id="bench-guitar-name"
+                  type="text"
+                  class="bench-input"
+                  maxlength="80"
+                  value="${esc(st.guitarName)}"
+                  placeholder="e.g. Sunburst Single-Cut, '62 S-Style…"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="bench-field">
+                <span class="bench-label">Voice Talkback</span>
+                <div class="bench-seg" role="group" aria-label="Voice talkback">
+                  <button type="button" class="bench-seg-btn ${st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="on">On (Spoken)</button>
+                  <button type="button" class="bench-seg-btn ${!st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="off">Off (Visual)</button>
+                </div>
+              </div>
             </div>
 
             <button
@@ -760,7 +882,7 @@
               data-bench-act="begin-run"
               ${st.loading || !st.devices.length ? 'disabled' : ''}
             >
-              <span>${st.loading ? 'Preparing Bench Engine…' : `Start Guided Bench Check (${st.steps.length || 17} Steps) \u2192`}</span>
+              <span>${st.loading ? 'Preparing Bench Engine…' : `Start Guided Bench Check (${st.steps.length || 11} Steps • ~2 min) \u2192`}</span>
             </button>
           </div>
 
@@ -772,11 +894,39 @@
     function renderRunningView() {
       const spec = currentStepSpec();
       if (!spec) return '';
-      const total = st.steps.length || 17;
+      const total = st.steps.length || 11;
       const progPct = (((st.stepIdx + (st.execPhase === 'passed' ? 1 : 0.25)) / total) * 100).toFixed(1);
       const badge = st.controlStyle === 'standard' ? spec.standardBadge : spec.lesPaulBadge;
       const prompt = st.controlStyle === 'standard' ? spec.standardPrompt : spec.lesPaulPrompt;
       const isRetryPill = st.attempt > 1;
+
+      const s1CueHtml =
+        spec.id === 's1_shielding_safety'
+          ? `
+            <div id="bench-s1-cue" class="${st.liveSubPhase === 'touch_strings' ? 'bench-s1-cue bench-s1-cue--touch' : 'bench-s1-cue'}">
+              ${
+                st.liveSubPhase === 'touch_strings'
+                  ? 'NOW REST PALM FLAT ON ALL 6 STRINGS'
+                  : 'KEEP BOTH HANDS COMPLETELY OFF THE GUITAR (0 – 3.5s)'
+              }
+            </div>
+          `
+          : '';
+
+      const hasSlots = Array.isArray(spec.slotLabels) && spec.slotLabels.length > 0;
+      const slotsHtml = hasSlots
+        ? `
+          <div class="bench-slots-wrap">
+            <div class="bench-slots-caption">
+              <span>${spec.triggerMode === 'event_notes' ? 'Live Note Check-Off (auto-advances when all boxes turn green)' : 'Step Sequence'}</span>
+              <span id="bench-slots-count">${st.liveCheckedSlots.length}/${spec.slotLabels.length} checked</span>
+            </div>
+            <div id="bench-slots-grid" class="bench-slots-grid">
+              ${renderSlotsPillsInnerHtml(spec)}
+            </div>
+          </div>
+        `
+        : '';
 
       let bannerHtml = '';
       if (st.execPhase === 'passed' && st.lastResult) {
@@ -823,9 +973,16 @@
       }
 
       const timerPct =
-        st.liveTargetSec > 0
-          ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
-          : 0;
+        spec.triggerMode === 'event_notes' && hasSlots
+          ? Math.min(100, (st.liveCheckedSlots.length / spec.slotLabels.length) * 100)
+          : st.liveTargetSec > 0
+            ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
+            : 0;
+
+      const showFinishEarly =
+        st.execPhase === 'capturing' &&
+        st.liveTriggered &&
+        (spec.triggerMode === 'event_notes' || spec.triggerMode === 'onset');
 
       return `
         <div class="bench-prog-hdr">
@@ -850,6 +1007,9 @@
             <div class="bench-knob-badge">${esc(badge)}</div>
             <h3 class="bench-step-title">${esc(spec.title)}</h3>
             <p class="bench-step-prompt">${esc(prompt)}</p>
+
+            ${s1CueHtml}
+            ${slotsHtml}
 
             <div class="bench-meter-box">
               <div class="bench-meter-head">
@@ -886,13 +1046,24 @@
                   Skip &rarr;
                 </button>
               </div>
-              ${
-                st.completedStepsCount > 0
-                  ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="score-now" ${st.scoring ? 'disabled' : ''}>
-                      ${st.scoring ? 'Scoring…' : 'Score Now'}
-                    </button>`
-                  : ''
-              }
+              <div class="bench-controls-group">
+                <button
+                  id="bench-finish-early-btn"
+                  type="button"
+                  class="pill-action-btn pill-action-btn--gold ${showFinishEarly ? '' : 'hidden'}"
+                  data-bench-act="finish-step"
+                  ${st.finishingEarly ? 'disabled' : ''}
+                >
+                  ${st.finishingEarly ? 'Checking…' : 'Done / Check Step \u2713'}
+                </button>
+                ${
+                  st.completedStepsCount > 0
+                    ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="score-now" ${st.scoring ? 'disabled' : ''}>
+                        ${st.scoring ? 'Scoring…' : 'Score Now'}
+                      </button>`
+                    : ''
+                }
+              </div>
             </div>
           </div>
         </div>
@@ -970,6 +1141,8 @@
         })
         .join('');
 
+      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 13;
+
       return `
         <div class="bench-scroll">
           <div class="bench-score-hero">
@@ -987,7 +1160,7 @@
 
             <div class="bench-controls-row" style="padding-top:0;">
               <div class="bench-summary-pills">
-                <span class="bench-badge bench-badge--healthy">${sc.healthyCount ?? 0} Healthy</span>
+                <span class="bench-badge bench-badge--healthy">${sc.healthyCount ?? 0}/${totalCount} Healthy</span>
                 ${
                   (sc.attentionCount ?? 0) > 0
                     ? `<span class="bench-badge bench-badge--attention">${sc.attentionCount} Attention</span>`
@@ -1020,10 +1193,10 @@
 
       const viewTitle =
         st.view === 'running'
-          ? 'Guided 1 M\u03A9 Pass'
+          ? 'Guided 1 M\u03A9 Pass (v2)'
           : st.view === 'scorecard'
-            ? '12-Metric Guitar Scorecard'
-            : 'Guitar Bench Check';
+            ? '13-Metric Guitar Scorecard'
+            : 'Guitar Bench Check (v2)';
 
       let bodyHtml = '';
       if (st.view === 'running') bodyHtml = renderRunningView();
@@ -1053,10 +1226,6 @@
         ${bodyHtml}
       `;
     }
-
-    // -----------------------------------------------------------------------
-    // Delegated Event Listeners (100% CSP-Safe, Zero Inline Attributes)
-    // -----------------------------------------------------------------------
 
     if (launchBtnEl) {
       launchBtnEl.addEventListener('click', () => openBench());
@@ -1112,6 +1281,9 @@
       } else if (act === 'set-scale') {
         st.scaleMode = target.getAttribute('data-val') || '24.75';
         render();
+      } else if (act === 'set-gauge') {
+        st.knownStringSet = target.getAttribute('data-val') || 'auto';
+        render();
       } else if (act === 'set-voice') {
         st.voiceTalkback = target.getAttribute('data-val') !== 'off';
         render();
@@ -1133,6 +1305,8 @@
         await skipCurrentStep();
       } else if (act === 'prev-step') {
         await goPrevStep();
+      } else if (act === 'finish-step') {
+        await finishCurrentCaptureEarly();
       } else if (act === 'score-now') {
         await finishAndScoreSession();
       } else if (act === 'toggle-metric') {

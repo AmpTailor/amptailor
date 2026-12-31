@@ -2671,7 +2671,7 @@ __BENCH_JS__
       ta.value = markdownText;
       autoSizeTextarea();
       await sendComposerMessage();
-      toast('Sent 12-Metric Scorecard to AmpTailor chat');
+      toast('Sent 13-Metric Scorecard to AmpTailor chat');
     }
 
     const benchStage = window.createGuitarBenchStage({

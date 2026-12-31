@@ -281,6 +281,7 @@ const TOOLS = [
             'capture_start',
             'capture_status',
             'capture_cancel',
+            'capture_finish',
             'score',
             'load',
           ],
@@ -441,6 +442,8 @@ async function handleToolCall(name, args = {}) {
       data = await callSidecar('GET', '/api/bench/capture/status');
     } else if (act === 'capture_cancel') {
       data = await callSidecar('POST', '/api/bench/capture/cancel', p);
+    } else if (act === 'capture_finish') {
+      data = await callSidecar('POST', '/api/bench/capture/finish', p);
     } else if (act === 'score') {
       data = await callSidecar('POST', '/api/bench/score', p);
     } else if (act === 'load') {
