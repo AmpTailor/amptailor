@@ -2475,10 +2475,12 @@ __BENCH_JS__
       const working = state.activeConv?.runState === 'RUN_STATE_RUNNING' || state.sending;
 
       if (!state.messages.length && !working && !hasPendingQ) {
-        const title = state.activeConv ? 'New Conversation' : 'AmpTailor';
+        const title = state.activeConv ? 'Ready When You Are' : 'AmpTailor';
         const sub = state.activeConv
-          ? 'Send a message below to get started.'
-          : 'Select a conversation or send a message below to begin.';
+          ? 'Ask about your guitar, amp, pedals, or preset—your latest Bench Check is included automatically.'
+          : state.conversations.length > 0
+            ? 'Pick a conversation on the left, or send a message below to start a new one.'
+            : 'Send a message below to start fitting your amp and presets to your guitar.';
         emptySlot.innerHTML = `
           <div class="conv-empty-card">
             <img src="__LOGO_B64__" alt="" width="44" height="44" style="opacity:0.92;" />

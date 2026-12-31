@@ -1329,14 +1329,26 @@ export function selectActiveGuitar(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT)
   return getGuitarWorkbenchDetail(guitar.id, root);
 }
 
-export function deleteGuitarForTest(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
+export function deleteGuitar(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const root = resolvePath(guitarsRoot);
   const gDir = getSafeGuitarDir(guitarId, root);
-  if (gDir && existsSync(gDir)) {
-    rmSync(gDir, { recursive: true, force: true });
+  if (!gDir || !existsSync(gDir)) {
+    throw new Error('Guitar not found');
   }
-  loadLockerIndex(root);
+  rmSync(gDir, { recursive: true, force: true });
+  const { index } = loadLockerIndex(root);
   syncActiveContextMarkdown(root);
+  return getGuitarWorkbenchDetail(index.activeGuitarId || '', root);
+}
+
+export function deleteGuitarForTest(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
+  try {
+    deleteGuitar(guitarId, guitarsRoot);
+  } catch {
+    const root = resolvePath(guitarsRoot);
+    loadLockerIndex(root);
+    syncActiveContextMarkdown(root);
+  }
 }
 
 export function createGuitarBenchRun(guitarId, options = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {

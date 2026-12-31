@@ -2026,6 +2026,59 @@ html, body {
   gap: 11px;
 }
 
+.bench-audio-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-faint-dark);
+}
+
+.bench-danger-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #FCA5A5;
+  opacity: 0.82;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bench-danger-link:hover {
+  opacity: 1;
+  color: #FECACA;
+}
+
+.bench-danger-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(153, 27, 27, 0.48);
+  border: 1px solid rgba(252, 165, 165, 0.55);
+  color: #FEE2E2;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bench-danger-btn:hover {
+  background: rgba(185, 28, 28, 0.65);
+}
+
+.bench-chevron {
+  font-size: 10px;
+  color: var(--cream-faint-dark);
+  margin-left: 4px;
+}
+
 .bench-score-subbar {
   display: flex;
   align-items: center;

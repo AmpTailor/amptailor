@@ -245,12 +245,55 @@
     }
   }
 
+  let renamingConvId = '';
   function promptRename(conv) {
     if (!conv) return;
-    const next = window.prompt('Rename conversation:', conv.title || '');
-    if (next !== null && next.trim() && next.trim() !== conv.title) {
-      updateConv(conv.id, { title: next.trim() }, 'Conversation renamed');
+    if (conv.id !== state.activeId) {
+      selectConversation(conv.id, { openSplit: false });
     }
+    const inp = $('active-rename-input');
+    const titleEl = $('active-conv-title');
+    const btnEl = $('btn-rename-active');
+    if (!inp || !titleEl) return;
+    renamingConvId = conv.id;
+    inp.value = conv.title === 'New Conversation' ? '' : (conv.title || '');
+    inp.placeholder = 'Conversation title…';
+    titleEl.classList.add('hidden');
+    if (btnEl) btnEl.classList.add('hidden');
+    inp.classList.remove('hidden');
+    inp.focus();
+    inp.select();
+  }
+
+  function finishInlineRename(commit = true) {
+    if (!renamingConvId) return;
+    const targetId = renamingConvId;
+    renamingConvId = '';
+    const inp = $('active-rename-input');
+    const titleEl = $('active-conv-title');
+    const btnEl = $('btn-rename-active');
+    if (!inp || !titleEl) return;
+    const next = inp.value.trim();
+    inp.classList.add('hidden');
+    titleEl.classList.remove('hidden');
+    if (btnEl) btnEl.classList.remove('hidden');
+    const conv = state.conversations.find((c) => c.id === targetId) || state.activeConv;
+    if (commit && conv && next && next !== conv.title) {
+      updateConv(conv.id, { title: next }, 'Conversation renamed');
+    }
+  }
+
+  if ($('active-rename-input')) {
+    $('active-rename-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finishInlineRename(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finishInlineRename(false);
+      }
+    });
+    $('active-rename-input').addEventListener('blur', () => finishInlineRename(true));
   }
 
   // -------------------------------------------------------------------------
@@ -459,6 +502,9 @@
       method = 'POST';
     } else if (action === 'update_guitar') {
       url = '/api/guitars/update';
+      method = 'POST';
+    } else if (action === 'delete_guitar') {
+      url = '/api/guitars/delete';
       method = 'POST';
     } else if (action === 'select_guitar') {
       url = '/api/guitars/select';

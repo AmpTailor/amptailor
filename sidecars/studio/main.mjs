@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import {
   createGuitar,
   createGuitarBenchRun,
+  deleteGuitar,
   formatHardwareTraitsSummary,
   getGuitarWorkbenchDetail,
   getSafeGuitarRunDir,
@@ -1899,6 +1900,14 @@ async function handleGuitarUpdate(data = {}) {
   return { ok: true, locker, steps: stepsResp.steps || [] };
 }
 
+async function handleGuitarDelete(data = {}) {
+  const guitarId = String(data.guitarId || data.id || '').trim();
+  if (!guitarId) throw new Error('guitarId is required');
+  const locker = deleteGuitar(guitarId);
+  const stepsResp = await execGuitarBenchJson(buildStepArgsForGuitar(locker.guitar));
+  return { ok: true, locker, steps: stepsResp.steps || [] };
+}
+
 async function handleGuitarSelect(data = {}) {
   const guitarId = String(data.guitarId || data.id || '').trim();
   if (!guitarId) throw new Error('guitarId is required');
@@ -2352,6 +2361,7 @@ if (!standaloneArg) {
   app.api('/api/guitars/lookup-specs', handleGuitarLookupSpecs, 'POST');
   app.api('/api/guitars/create', handleGuitarCreate, 'POST');
   app.api('/api/guitars/update', handleGuitarUpdate, 'POST');
+  app.api('/api/guitars/delete', handleGuitarDelete, 'POST');
   app.api('/api/guitars/select', handleGuitarSelect, 'POST');
   app.api('/api/guitars/detail', handleGuitarDetail, 'GET');
   app.api('/api/bench/bootstrap', handleBenchBootstrap, 'GET');
@@ -2427,6 +2437,7 @@ if (!standaloneArg) {
       'POST /api/guitars/lookup-specs': handleGuitarLookupSpecs,
       'POST /api/guitars/create': handleGuitarCreate,
       'POST /api/guitars/update': handleGuitarUpdate,
+      'POST /api/guitars/delete': handleGuitarDelete,
       'POST /api/guitars/select': handleGuitarSelect,
       'GET /api/guitars/detail': handleGuitarDetail,
       'GET /api/bench/bootstrap': handleBenchBootstrap,

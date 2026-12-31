@@ -279,6 +279,7 @@ const TOOLS = [
             'lookup_specs',
             'create_guitar',
             'update_guitar',
+            'delete_guitar',
             'select_guitar',
             'guitar_detail',
             'bind_conversation_guitar',
@@ -446,6 +447,8 @@ async function handleToolCall(name, args = {}) {
       data = await callSidecar('POST', '/api/guitars/create', p);
     } else if (act === 'update_guitar') {
       data = await callSidecar('POST', '/api/guitars/update', p);
+    } else if (act === 'delete_guitar') {
+      data = await callSidecar('POST', '/api/guitars/delete', p);
     } else if (act === 'select_guitar') {
       data = await callSidecar('POST', '/api/guitars/select', p);
     } else if (act === 'guitar_detail') {
