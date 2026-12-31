@@ -915,8 +915,9 @@ __BASE_CSS__
       </div>
 
       <div class="topbar__right">
-        <button id="btn-header-bench" type="button" class="pill-action-btn pill-action-btn--accent" title="Universal 1 MΩ Guitar Bench Check">
-          1 M&Omega; Guitar Bench
+        <div id="topbar-guitar-slot" class="topbar-guitar-slot"></div>
+        <button id="btn-header-bench" type="button" class="pill-action-btn" title="Toggle Guitar Workbench">
+          Workbench
         </button>
         <div id="running-pill" class="running-pill hidden">
           <span class="filament-dot filament-dot--pulse"></span>
@@ -1442,7 +1443,8 @@ __BENCH_JS__
     // MCP App Connection & AmpTailor-Only Session State
     // -----------------------------------------------------------------------
 
-    const app = new McpAppClass({ name: 'AmpTailor', version: '0.1.0' }, {});
+    let benchStage = null;
+    const app = new McpAppClass({ name: 'AmpTailor', version: '0.3.0' }, {});
 
     async function refreshModels() {
       if (!state.connected) return;
@@ -1496,6 +1498,9 @@ __BENCH_JS__
         state.knownAskKey = sc.active.askStateKey || 'none:0';
         state.knownMtimeMs = sc.active.mtimeMs || 0;
         syncModelForConversation(state.activeId, sc.active.lastModel);
+        if (benchStage && typeof benchStage.syncForConversation === 'function') {
+          benchStage.syncForConversation(state.activeConv);
+        }
       } else if (state.conversations.length > 0) {
         if (!state.activeId || !state.conversations.some((c) => c.id === state.activeId)) {
           state.activeId = state.conversations[0].id;
@@ -1670,6 +1675,9 @@ __BENCH_JS__
         state.activeTools = sc.activeTools || [];
         state.knownMtimeMs = sc.mtimeMs || 0;
         syncModelForConversation(convId, sc.lastModel);
+        if (switching && benchStage && typeof benchStage.syncForConversation === 'function') {
+          benchStage.syncForConversation(state.activeConv);
+        }
         renderConvHeader();
         renderRail();
         updateRunningBadge(
@@ -1807,11 +1815,13 @@ __BENCH_JS__
           );
         }
         const chosenModel = state.model || state.defaultModelId;
+        const activeGuitarId = benchStage?.getState?.()?.activeGuitarId || '';
         const res = await app.callServerTool({
           name: 'create_session',
           arguments: {
             initialMessage,
             model: chosenModel,
+            ...(activeGuitarId ? { sideData: { guitarId: activeGuitarId } } : {}),
           },
         });
         const sc = res?.structuredContent;
@@ -2671,14 +2681,16 @@ __BENCH_JS__
       ta.value = markdownText;
       autoSizeTextarea();
       await sendComposerMessage();
-      toast('Sent 13-Metric Scorecard to AmpTailor chat');
+      toast('Sent to AmpTailor chat');
     }
 
-    const benchStage = window.createGuitarBenchStage({
+    benchStage = window.createGuitarBenchStage({
       stageFrameEl: $('stage-frame'),
       plaqueEl: $('stage-plaque'),
       rootEl: $('bench-stage-root'),
       launchBtnEl: $('btn-launch-bench'),
+      topbarGuitarSlotEl: $('topbar-guitar-slot'),
+      getActiveConversationId: () => state.activeId,
       callBenchApi: callMcpBenchApi,
       onSendScorecardToChat: sendScorecardToMcpChat,
       showToast: toast,

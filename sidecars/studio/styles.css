@@ -1445,3 +1445,505 @@ html, body {
   }
 }
 
+/* ==========================================================================
+   v0.3.0 Guitar-Centric Bench Locker, Drift Resolution & Variance Matrix
+   ========================================================================== */
+
+.topbar-guitar-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.guitar-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #322116 0%, #22160F 100%);
+  border: 1px solid rgba(223, 186, 107, 0.52);
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 240, 200, 0.1);
+  transition: border-color 0.12s ease, filter 0.12s ease;
+}
+
+.guitar-picker-btn:hover {
+  border-color: var(--brass-bright);
+  filter: brightness(1.06);
+}
+
+.guitar-picker-btn__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ADE80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.65);
+  flex-shrink: 0;
+}
+
+.guitar-picker-btn__dot--drift {
+  background: #FBBF24;
+  box-shadow: 0 0 7px rgba(251, 191, 36, 0.85);
+}
+
+.guitar-picker-btn__dot--empty {
+  background: var(--brass-bright);
+  box-shadow: none;
+}
+
+.guitar-picker-btn__run {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(223, 186, 107, 0.14);
+  border: 1px solid rgba(223, 186, 107, 0.34);
+  color: var(--brass-bright);
+}
+
+.guitar-picker-menu {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 95;
+  width: 310px;
+  padding: 8px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #291B12 0%, #1B120C 100%);
+  border: 1px solid var(--brass-leaf);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 238, 200, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.guitar-picker-menu__hdr {
+  padding: 3px 7px 6px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cream-faint-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.guitar-picker-item {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(18, 12, 8, 0.45);
+  border: 1px solid rgba(196, 154, 69, 0.2);
+  color: var(--paper-sheet);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.guitar-picker-item:hover {
+  background: rgba(255, 238, 205, 0.08);
+  border-color: rgba(223, 186, 107, 0.45);
+}
+
+.guitar-picker-item.active {
+  background: rgba(223, 186, 107, 0.15);
+  border-color: var(--brass-bright);
+}
+
+.guitar-picker-item__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+}
+
+.guitar-picker-item__meta {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+  margin-top: 2px;
+}
+
+.guitar-picker-add-btn {
+  margin-top: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(223, 186, 107, 0.48);
+  background: rgba(223, 186, 107, 0.08);
+  color: var(--brass-bright);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.guitar-picker-add-btn:hover {
+  background: rgba(223, 186, 107, 0.16);
+  border-color: var(--brass-bright);
+}
+
+/* Workbench Header & 3-Tab Navigation */
+.bench-wb-header {
+  padding: 12px 16px 10px;
+  background: linear-gradient(180deg, #271A12 0%, #1D130D 100%);
+  border-bottom: 1px solid var(--brass-rule-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bench-wb-header__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bench-wb-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-wb-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-wb-sub {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-muted-dark);
+  margin-top: 3px;
+}
+
+.bench-wb-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bench-wb-tab {
+  padding: 5px 12px;
+  border-radius: 7px;
+  background: rgba(16, 11, 7, 0.56);
+  border: 1px solid rgba(196, 154, 69, 0.24);
+  color: var(--cream-muted-dark);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.12s ease;
+}
+
+.bench-wb-tab:hover {
+  color: var(--paper-sheet);
+  border-color: rgba(223, 186, 107, 0.48);
+}
+
+.bench-wb-tab.active {
+  background: rgba(223, 186, 107, 0.17);
+  border-color: var(--brass-bright);
+  color: var(--paper-sheet);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12);
+}
+
+.bench-wb-tab__count {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  padding: 0.5px 6px;
+  border-radius: 999px;
+  background: rgba(223, 186, 107, 0.18);
+  color: var(--brass-bright);
+}
+
+/* Meaningful Drift Resolution Card & Repeatability Status Bars */
+.bench-drift-card {
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.34) 0%, rgba(40, 22, 12, 0.92) 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.68);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(254, 243, 199, 0.14);
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.bench-drift-card__hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-drift-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #FEF3C7;
+}
+
+.bench-drift-card__lead {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--cream-on-dark);
+}
+
+.bench-drift-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-drift-item {
+  border-radius: 9px;
+  background: rgba(16, 11, 8, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bench-drift-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bench-drift-item__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-impact-pill {
+  font-family: var(--font-stamp);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.bench-impact-pill--high {
+  background: rgba(153, 27, 27, 0.45);
+  border: 1px solid rgba(252, 165, 165, 0.6);
+  color: #FECACA;
+}
+
+.bench-impact-pill--medium {
+  background: rgba(180, 83, 9, 0.38);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #FEF08A;
+}
+
+.bench-impact-pill--setup_only {
+  background: rgba(196, 154, 69, 0.16);
+  border: 1px solid rgba(223, 186, 107, 0.36);
+  color: var(--cream-muted-dark);
+}
+
+.bench-drift-item__vals {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  color: #FDE68A;
+}
+
+.bench-drift-item__diag {
+  font-size: 11.5px;
+  line-height: 1.46;
+  color: var(--cream-muted-dark);
+}
+
+.bench-drift-item__diag strong {
+  color: var(--paper-sheet);
+}
+
+.bench-drift-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.bench-confirm-box {
+  padding: 10px 11px;
+  border-radius: 8px;
+  background: rgba(14, 9, 6, 0.82);
+  border: 1px solid rgba(223, 186, 107, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-variance-bar {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: rgba(22, 101, 52, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #DCFCE7;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-epoch-bar {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: rgba(196, 154, 69, 0.14);
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  color: var(--paper-sheet);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Multi-Run Repeatability & Variance Table */
+.bench-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 9px;
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  background: rgba(16, 11, 7, 0.72);
+}
+
+.bench-var-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-var-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass-bright);
+  background: rgba(34, 22, 15, 0.9);
+  border-bottom: 1px solid var(--brass-rule-faint);
+  white-space: nowrap;
+}
+
+.bench-var-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(196, 154, 69, 0.12);
+  color: var(--cream-on-dark);
+  white-space: nowrap;
+}
+
+.bench-var-table tr:last-child td {
+  border-bottom: none;
+}
+
+.bench-var-table td.bench-var-metric {
+  font-weight: 600;
+  color: var(--paper-sheet);
+  white-space: normal;
+  min-width: 165px;
+}
+
+.bench-var-table td.bench-var-mono {
+  font-family: var(--font-stamp);
+}
+
+/* Run Timeline Cards */
+.bench-run-row {
+  border-radius: 9px;
+  background: rgba(20, 14, 10, 0.75);
+  border: 1px solid rgba(196, 154, 69, 0.25);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bench-run-row--latest {
+  border-color: rgba(223, 186, 107, 0.58);
+  background: rgba(38, 25, 17, 0.85);
+}
+
+.bench-run-row--discarded {
+  opacity: 0.58;
+  border-style: dashed;
+}
+
+.bench-run-row__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.bench-run-row__meta {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+  margin-top: 3px;
+}
+
+.bench-run-row__note {
+  font-size: 11.5px;
+  color: #F7DF9C;
+  margin-top: 4px;
+}
+
+/* Inline Add-Guitar Overlay Card */
+.bench-modal-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2D1E14 0%, #1C130D 100%);
+  border: 1.5px solid var(--brass-bright);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+

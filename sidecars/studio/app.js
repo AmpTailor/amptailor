@@ -140,6 +140,9 @@
       }
 
       state.activeConv = data.conversation;
+      if (benchStage && typeof benchStage.syncForConversation === 'function') {
+        benchStage.syncForConversation(data.conversation);
+      }
       state.knownRunState = data.conversation.runState || 'RUN_STATE_IDLE';
       if (typeof data.askStateKey === 'string') {
         state.knownAskKey = data.askStateKey;
@@ -183,9 +186,13 @@
 
   async function createNewSession() {
     try {
+      const activeGuitarId = benchStage?.getState?.()?.activeGuitarId || '';
       const res = await apiFetch('/api/conversations/create', {
         method: 'POST',
-        body: JSON.stringify({ title: 'New Conversation' }),
+        body: JSON.stringify({
+          title: 'New Conversation',
+          ...(activeGuitarId ? { sideData: { guitarId: activeGuitarId } } : {}),
+        }),
       });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Could not create conversation');
@@ -195,6 +202,9 @@
       }
       state.activeId = data.conversation.id;
       state.activeConv = data.conversation;
+      if (benchStage && typeof benchStage.syncForConversation === 'function') {
+        benchStage.syncForConversation(data.conversation);
+      }
       state.focus = '';
       state.knownMtime = 0;
 
@@ -217,6 +227,9 @@
 
       if (state.activeId === convId) {
         state.activeConv = data.conversation;
+      if (benchStage && typeof benchStage.syncForConversation === 'function') {
+        benchStage.syncForConversation(data.conversation);
+      }
         if (patch.archived === true && state.tab !== 'archived') {
           closeNativeChatSplit();
           state.activeId = null;
@@ -438,8 +451,30 @@
     if (action === 'bootstrap') {
       url = '/api/bench/bootstrap';
       method = 'GET';
+    } else if (action === 'create_guitar') {
+      url = '/api/guitars/create';
+      method = 'POST';
+    } else if (action === 'update_guitar') {
+      url = '/api/guitars/update';
+      method = 'POST';
+    } else if (action === 'select_guitar') {
+      url = '/api/guitars/select';
+      method = 'POST';
+    } else if (action === 'guitar_detail') {
+      const qs = new URLSearchParams({ guitarId: String(payload.guitarId || '') });
+      url = `/api/guitars/detail?${qs.toString()}`;
+      method = 'GET';
+    } else if (action === 'bind_conversation_guitar') {
+      url = '/api/conversations/guitar';
+      method = 'POST';
     } else if (action === 'create_session') {
       url = '/api/bench/session/create';
+      method = 'POST';
+    } else if (action === 'prepare_retest') {
+      url = '/api/bench/run/prepare-retest';
+      method = 'POST';
+    } else if (action === 'resolve_run') {
+      url = '/api/bench/run/resolve';
       method = 'POST';
     } else if (action === 'speak') {
       url = '/api/bench/speak';
@@ -460,7 +495,10 @@
       url = '/api/bench/score';
       method = 'POST';
     } else if (action === 'load') {
-      const qs = new URLSearchParams({ runId: String(payload.runId || '') });
+      const qs = new URLSearchParams({
+        runId: String(payload.runId || ''),
+        ...(payload.guitarId ? { guitarId: String(payload.guitarId) } : {}),
+      });
       url = `/api/bench/load?${qs.toString()}`;
       method = 'GET';
     }
@@ -474,11 +512,13 @@
   async function sendScorecardToConversation(markdownText, guitarName) {
     try {
       if (!state.activeId) {
+        const activeGuitarId = benchStage?.getState?.()?.activeGuitarId || '';
         const res = await apiFetch('/api/conversations/create', {
           method: 'POST',
           body: JSON.stringify({
             title: `${guitarName || 'Guitar'} — Bench Check`,
             initialMessage: markdownText,
+            ...(activeGuitarId ? { sideData: { guitarId: activeGuitarId } } : {}),
           }),
         });
         const data = await res.json();
@@ -486,6 +526,9 @@
         if (state.tab !== 'active') setTab('active');
         state.activeId = data.conversation.id;
         state.activeConv = data.conversation;
+      if (benchStage && typeof benchStage.syncForConversation === 'function') {
+        benchStage.syncForConversation(data.conversation);
+      }
         await refreshConversationList();
         renderStageState();
         openNativeChatSplit(data.conversation.id, { forceToggle: true });
@@ -518,6 +561,8 @@
       plaqueEl: $('stage-plaque'),
       rootEl: $('bench-stage-root'),
       launchBtnEl: $('btn-launch-bench'),
+      topbarGuitarSlotEl: $('topbar-guitar-slot'),
+      getActiveConversationId: () => state.activeId,
       callBenchApi: callSidecarBenchApi,
       onSendScorecardToChat: sendScorecardToConversation,
       showToast,

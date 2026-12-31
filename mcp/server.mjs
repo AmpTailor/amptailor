@@ -276,7 +276,14 @@ const TOOLS = [
           type: 'string',
           enum: [
             'bootstrap',
+            'create_guitar',
+            'update_guitar',
+            'select_guitar',
+            'guitar_detail',
+            'bind_conversation_guitar',
             'create_session',
+            'prepare_retest',
+            'resolve_run',
             'speak',
             'capture_start',
             'capture_status',
@@ -432,8 +439,23 @@ async function handleToolCall(name, args = {}) {
     let data;
     if (act === 'bootstrap') {
       data = await callSidecar('GET', '/api/bench/bootstrap');
+    } else if (act === 'create_guitar') {
+      data = await callSidecar('POST', '/api/guitars/create', p);
+    } else if (act === 'update_guitar') {
+      data = await callSidecar('POST', '/api/guitars/update', p);
+    } else if (act === 'select_guitar') {
+      data = await callSidecar('POST', '/api/guitars/select', p);
+    } else if (act === 'guitar_detail') {
+      const qs = new URLSearchParams({ guitarId: String(p.guitarId || '') });
+      data = await callSidecar('GET', `/api/guitars/detail?${qs.toString()}`);
+    } else if (act === 'bind_conversation_guitar') {
+      data = await callSidecar('POST', '/api/conversations/guitar', p);
     } else if (act === 'create_session') {
       data = await callSidecar('POST', '/api/bench/session/create', p);
+    } else if (act === 'prepare_retest') {
+      data = await callSidecar('POST', '/api/bench/run/prepare-retest', p);
+    } else if (act === 'resolve_run') {
+      data = await callSidecar('POST', '/api/bench/run/resolve', p);
     } else if (act === 'speak') {
       data = await callSidecar('POST', '/api/bench/speak', p);
     } else if (act === 'capture_start') {
@@ -447,7 +469,10 @@ async function handleToolCall(name, args = {}) {
     } else if (act === 'score') {
       data = await callSidecar('POST', '/api/bench/score', p);
     } else if (act === 'load') {
-      const qs = new URLSearchParams({ runId: String(p.runId || '') });
+      const qs = new URLSearchParams({
+        runId: String(p.runId || ''),
+        ...(p.guitarId ? { guitarId: String(p.guitarId) } : {}),
+      });
       data = await callSidecar('GET', `/api/bench/load?${qs.toString()}`);
     } else {
       throw new Error(`Unknown bench_action: ${act}`);
@@ -489,7 +514,7 @@ rl.on('line', async (line) => {
         result: {
           protocolVersion: req.params?.protocolVersion || '2025-03-26',
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: 'amptailor-studio', version: '0.1.0' },
+          serverInfo: { name: 'amptailor-studio', version: '0.3.0' },
         },
       });
       return;

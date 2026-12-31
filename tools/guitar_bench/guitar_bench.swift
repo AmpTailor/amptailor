@@ -3204,6 +3204,61 @@ struct ScorecardMetric: Codable {
     let explanation: String
 }
 
+struct ScorecardScalars: Codable {
+    var neckSustainT60Sec: Double? = nil
+    var neckSustainT20Sec: Double? = nil
+    var neckSustainGaugeNormT60Sec: Double? = nil
+    var neckLossEta: Double? = nil
+
+    var wolfDeadSpotCount: Int? = nil
+    var weakestNoteT60Sec: Double? = nil
+    var weakestFret: Int? = nil
+
+    var upperLeadT60Sec: Double? = nil
+    var fret19T60Sec: Double? = nil
+    var upperCycleQRatio: Double? = nil
+    var upperBuzzRatio: Double? = nil
+
+    var switchBounceMs: Double? = nil
+    var switchDropouts: Int? = nil
+
+    var potWiperCrackleDbFS: Double? = nil
+    var potGroundSealDbFS: Double? = nil
+
+    var wiringType: String? = nil // "50s" | "modern" | "treble_bleed"
+    var tone0RollbackTiltDb: Double? = nil
+    var tone10RollbackTiltDb: Double? = nil
+
+    var hum60DbFS: Double? = nil
+    var touchBuzzDeltaDb: Double? = nil
+    var groundSafe: Bool? = nil
+
+    var pickupCutoffHz: Double? = nil
+    var womanToneRhythmHz: Double? = nil
+    var womanToneTrebleHz: Double? = nil
+
+    var coverSquealRatioDb: Double? = nil
+    var coverDecayMs: Double? = nil
+
+    var plainDiaSumMils: Double? = nil
+    var detectedStringSet: String? = nil
+    var detectedTuning: String? = nil
+    var woundCrispnessDb: Double? = nil
+    var openMedianRmsDb: Double? = nil
+
+    var nutMaxAbsCents: Double? = nil
+    var nutGCents: Double? = nil
+    var nutDCents: Double? = nil
+    var nutBCents: Double? = nil
+
+    var neckMagBeatHz: Double? = nil
+    var fret15T60Sec: Double? = nil
+
+    var fretBuzzIndex: Double? = nil
+    var fret12MeanIntonationCents: Double? = nil
+    var fret12SpreadCents: Double? = nil
+}
+
 struct SessionScorecard: Codable {
     let ok: Bool
     let protocolVersion: Int
@@ -3216,6 +3271,7 @@ struct SessionScorecard: Codable {
     let healthyCount: Int
     let attentionCount: Int
     let inconclusiveCount: Int
+    let scalars: ScorecardScalars
     let stepResolutions: [StepResolutionSummary]
     let metrics: [ScorecardMetric]
     let markdownPath: String?
@@ -3576,15 +3632,18 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     }
 
     // ------------------------------------------------------------------------
-    // Pass 5: Synthesize the 13 Plain-English Store Scorecard Metrics
+    // Pass 5: Synthesize the 13 Plain-English Store Scorecard Metrics & Scalars
     // ------------------------------------------------------------------------
     var metrics: [ScorecardMetric] = []
+    var scalars = ScorecardScalars()
 
     // 1. Neck Sustain (Upgrade #6: T20 Audible Hang + T60 + Wave-Impedance Zc Gauge-Normalized T60)
     if mergedS10.valid {
-        let frets1to12 = (1...12).compactMap { mergedS10.notesBySlot[$0]?.t60Energy }
+        let notes1to12 = (1...12).compactMap { mergedS10.notesBySlot[$0] }
+        let frets1to12 = notes1to12.map { $0.t60Energy }
         let medT60 = medianVal(frets1to12)
         let medT20 = medT60 / 3.0
+        let medEta = medianVal(notes1to12.map { $0.etaStruct })
 
         // Wave impedance ratio Zc_actual / Zc_(.010 E-std: 24.75", 17.0 mil plain G, 196.0 Hz G3)
         let fOpenG = ctx.openStrings?[3].f1 ?? 196.0
@@ -3592,6 +3651,11 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let zActual = ctx.scaleLengthInches * nominalGMils * nominalGMils * fOpenG
         let zRatio = max(0.45, min(2.0, zActual / zRef))
         let gaugeNormT60 = medT60 * max(0.85, min(1.18, pow(1.0 / zRatio, 0.18)))
+
+        scalars.neckSustainT60Sec = roundTo(medT60, 3)
+        scalars.neckSustainT20Sec = roundTo(medT20, 3)
+        scalars.neckSustainGaugeNormT60Sec = roundTo(gaugeNormT60, 3)
+        scalars.neckLossEta = roundTo(medEta, 6)
 
         let status = medT60 >= 5.2 ? "Healthy" : "Attention"
         let pct = clampPct((medT60 - 2.5) / (10.5 - 2.5) * 100.0)
@@ -3636,6 +3700,9 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             ? "0 Wolf Dead Spots\(weakText)"
             : "\(wolfNotes.count) Dead Spot(s)\(weakText)"
         let minT = weakest?.t60Energy ?? 0.0
+        scalars.wolfDeadSpotCount = wolfNotes.count
+        scalars.weakestNoteT60Sec = roundTo(minT, 3)
+        scalars.weakestFret = weakest?.targetSlot
         let status = (wolfNotes.isEmpty && minT >= 3.0) ? "Healthy" : "Attention"
         let pct = clampPct((minT - 1.0) / (7.0 - 1.0) * 100.0)
         metrics.append(ScorecardMetric(
@@ -3673,17 +3740,24 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let medLeadT60 = medianVal(upperLeadNotes.map { $0.t60Energy })
         let medLeadT20 = medLeadT60 / 3.0
         let fret19Notes = [3, 7].compactMap { mergedS11.notesBySlot[$0] } // B19, E19
-        let fret19T20 = fret19Notes.isEmpty ? medLeadT20 : (medianVal(fret19Notes.map { $0.t60Energy }) / 3.0)
+        let fret19T60 = fret19Notes.isEmpty ? medLeadT60 : medianVal(fret19Notes.map { $0.t60Energy })
+        let fret19T20 = fret19T60 / 3.0
 
         let qLead = medianVal(upperLeadNotes.map { modalVibrationCyclesQ($0) })
         let midNotes = (1...12).compactMap { mergedS10.notesBySlot[$0] }
         let qMid = midNotes.isEmpty ? qLead : medianVal(midNotes.map { modalVibrationCyclesQ($0) })
-        let qPct = qMid > 10 ? Int(round(100.0 * qLead / qMid)) : 100
+        let qRatio = qMid > 10 ? (qLead / qMid) : 1.0
+        let qPct = Int(round(100.0 * qRatio))
 
         let leadBuzz = medianVal(upperLeadNotes.map { $0.buzzFlat })
         let midBuzz = midNotes.isEmpty ? 0.002 : max(0.0008, medianVal(midNotes.map { $0.buzzFlat }))
         let heelBuzzRatio = leadBuzz / midBuzz
         let heelChoked = fret19T20 < 0.70 || (leadBuzz > 0.020 && heelBuzzRatio > 3.5)
+
+        scalars.upperLeadT60Sec = roundTo(medLeadT60, 3)
+        scalars.fret19T60Sec = roundTo(fret19T60, 3)
+        scalars.upperCycleQRatio = roundTo(qRatio, 3)
+        scalars.upperBuzzRatio = roundTo(heelBuzzRatio, 3)
 
         let status = (!heelChoked && medLeadT60 >= 2.6) ? "Healthy" : "Attention"
         let pct = clampPct((medLeadT60 - 1.2) / (6.5 - 1.2) * 100.0 - (heelChoked ? 25.0 : 0.0))
@@ -3706,6 +3780,10 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let n5c = Array(merged5C.notesBySlot.values)
         let medT60 = medianVal(n5c.map { $0.t60Energy })
         let q15 = medianVal(n5c.map { modalVibrationCyclesQ($0) })
+        let midNotes = (1...12).compactMap { mergedS10.notesBySlot[$0] }
+        let qMid = midNotes.isEmpty ? q15 : medianVal(midNotes.map { modalVibrationCyclesQ($0) })
+        scalars.upperLeadT60Sec = roundTo(medT60, 3)
+        scalars.upperCycleQRatio = qMid > 10 ? roundTo(q15 / qMid, 3) : 1.0
         let status = medT60 >= 3.0 ? "Healthy" : "Attention"
         let pct = clampPct((medT60 - 1.5) / (7.0 - 1.5) * 100.0)
         metrics.append(ScorecardMetric(
@@ -3740,6 +3818,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     // 4. Toggle Switch Health
     if let b5 = bestS5 {
         let sw = analyzeToggleSwitchStep(loadWavFloat32(b5.path))
+        scalars.switchBounceMs = roundTo(sw.medianActiveChatterMs, 3)
+        scalars.switchDropouts = sw.severeDropouts
         let status = (sw.medianActiveChatterMs <= 2.5 && sw.severeDropouts == 0) ? "Healthy" : "Attention"
         let pct = clampPct(95.0 - min(85.0, sw.medianActiveChatterMs * 8.0) - Double(sw.severeDropouts) * 35.0)
         metrics.append(ScorecardMetric(
@@ -3780,6 +3860,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let avgSeal = pots.reduce(0.0) { $0 + $1.groundSealDbFS } / Double(pots.count)
         let worstCrackle = pots.map { $0.mutedWiperCrackleDbFS }.max() ?? avgCrackle
         let worstSeal = pots.map { $0.groundSealDbFS }.max() ?? avgSeal
+        scalars.potWiperCrackleDbFS = roundTo(avgCrackle, 2)
+        scalars.potGroundSealDbFS = roundTo(avgSeal, 2)
         let status = (worstCrackle < -76.0 && worstSeal < -108.0) ? "Healthy" : "Attention"
         let pct = clampPct((-avgCrackle - 50.0) / 55.0 * 100.0)
         metrics.append(ScorecardMetric(
@@ -3817,25 +3899,36 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     if potS3Tone0 != nil || potTone10 != nil {
         let hasTrebleBleed = (potTone10?.trebleAtMinus6dB ?? -99.0) >= -2.2
         var topology = "Modern Standard Wiring (No Treble-Bleed)"
+        var wiringCode = "modern"
         var details: [String] = []
 
         if let p0 = potS3Tone0 {
             let is50s = p0.tone0RollbackTiltDeltaDb >= 2.8
+            scalars.tone0RollbackTiltDb = roundTo(p0.tone0RollbackTiltDeltaDb, 2)
             details.append(String(format: "Tone-0 Rollback %+.1f dB", p0.tone0RollbackTiltDeltaDb))
             if hasTrebleBleed {
                 topology = is50s ? "1950s Vintage Wiring + Treble-Bleed Cap" : "Modern Wiring + Treble-Bleed Cap"
+                wiringCode = "treble_bleed"
             } else {
                 topology = is50s ? "1950s Vintage Wiring (No Treble-Bleed)" : "Modern Standard Wiring (No Treble-Bleed)"
+                wiringCode = is50s ? "50s" : "modern"
             }
         } else if let p10 = potTone10 {
             if hasTrebleBleed {
                 topology = "Treble-Bleed Cap Circuit"
+                wiringCode = "treble_bleed"
             } else if p10.trebleAtMinus6dB >= -8.5 {
                 topology = "1950s-Style Wiring (No Treble-Bleed)"
+                wiringCode = "50s"
             } else {
                 topology = "Modern Standard Wiring (No Treble-Bleed)"
+                wiringCode = "modern"
             }
         }
+        if let p10 = potTone10 {
+            scalars.tone10RollbackTiltDb = roundTo(p10.trebleAtMinus6dB, 2)
+        }
+        scalars.wiringType = wiringCode
         if let pR = potRhythm {
             details.append(String(format: "%@ Tone-10 %+.1f dB", rhythmLbl, pR.trebleAtMinus6dB))
         }
@@ -3910,12 +4003,15 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let touchBuzzDelta = qOn.buzz180_900Db - qOff.buzz180_900Db
         let verdict: String
         let status: String
+        var isGroundSafe = true
         if touchBuzzDelta > 3.0 {
             verdict = "Polarity Warning (Louder on Touch!)"
             status = "Attention"
+            isGroundSafe = false
         } else if abs(touchBuzzDelta) < 0.8 && qOff.buzz180_900Db > -106.0 {
             verdict = "Check Bridge Ground Wire"
             status = "Attention"
+            isGroundSafe = false
         } else if qOn.hum60Db < -96.0 {
             verdict = "Safe & Shielded"
             status = "Healthy"
@@ -3923,6 +4019,9 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             verdict = "Grounded (High Ambient Hum)"
             status = "Attention"
         }
+        scalars.hum60DbFS = roundTo(qOn.hum60Db, 2)
+        scalars.touchBuzzDeltaDb = roundTo(touchBuzzDelta, 2)
+        scalars.groundSafe = isGroundSafe
         let pct = clampPct((-qOn.hum60Db - 75.0) / 55.0 * 100.0)
         metrics.append(ScorecardMetric(
             number: 7,
@@ -3956,6 +4055,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     // 8. Upgrade #4: Loaded Pickup Resonance & Tone-Zero "Woman Tone" Peak
     if let b2 = bestS2 {
         let ds = analyzeDualTonePickScrape(loadWavFloat32(b2.path))
+        scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
+        scalars.womanToneTrebleHz = roundTo(ds.womanToneHz, 1)
         let status = (ds.loadedF0Hz >= 1400 && ds.womanToneHz >= 170 && ds.womanToneHz <= 660) ? "Healthy" : "Attention"
         let pct = clampPct((ds.womanToneHz - 140.0) / (560.0 - 140.0) * 100.0)
         metrics.append(ScorecardMetric(
@@ -3979,6 +4080,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             let q10 = analyzeQuietStep(loadWavFloat32(pairDE.0), minHz: 1800, maxHz: 5200)
             let q0  = analyzeQuietStep(loadWavFloat32(pairDE.1), minHz: 255, maxHz: 750)
             let fw = q0.rawRiseDb >= 6.0 ? q0.rawPeakHz : computeWomanTonePeak(t10: q10, t0: q0)
+            scalars.womanToneRhythmHz = roundTo(fw, 1)
             parts.append(String(format: "%.0f Hz (%@)", fw, rhythmLbl))
             peaks.append(fw)
         }
@@ -3987,12 +4089,14 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             let q10 = analyzeQuietStep(loadWavFloat32(pairAC.0), minHz: 1800, maxHz: 5200)
             let q0  = analyzeQuietStep(loadWavFloat32(pairAC.1), minHz: 255, maxHz: 750)
             let fw = computeWomanTonePeak(t10: q10, t0: q0)
+            scalars.womanToneTrebleHz = roundTo(fw, 1)
             parts.append(String(format: "%.0f Hz (%@)", fw, trebleLbl))
             peaks.append(fw)
         }
         if let b1f = best1F {
             let ds = analyzeDualTonePickScrape(loadWavFloat32(b1f.path))
             if ds.loadedF0Hz > 1200 {
+                scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
                 parts.append(String(format: "Loaded Cutoff %.2f kHz", ds.loadedF0Hz / 1000.0))
             }
         }
@@ -4031,6 +4135,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     // 9. Pickup Cover Squeal Resistance (Microphonics)
     if let b6 = bestS6 {
         let mic = analyzeMicrophonicsStep(loadWavFloat32(b6.path), scaleLenM: scaleLenM)
+        scalars.coverSquealRatioDb = roundTo(mic.squealRatioDb, 2)
+        scalars.coverDecayMs = roundTo(mic.decay20dBMs, 1)
         let status = (mic.squealRatioDb <= -26.0 && mic.decay20dBMs <= 140.0) ? "Healthy" : "Attention"
         let pct = clampPct((-mic.squealRatioDb - 12.0) / 40.0 * 100.0)
         metrics.append(ScorecardMetric(
@@ -4066,6 +4172,12 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     if let opens = ctx.openStrings, opens.count == 6 {
         let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
         let lowCrisp = opens[0].hiHarmDb
+        let medOpenRms = medianVal(opens.map { $0.rmsDb })
+        scalars.plainDiaSumMils = roundTo(plainSum, 2)
+        scalars.detectedStringSet = detectedSetLabel
+        scalars.detectedTuning = detectedTuning
+        scalars.woundCrispnessDb = roundTo(lowCrisp, 2)
+        scalars.openMedianRmsDb = roundTo(medOpenRms, 2)
         let status = lowCrisp >= -17.5 ? "Healthy" : "Attention"
         let pct = clampPct((lowCrisp + 30.0) / 26.0 * 100.0)
         metrics.append(ScorecardMetric(
@@ -4105,6 +4217,13 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             return String(format: "%.1f cents (%@)", abs(n.centsOffset ?? 0), sName)
         }
         let maxAbs = sortedBySlot.map { abs($0.centsOffset ?? 0) }.max() ?? 0.0
+        scalars.nutMaxAbsCents = roundTo(maxAbs, 2)
+        for n in sortedBySlot {
+            let v = roundTo(abs(n.centsOffset ?? 0), 2)
+            if n.targetSlot == 2 { scalars.nutDCents = v }
+            else if n.targetSlot == 3 { scalars.nutGCents = v }
+            else if n.targetSlot == 4 { scalars.nutBCents = v }
+        }
         let status = maxAbs <= 4.0 ? "Healthy" : "Attention"
         let pct = clampPct(95.0 - min(88.0, maxAbs * 7.5))
         metrics.append(ScorecardMetric(
@@ -4142,6 +4261,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     if stratNotes.count >= 2 {
         let medBeat = medianVal(stratNotes.map { $0.polBeatHz })
         let meanT60 = stratNotes.reduce(0.0) { $0 + $1.t60Energy } / Double(stratNotes.count)
+        scalars.neckMagBeatHz = roundTo(medBeat, 2)
+        scalars.fret15T60Sec = roundTo(meanT60, 3)
         let status = (medBeat <= 2.8 && meanT60 >= 3.2) ? "Healthy" : "Attention"
         let pct = clampPct(94.0 - min(84.0, medBeat * 14.0))
         metrics.append(ScorecardMetric(
@@ -4188,6 +4309,11 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         let rawMeanSigned = notes12.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
         let meanSigned = abs(rawMeanSigned) < 0.05 ? 0.0 : rawMeanSigned
         let meanAbs = notes12.reduce(0.0) { $0 + abs($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
+        let cVals = notes12.compactMap { $0.centsOffset }
+        let spreadCents = (cVals.max() ?? 0.0) - (cVals.min() ?? 0.0)
+        scalars.fretBuzzIndex = roundTo(medBuzz, 5)
+        scalars.fret12MeanIntonationCents = roundTo(meanSigned, 2)
+        scalars.fret12SpreadCents = roundTo(spreadCents, 2)
         let status = (medBuzz < 0.018 && meanAbs <= 6.5) ? "Healthy" : "Attention"
         let pct = clampPct(95.0 - min(85.0, meanAbs * 6.5) - (medBuzz >= 0.018 ? 25.0 : 0.0))
         metrics.append(ScorecardMetric(
@@ -4260,6 +4386,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         healthyCount: healthyCnt,
         attentionCount: attentionCnt,
         inconclusiveCount: inconclusiveCnt,
+        scalars: scalars,
         stepResolutions: orderedResolutions,
         metrics: metrics,
         markdownPath: mdPath,

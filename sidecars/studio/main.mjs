@@ -16,6 +16,22 @@ import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  createGuitar,
+  createGuitarBenchRun,
+  getGuitarWorkbenchDetail,
+  getSafeGuitarRunDir,
+  loadLockerIndex,
+  loadSpecificGuitarRun,
+  prepareGuitarRunPartialRetest,
+  readGuitarRecord,
+  recordScoredGuitarRun,
+  resolveGuitarRun,
+  selectActiveGuitar,
+  syncActiveContextMarkdown,
+  updateGuitar,
+  VALID_GUITAR_ID_RE,
+} from './guitar_locker.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolvePath(__dirname, '..', '..');
@@ -1030,6 +1046,7 @@ function normalizeConversation(c, sideRecord = undefined) {
     starred: Boolean(c?.annotations?.starred),
     tags: allTags,
     isAmpTailor,
+    guitarId: record?.sideData?.guitarId || '',
     sideData: record ? record.sideData : null,
   };
 }
@@ -1201,7 +1218,20 @@ async function handleCreateConversation(data = {}) {
     throw new Error('ConversationService did not return a conversation ID');
   }
 
-  const sideRecord = writeNewSessionSideData(rawConv.id, data.sideData);
+  const incomingSide =
+    data.sideData && typeof data.sideData === 'object' && !Array.isArray(data.sideData)
+      ? { ...data.sideData }
+      : {};
+  if (!incomingSide.guitarId) {
+    const { index } = loadLockerIndex();
+    if (index.activeGuitarId) incomingSide.guitarId = index.activeGuitarId;
+  } else if (VALID_GUITAR_ID_RE.test(String(incomingSide.guitarId))) {
+    try {
+      selectActiveGuitar(String(incomingSide.guitarId));
+    } catch {}
+  }
+
+  const sideRecord = writeNewSessionSideData(rawConv.id, incomingSide);
   const conversation = normalizeConversation(rawConv, sideRecord);
   const transcript = readConversationTranscript(rawConv.id);
 
@@ -1210,6 +1240,32 @@ async function handleCreateConversation(data = {}) {
     conversation,
     sideData: sideRecord.sideData,
     ...transcript,
+  };
+}
+
+async function handleBindConversationGuitar(data = {}) {
+  const convId = String(data.conversationId || data.id || '').trim();
+  const guitarId = String(data.guitarId || '').trim();
+  if (!convId || !VALID_CONV_ID_RE.test(convId)) {
+    throw new Error('Valid conversationId is required');
+  }
+  if (!guitarId || !VALID_GUITAR_ID_RE.test(guitarId)) {
+    throw new Error('Valid guitarId is required');
+  }
+  if (!hasValidSessionSideData(convId)) {
+    throw new Error('Conversation was not created through AmpTailor');
+  }
+  if (!readGuitarRecord(guitarId)) {
+    throw new Error('Guitar not found in locker');
+  }
+  const sideRecord = updateSessionSideData(convId, { guitarId });
+  const locker = selectActiveGuitar(guitarId);
+  return {
+    ok: true,
+    conversationId: convId,
+    guitarId,
+    sideData: sideRecord?.sideData || { guitarId },
+    locker,
   };
 }
 
@@ -1579,11 +1635,20 @@ function stopActiveCapture() {
   }
 }
 
+function resolveBenchRunDirectory(guitarId, runId) {
+  const gId = String(guitarId || '').trim();
+  if (gId && VALID_GUITAR_ID_RE.test(gId)) {
+    return getSafeGuitarRunDir(gId, runId);
+  }
+  return getSafeBenchRunDir(runId);
+}
+
 async function handleBenchBootstrap() {
   const [devResp, stepsResp] = await Promise.all([
     execGuitarBenchJson(['list-devices']),
     execGuitarBenchJson(['list-steps']),
   ]);
+  syncActiveContextMarkdown();
   return {
     ok: true,
     devices: devResp.devices || [],
@@ -1591,41 +1656,94 @@ async function handleBenchBootstrap() {
     defaultDeviceUid: devResp.defaultDeviceUid ?? null,
     defaultChannel: devResp.defaultChannel ?? 1,
     steps: stepsResp.steps || [],
+    locker: getGuitarWorkbenchDetail(),
     recentRuns: listSavedBenchRuns(),
   };
 }
 
+async function handleGuitarCreate(data = {}) {
+  const locker = createGuitar(data);
+  if (data.conversationId && VALID_CONV_ID_RE.test(String(data.conversationId)) && locker.guitar) {
+    if (hasValidSessionSideData(String(data.conversationId))) {
+      updateSessionSideData(String(data.conversationId), { guitarId: locker.guitar.id });
+    }
+  }
+  return { ok: true, locker };
+}
+
+async function handleGuitarUpdate(data = {}) {
+  const guitarId = String(data.guitarId || data.id || '').trim();
+  if (!guitarId) throw new Error('guitarId is required');
+  const locker = updateGuitar(guitarId, data);
+  return { ok: true, locker };
+}
+
+async function handleGuitarSelect(data = {}) {
+  const guitarId = String(data.guitarId || data.id || '').trim();
+  if (!guitarId) throw new Error('guitarId is required');
+  const locker = selectActiveGuitar(guitarId);
+  if (data.conversationId && VALID_CONV_ID_RE.test(String(data.conversationId))) {
+    if (hasValidSessionSideData(String(data.conversationId))) {
+      updateSessionSideData(String(data.conversationId), { guitarId });
+    }
+  }
+  return { ok: true, locker };
+}
+
+async function handleGuitarDetail(data = {}) {
+  const guitarId = String(data.guitarId || data.id || '').trim();
+  return getGuitarWorkbenchDetail(guitarId);
+}
+
+async function handleBenchPrepareRetest(data = {}) {
+  const guitarId = String(data.guitarId || '').trim();
+  const runId = String(data.runId || '').trim();
+  const stepIds = Array.isArray(data.stepIds) ? data.stepIds : [];
+  if (!guitarId) throw new Error('guitarId is required for partial re-test');
+  const stepsResp = await execGuitarBenchJson(['list-steps']);
+  return prepareGuitarRunPartialRetest(guitarId, runId, stepIds, stepsResp.steps || []);
+}
+
+async function handleBenchResolveRun(data = {}) {
+  const guitarId = String(data.guitarId || '').trim();
+  const runId = String(data.runId || '').trim();
+  const action = String(data.resolutionAction || data.action || '').trim();
+  const changeNote = typeof data.changeNote === 'string' ? data.changeNote : '';
+  const locker = resolveGuitarRun(guitarId, runId, { action, changeNote });
+  return { ok: true, locker };
+}
+
 async function handleBenchSessionCreate(data = {}) {
-  const guitarName = String(data.guitarName || '').trim() || 'Electric Guitar';
-  const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
-  const rawScale = Number(data.scaleLengthInches);
-  const scaleLengthInches = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
-  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
-  const knownStringSet = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : 'auto';
+  let guitarId = String(data.guitarId || '').trim();
+  if (!guitarId || !readGuitarRecord(guitarId)) {
+    const { index } = loadLockerIndex();
+    if (index.activeGuitarId && readGuitarRecord(index.activeGuitarId)) {
+      guitarId = index.activeGuitarId;
+    } else {
+      const created = createGuitar({
+        name: String(data.guitarName || '').trim() || 'Electric Guitar',
+        controlStyle: data.controlStyle,
+        scaleLengthInches: data.scaleLengthInches,
+        knownStringSet: data.knownStringSet,
+        preferredDeviceUid: data.preferredDeviceUid || '',
+        preferredChannel: data.preferredChannel || 5,
+      });
+      guitarId = created.guitar.id;
+    }
+  }
 
-  const slug = guitarName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 32) || 'guitar';
-  const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const runId = `${ts}_${slug}`;
-  const runDir = getSafeBenchRunDir(runId);
-  if (!runDir) throw new Error('Could not initialize bench session directory');
-  mkdirSync(runDir, { recursive: true });
-
-  const context = {
-    guitarName,
-    controlStyle,
-    scaleLengthInches,
-    ...(knownStringSet !== 'auto' ? { knownStringSet } : {}),
-  };
-  writeFileSync(join(runDir, 'context.json'), JSON.stringify(context, null, 2) + '\n', { mode: 0o600 });
+  const createdRun = createGuitarBenchRun(guitarId, {
+    preferredDeviceUid: data.preferredDeviceUid,
+    preferredChannel: data.preferredChannel,
+  });
 
   return {
     ok: true,
-    runId,
-    context,
+    guitarId: createdRun.guitarId,
+    runId: createdRun.runId,
+    provisionalRunNumber: createdRun.provisionalRunNumber,
+    context: createdRun.context,
+    locker: getGuitarWorkbenchDetail(guitarId),
   };
 }
 
@@ -1658,8 +1776,9 @@ async function handleBenchSpeak(data = {}) {
 }
 
 async function handleBenchCaptureStart(data = {}) {
+  const guitarId = String(data.guitarId || '').trim();
   const runId = String(data.runId || '').trim();
-  const runDir = getSafeBenchRunDir(runId);
+  const runDir = resolveBenchRunDirectory(guitarId, runId);
   if (!runDir || !existsSync(runDir)) {
     throw new Error('Valid bench session runId is required');
   }
@@ -1688,6 +1807,7 @@ async function handleBenchCaptureStart(data = {}) {
   activeBenchCapture = {
     captureId,
     running: true,
+    guitarId,
     runId,
     stepId,
     attempt,
@@ -1868,37 +1988,52 @@ async function handleBenchCaptureFinish() {
 async function handleBenchScore(data = {}) {
   stopActiveSpeech();
   stopActiveCapture();
+  const guitarId = String(data.guitarId || '').trim();
   const runId = String(data.runId || '').trim();
-  const runDir = getSafeBenchRunDir(runId);
+  const runDir = resolveBenchRunDirectory(guitarId, runId);
   if (!runDir || !existsSync(runDir)) {
     throw new Error('Valid bench session runId is required');
   }
+  const guitarRec = guitarId ? readGuitarRecord(guitarId) : null;
+  const gName =
+    guitarRec?.name || (typeof data.guitarName === 'string' ? data.guitarName.trim() : '');
+  const cStyle = guitarRec?.controlStyle || data.controlStyle;
+  const rawScale = Number(guitarRec?.scaleLengthInches ?? data.scaleLengthInches);
+  const rawGauge = String(guitarRec?.knownStringSet ?? data.knownStringSet ?? 'auto')
+    .trim()
+    .toLowerCase();
+
   const args = ['score-session', '--dir', runDir, '--out', runDir];
-  if (typeof data.guitarName === 'string' && data.guitarName.trim()) {
-    args.push('--name', data.guitarName.trim());
+  if (gName) {
+    args.push('--name', gName);
   }
-  if (data.controlStyle === 'standard' || data.controlStyle === 'les_paul') {
-    args.push('--controls', data.controlStyle);
+  if (cStyle === 'standard' || cStyle === 'les_paul') {
+    args.push('--controls', cStyle);
   }
-  const rawScale = Number(data.scaleLengthInches);
   if (Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32) {
     args.push('--scale', String(rawScale));
   }
-  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
   if (['008', '009', '010', '011'].includes(rawGauge)) {
     args.push('--gauge', rawGauge);
   }
   const scorecard = await execGuitarBenchJson(args, 40000);
+  const locker = guitarRec ? recordScoredGuitarRun(guitarRec.id, runId, scorecard) : null;
   return {
     ok: true,
+    guitarId: guitarRec ? guitarRec.id : '',
     runId,
     scorecard,
+    locker,
     recentRuns: listSavedBenchRuns(),
   };
 }
 
 async function handleBenchLoad(data = {}) {
+  const guitarId = String(data.guitarId || '').trim();
   const runId = String(data.runId || '').trim();
+  if (guitarId && VALID_GUITAR_ID_RE.test(guitarId)) {
+    return loadSpecificGuitarRun(guitarId, runId);
+  }
   if (runId.startsWith('trial__bench_trial_')) {
     const folderName = runId.slice('trial__'.length);
     if (!VALID_BENCH_RUN_ID_RE.test(folderName)) throw new Error('Invalid trial folder');
@@ -1977,9 +2112,16 @@ if (!standaloneArg) {
   app.api('/api/conversations/create', handleCreateConversation, 'POST');
   app.api('/api/conversations/send', handleSendMessage, 'POST');
   app.api('/api/conversations/update', handleUpdateConversation, 'POST');
+  app.api('/api/conversations/guitar', handleBindConversationGuitar, 'POST');
   app.api('/api/conversations/answer', handleAnswerQuestion, 'POST');
+  app.api('/api/guitars/create', handleGuitarCreate, 'POST');
+  app.api('/api/guitars/update', handleGuitarUpdate, 'POST');
+  app.api('/api/guitars/select', handleGuitarSelect, 'POST');
+  app.api('/api/guitars/detail', handleGuitarDetail, 'GET');
   app.api('/api/bench/bootstrap', handleBenchBootstrap, 'GET');
   app.api('/api/bench/session/create', handleBenchSessionCreate, 'POST');
+  app.api('/api/bench/run/prepare-retest', handleBenchPrepareRetest, 'POST');
+  app.api('/api/bench/run/resolve', handleBenchResolveRun, 'POST');
   app.api('/api/bench/speak', handleBenchSpeak, 'POST');
   app.api('/api/bench/capture/start', handleBenchCaptureStart, 'POST');
   app.api('/api/bench/capture/status', handleBenchCaptureStatus, 'GET');
@@ -2044,9 +2186,16 @@ if (!standaloneArg) {
       'POST /api/conversations/create': handleCreateConversation,
       'POST /api/conversations/send': handleSendMessage,
       'POST /api/conversations/update': handleUpdateConversation,
+      'POST /api/conversations/guitar': handleBindConversationGuitar,
       'POST /api/conversations/answer': handleAnswerQuestion,
+      'POST /api/guitars/create': handleGuitarCreate,
+      'POST /api/guitars/update': handleGuitarUpdate,
+      'POST /api/guitars/select': handleGuitarSelect,
+      'GET /api/guitars/detail': handleGuitarDetail,
       'GET /api/bench/bootstrap': handleBenchBootstrap,
       'POST /api/bench/session/create': handleBenchSessionCreate,
+      'POST /api/bench/run/prepare-retest': handleBenchPrepareRetest,
+      'POST /api/bench/run/resolve': handleBenchResolveRun,
       'POST /api/bench/speak': handleBenchSpeak,
       'POST /api/bench/capture/start': handleBenchCaptureStart,
       'GET /api/bench/capture/status': handleBenchCaptureStatus,
@@ -2055,7 +2204,13 @@ if (!standaloneArg) {
       'POST /api/bench/score': handleBenchScore,
       'GET /api/bench/load': handleBenchLoad,
     };
-    const handler = routes[`${req.method} ${u.pathname}`];
+    const convGuitarMatch =
+      req.method === 'POST'
+        ? /^\/api\/conversations\/([^/]+)\/guitar$/.exec(u.pathname)
+        : null;
+    const handler = convGuitarMatch
+      ? (d) => handleBindConversationGuitar({ ...d, conversationId: decodeURIComponent(convGuitarMatch[1]) })
+      : routes[`${req.method} ${u.pathname}`];
     if (!handler) {
       res.writeHead(404);
       res.end('Not found');

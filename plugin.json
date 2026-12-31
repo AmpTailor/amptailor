@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "amptailor",
   "displayName": "AmpTailor",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Work alongside an AI studio tech and master tailor to custom-fit your amplifier, pedals, and modeler to your electric guitar.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
