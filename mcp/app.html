@@ -647,6 +647,712 @@ html, body {
   color: var(--cream-muted-dark);
 }
 
+/* ==========================================================================
+   UNIVERSAL 1 MΩ GUITAR BENCH CHECK — RIGHT-HAND STAGE WORKBENCH UI
+   ========================================================================== */
+
+.stage-frame--bench {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 20px 22px;
+  overflow: hidden;
+}
+
+.stage-launch-card {
+  margin-top: 14px;
+  padding: 16px 18px;
+  max-width: 390px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(46, 31, 21, 0.88) 0%, rgba(25, 17, 12, 0.92) 100%);
+  border: 1px solid var(--brass-rule);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 238, 200, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+}
+
+.stage-launch-card__eyebrow {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--oxblood-deep);
+  border: 1px solid rgba(223, 186, 107, 0.42);
+  color: var(--brass-bright);
+}
+
+.stage-launch-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+}
+
+.stage-launch-card__desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--cream-muted-dark);
+}
+
+.bench-root {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bench-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+  flex-shrink: 0;
+}
+
+.bench-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bench-stamp-badge {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--oxblood-deep);
+  border: 1px solid rgba(223, 186, 107, 0.44);
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.bench-topbar__heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bench-topbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bench-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Setup Panel */
+.bench-panel {
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(44, 30, 20, 0.82) 0%, rgba(26, 18, 12, 0.88) 100%);
+  border: 1px solid var(--brass-rule);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bench-field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.bench-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bench-label {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--cream-muted-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bench-subnote {
+  font-size: 11px;
+  color: var(--cream-faint-dark);
+  line-height: 1.38;
+}
+
+.bench-select,
+.bench-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.34);
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.bench-select:focus,
+.bench-input:focus {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 1px rgba(223, 186, 107, 0.25);
+}
+
+.bench-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.24);
+}
+
+.bench-seg-btn {
+  flex: 1;
+  min-width: 72px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cream-muted-dark);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.12s ease;
+}
+
+.bench-seg-btn:hover {
+  color: var(--paper-sheet);
+}
+
+.bench-seg-btn.active {
+  background: var(--walnut-panel);
+  border-color: rgba(223, 186, 107, 0.42);
+  color: var(--brass-bright);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.bench-warn-note {
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #FDE68A;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.bench-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bench-recent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(18, 12, 8, 0.54);
+  border: 1px solid rgba(196, 154, 69, 0.22);
+  color: var(--paper-sheet);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.bench-recent-row:hover {
+  border-color: var(--brass-bright);
+  background: rgba(255, 238, 205, 0.06);
+}
+
+.bench-recent-row__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+}
+
+.bench-recent-row__meta {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+}
+
+/* Guided Step Execution Card */
+.bench-prog-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.bench-prog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-step-counter {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass-bright);
+}
+
+.bench-attempt-pill {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(223, 186, 107, 0.15);
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  color: var(--brass-bright);
+}
+
+.bench-attempt-pill--retry {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.58);
+  color: #FDE68A;
+}
+
+.bench-prog-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(18, 12, 8, 0.78);
+  border: 1px solid rgba(196, 154, 69, 0.22);
+  overflow: hidden;
+}
+
+.bench-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #B88B38 0%, #E7C475 100%);
+  transition: width 0.22s ease;
+}
+
+.bench-step-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2B1D14 0%, #1C130D 100%);
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 238, 200, 0.09);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bench-knob-badge {
+  align-self: flex-start;
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #62181F 0%, #481116 100%);
+  border: 1px solid rgba(223, 186, 107, 0.52);
+  color: #F7DF9C;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.bench-step-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  line-height: 1.25;
+}
+
+.bench-step-prompt {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.56;
+  color: var(--paper-sheet);
+  font-weight: 500;
+}
+
+/* Live dBFS Meter & Timer Box */
+.bench-meter-box {
+  padding: 12px 13px;
+  border-radius: 9px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+}
+
+.bench-phase-text {
+  color: var(--brass-bright);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bench-db-readout {
+  color: var(--cream-muted-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-vu-track {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: #0B0705;
+  border: 1px solid rgba(196, 154, 69, 0.24);
+  overflow: hidden;
+}
+
+.bench-vu-fill {
+  height: 100%;
+  width: 2%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #3B7A57 0%, #65A30D 58%, #EAB308 84%, #DC2626 100%);
+  transition: width 0.08s linear;
+}
+
+.bench-timer-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.bench-timer-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--brass-bright);
+  transition: width 0.1s linear;
+}
+
+/* Pass & Retry Banners */
+.bench-banner {
+  padding: 11px 13px;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.46;
+}
+
+.bench-banner--pass {
+  background: rgba(22, 101, 52, 0.24);
+  border: 1px solid rgba(74, 222, 128, 0.48);
+  color: #DCFCE7;
+}
+
+.bench-banner--retry {
+  background: rgba(180, 83, 9, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.62);
+  color: #FEF3C7;
+}
+
+.bench-banner__hdr {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bench-banner--pass .bench-banner__hdr {
+  color: #86EFAC;
+}
+
+.bench-banner--retry .bench-banner__hdr {
+  color: #FCD34D;
+}
+
+.bench-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 4px;
+}
+
+.bench-controls-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 12-Metric Plain-English Guitar Scorecard */
+.bench-score-hero {
+  border-radius: 11px;
+  background: linear-gradient(180deg, #2D1F15 0%, #1E140E 100%);
+  border: 1px solid rgba(223, 186, 107, 0.48);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bench-score-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bench-score-hero__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-score-hero__specs {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-muted-dark);
+  margin-top: 3px;
+}
+
+.bench-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bench-badge {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.bench-badge--healthy {
+  background: rgba(22, 101, 52, 0.32);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #86EFAC;
+}
+
+.bench-badge--attention {
+  background: rgba(180, 83, 9, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  color: #FDE68A;
+}
+
+.bench-badge--inconclusive {
+  background: rgba(120, 113, 108, 0.24);
+  border: 1px solid rgba(168, 162, 158, 0.4);
+  color: #D6D3D1;
+}
+
+.bench-group-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-group-title {
+  margin: 4px 0 0;
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--brass-bright);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+}
+
+.bench-metric-card {
+  border-radius: 10px;
+  background: rgba(28, 19, 13, 0.86);
+  border: 1px solid rgba(196, 154, 69, 0.26);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.bench-metric-card:hover {
+  border-color: rgba(223, 186, 107, 0.48);
+  background: rgba(36, 24, 17, 0.92);
+}
+
+.bench-metric-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bench-metric-card__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-metric-card__num {
+  font-family: var(--font-stamp);
+  color: var(--brass-bright);
+  margin-right: 5px;
+}
+
+.bench-metric-card__val {
+  font-family: var(--font-stamp);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #F7DF9C;
+  line-height: 1.38;
+}
+
+.bench-range-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bench-range-bar {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #100A07;
+  border: 1px solid rgba(196, 154, 69, 0.22);
+}
+
+.bench-range-sweet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.22);
+  border-left: 1px solid rgba(74, 222, 128, 0.42);
+  border-right: 1px solid rgba(74, 222, 128, 0.42);
+}
+
+.bench-range-pin {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--brass-bright);
+  border: 2px solid #140D09;
+  box-shadow: 0 0 6px rgba(223, 186, 107, 0.8);
+}
+
+.bench-range-pin--healthy {
+  background: #4ADE80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.75);
+}
+
+.bench-range-pin--attention {
+  background: #FBBF24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+}
+
+.bench-range-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+  line-height: 1.35;
+}
+
+.bench-range-toggle {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.bench-metric-explain {
+  margin: 2px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(196, 154, 69, 0.16);
+  font-size: 12px;
+  line-height: 1.54;
+  color: var(--cream-on-dark);
+}
+
+@media (max-width: 720px) {
+  .bench-field-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .toast {
   position: fixed;
   bottom: 18px;
@@ -1541,6 +2247,9 @@ html, body {
       </div>
 
       <div class="topbar__right">
+        <button id="btn-header-bench" type="button" class="pill-action-btn pill-action-btn--accent" title="Universal 1 MΩ Guitar Bench Check">
+          1 M&Omega; Guitar Bench
+        </button>
         <div id="running-pill" class="running-pill hidden">
           <span class="filament-dot filament-dot--pulse"></span>
           <span id="running-pill-text">Working…</span>
@@ -1624,7 +2333,7 @@ html, body {
 
         <section class="stage-column" aria-label="Studio Workspace">
           <div class="stage-pane">
-            <div class="stage-frame">
+            <div id="stage-frame" class="stage-frame">
               <span class="stage-corner stage-corner--tl" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
@@ -1638,10 +2347,23 @@ html, body {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
 
-              <div class="stage-plaque">
+              <div id="stage-plaque" class="stage-plaque">
                 <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbXBUYWlsb3IgR3VpbGQgQ3Jlc3QiPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJ3YWxudXRCZyIgY3g9IjUwJSIgY3k9IjQyJSIgcj0iNTglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzNBMjYxQSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiMyNDE4MTEiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzE2MEUwOSIgLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJyYXNzUmltIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YxRDU5MiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0OCUiIHN0b3AtY29sb3I9IiNDNDlBNDUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzhDNjcyMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InR1YmVHbG93IiBjeD0iNTAlIiBjeT0iNDglIiByPSI0OCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGMkM2IiBzdG9wLW9wYWNpdHk9IjAuOTUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuNjUiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzczMUUyNSIgc3RvcC1vcGFjaXR5PSIwIiAvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3NCb2R5IiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4zMiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wOCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI3NSUiIHN0b3AtY29sb3I9IiNGNEVDRDgiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjREZCQTZCIiBzdG9wLW9wYWNpdHk9IjAuMjgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KCiAgPCEtLSBPdXRlciBCcmFzcyBNZWRhbGxpb24gJiBSdWJiZWQgV2FsbnV0IEZpZWxkICgxMCUgcGFkZGluZyBhcm91bmQgMjU2eDI1NikgLS0+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSIxMDYiIGZpbGw9InVybCgjd2FsbnV0QmcpIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjciIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTI4IiByPSI5NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzMxRTI1IiBzdHJva2Utd2lkdGg9IjMuNSIgLz4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMjgiIHI9IjkwIiBmaWxsPSJub25lIiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtZGFzaGFycmF5PSI0IDQiIG9wYWNpdHk9IjAuNzUiIC8+CgogIDwhLS0gU3VidGxlIFRhaWxvcidzIFN0aXRjaGVkIEFjb3VzdGljIFdhdmUgQWNyb3NzIENlbnRlciAtLT4KICA8cGF0aCBkPSJNIDQ2IDEzNiBRIDY2IDExNCwgODYgMTM2IFQgMTI4IDEzNiBUIDE3MCAxMzYgVCAyMTAgMTM2IgogICAgICAgIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0M0OUE0NSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1kYXNoYXJyYXk9IjUgNCIgb3BhY2l0eT0iMC42NSIgLz4KCiAgPCEtLSBDcm9zc2VkIEx1dGhpZXIgQ2FsaXBlciBBcmNzIC8gVGFpbG9yJ3MgU2hlYXJzIFdpbmdzIEJlaGluZCBUdWJlIC0tPgogIDxwYXRoIGQ9Ik0gNjggMTc2IEwgMTA2IDEzMCBNIDE4OCAxNzYgTCAxNTAgMTMwIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjQuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxjaXJjbGUgY3g9IjY0IiBjeT0iMTgyIiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYnJhc3NSaW0pIiBzdHJva2Utd2lkdGg9IjMuOCIgLz4KICA8Y2lyY2xlIGN4PSIxOTIiIGN5PSIxODIiIHI9IjkiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNicmFzc1JpbSkiIHN0cm9rZS13aWR0aD0iMy44IiAvPgoKICA8IS0tIFdhcm0gRmlsYW1lbnQgR2xvdyAtLT4KICA8Y2lyY2xlIGN4PSIxMjgiIGN5PSIxMTYiIHI9IjQ2IiBmaWxsPSJ1cmwoI3R1YmVHbG93KSIgLz4KCiAgPCEtLSBHb2xkZW4tQWdlIFZhY3V1bSBUdWJlIEVudmVsb3BlICgxMkFYNyAvIDY1NTAgU2lsaG91ZXR0ZSkgLS0+CiAgPHBhdGggZD0iTSAxMjggNDYgTCAxMzMgNTggQyAxNDkgNjAsIDE1OCA3MiwgMTU4IDkwIEwgMTU4IDE1NCBDIDE1OCAxNjAsIDE1MyAxNjQsIDE0NyAxNjQgTCAxMDkgMTY0IEMgMTAzIDE2NCwgOTggMTYwLCA5OCAxNTQgTCA5OCA5MCBDIDk4IDcyLCAxMDcgNjAsIDEyMyA1OCBaIgogICAgICAgIGZpbGw9InVybCgjZ2xhc3NCb2R5KSIgc3Ryb2tlPSIjRjJFOEQyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz4KCiAgPCEtLSBJbnRlcm5hbCBUdWJlIFBsYXRlcyAmIEdsb3dpbmcgVHJpb2RlIEhlYXRlciAtLT4KICA8cmVjdCB4PSIxMTIiIHk9Ijg0IiB3aWR0aD0iMzIiIGhlaWdodD0iNTQiIHJ4PSIzIiBmaWxsPSIjMkExQjEyIiBzdHJva2U9IiNDNDlBNDUiIHN0cm9rZS13aWR0aD0iMiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iOTIiIHgyPSIxMzgiIHkyPSI5MiIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8bGluZSB4MT0iMTE4IiB5MT0iMTA0IiB4Mj0iMTM4IiB5Mj0iMTA0IiBzdHJva2U9IiNERkJBNkIiIHN0cm9rZS13aWR0aD0iMS42IiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxMTYiIHgyPSIxMzgiIHkyPSIxMTYiIHN0cm9rZT0iI0RGQkE2QiIgc3Ryb2tlLXdpZHRoPSIxLjYiIC8+CiAgPGxpbmUgeDE9IjExOCIgeTE9IjEyOCIgeDI9IjEzOCIgeTI9IjEyOCIgc3Ryb2tlPSIjREZCQTZCIiBzdHJva2Utd2lkdGg9IjEuNiIgLz4KICA8cGF0aCBkPSJNIDEyMSAxMzggTCAxMjggOTYgTCAxMzUgMTM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkUyOUEiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIC8+CiAgPGNpcmNsZSBjeD0iMTI4IiBjeT0iMTA4IiByPSI1IiBmaWxsPSIjRkZGNkQ2IiAvPgoKICA8IS0tIEJyYXNzIFR1YmUgQmFzZSBDb2xsYXIgJiBDb250YWN0IFBpbnMgLS0+CiAgPHJlY3QgeD0iOTYiIHk9IjE2MiIgd2lkdGg9IjY0IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0idXJsKCNicmFzc1JpbSkiIHN0cm9rZT0iIzE5MTEwQyIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+CiAgPGxpbmUgeDE9IjEwOCIgeTE9IjE4MCIgeDI9IjEwOCIgeTI9IjE5NiIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxMTgiIHkxPSIxODAiIHgyPSIxMTgiIHkyPSIxOTkiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8bGluZSB4MT0iMTI4IiB5MT0iMTgwIiB4Mj0iMTI4IiB5Mj0iMjAxIiBzdHJva2U9IiNGMUQ1OTIiIHN0cm9rZS13aWR0aD0iMy4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIC8+CiAgPGxpbmUgeDE9IjEzOCIgeTE9IjE4MCIgeDI9IjEzOCIgeTI9IjE5OSIgc3Ryb2tlPSIjRjFENTkyIiBzdHJva2Utd2lkdGg9IjMuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogIDxsaW5lIHgxPSIxNDgiIHkxPSIxODAiIHgyPSIxNDgiIHkyPSIxOTYiIHN0cm9rZT0iI0YxRDU5MiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KPC9zdmc+Cg==" alt="AmpTailor" width="68" height="68" class="stage-plaque__crest" />
                 <h2 id="stage-title" class="stage-plaque__title hidden"></h2>
+
+                <div class="stage-launch-card">
+                  <span class="stage-launch-card__eyebrow">Universal 1 M&Omega; DI</span>
+                  <h3 class="stage-launch-card__title">Guided Guitar Bench Check</h3>
+                  <p class="stage-launch-card__desc">
+                    Measure neck sustain, dead spots, switch &amp; pot health, hum shielding, string gauge, nut return, and 12th-fret intonation from any 1 M&Omega; guitar input.
+                  </p>
+                  <button id="btn-launch-bench" type="button" class="brass-cta-btn">
+                    <span>Open Guitar Bench Check &rarr;</span>
+                  </button>
+                </div>
               </div>
+
+              <div id="bench-stage-root" class="bench-root hidden"></div>
             </div>
           </div>
         </section>
@@ -1753,6 +2475,1179 @@ Boolean requesting whether a visible border and background is provided by the ho
 - "app": Tool callable by the app from this server only`),entrypoints:M(M2).optional().describe("Ways for the user to open this tool's view from the host's own UI.\nOnly has an effect on a tool that declares a UI resource.\nTo ignore malformed entries as the specification requires, read it with the\nSDK's `getToolEntrypoints()`: `McpUiToolMetaSchema` rejects the whole object for one."),csp:MW().optional(),permissions:MW().optional()}),vA=N({mimeTypes:M(B()).optional().describe('Array of supported MIME types for UI resources.\nMust include `"text/html;profile=mcp-app"` for MCP Apps support.')}),ZV=N({method:V("ui/download-file"),params:N({contents:M(I([n4,o4])).describe("Resource contents to download — embedded (inline data) or linked (host fetches). Uses standard MCP resource types.")})}),zV=N({method:V("ui/message"),params:N({role:V("user").describe('Message role, currently only "user" is supported.'),content:M(g0).describe("Message content blocks (text, image, etc.).")})}),$V=N({method:V("ui/notifications/sandbox-resource-ready"),params:N({html:B().describe("HTML content to load into the inner iframe."),sandbox:B().optional().describe("Optional override for the inner iframe's sandbox attribute."),csp:eW.optional().describe("CSP configuration from resource metadata."),permissions:QY.optional().describe("Sandbox permissions from resource metadata.")})}),$1=N({method:V("ui/notifications/tool-result"),params:A4.describe("Standard MCP tool execution result.")}),U1=N({toolInfo:N({id:_0.optional().describe("JSON-RPC id of the tools/call request."),tool:M4.describe("Tool definition including name, inputSchema, etc.")}).optional().describe("Metadata of the tool call that instantiated this App."),theme:H2.optional().describe("Current color theme preference."),styles:D2.optional().describe("Style configuration for theming the app."),displayMode:Z4.optional().describe("How the UI is currently displayed."),availableDisplayModes:M(Z4).optional().describe("Display modes the host supports."),containerDimensions:I([N({height:U().describe("Fixed container height in pixels.")}),N({maxHeight:I([U(),qW()]).optional().describe("Maximum container height in pixels.")})]).and(I([N({width:U().describe("Fixed container width in pixels.")}),N({maxWidth:I([U(),qW()]).optional().describe("Maximum container width in pixels.")})])).optional().describe(`Container dimensions. Represents the dimensions of the iframe or other
 container holding the app. Specify either width or maxWidth, and either height or maxHeight.`),locale:B().optional().describe("User's language and region preference in BCP 47 format."),timeZone:B().optional().describe("User's timezone in IANA format."),userAgent:B().optional().describe("Host application identifier."),platform:I([V("web"),V("desktop"),V("mobile")]).optional().describe("Platform type for responsive design decisions."),deviceCapabilities:N({touch:L().optional().describe("Whether the device supports touch input."),hover:L().optional().describe("Whether the device supports hover interactions.")}).optional().describe("Device input capabilities."),safeAreaInsets:N({top:U().describe("Top safe area inset in pixels."),right:U().describe("Right safe area inset in pixels."),bottom:U().describe("Bottom safe area inset in pixels."),left:U().describe("Left safe area inset in pixels.")}).optional().describe("Mobile safe area boundaries in pixels."),viewState:P(B(),T().describe("State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result.")).optional().nullable().describe("State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result.")}).passthrough(),E1=N({method:V("ui/notifications/host-context-changed"),params:U1.describe("Partial context update containing only changed fields.")}),UV=N({method:V("ui/update-model-context"),params:N({content:M(g0).optional().describe("Context content blocks (text, image, etc.)."),structuredContent:P(B(),T().describe("Structured content for machine-readable context data.")).optional().describe("Structured content for machine-readable context data.")})}),EV=N({method:V("ui/initialize"),params:N({appInfo:k0.describe("App identification (name and version)."),appCapabilities:F2.describe("Features and capabilities this app provides."),protocolVersion:B().describe("Protocol version this app supports.")})}),P1=N({protocolVersion:B().describe('Negotiated protocol version string (e.g., "2025-11-21").'),hostInfo:k0.describe("Host application identification and version."),hostCapabilities:V2.describe("Features and capabilities provided by the host."),hostContext:U1.describe("Rich context about the host environment.")}).passthrough();var PV={target:"draft-2020-12"};async function XY(Q,X){let W=Q["~standard"];if(W.jsonSchema)return W.jsonSchema[X](PV);throw Error(`Schema (vendor: ${W.vendor}) does not implement Standard JSON Schema (~standard.jsonSchema). Use a library that does (zod v4, ArkType, Valibot) or wrap your schema accordingly.`)}async function L1(Q,X,W=""){let Y=await Q["~standard"].validate(X);if(Y.issues){let G=Y.issues.map((J)=>{let K=J.path?.map((H)=>typeof H==="object"?H.key:H).join(".");return K?`${K}: ${J.message}`:J.message}).join("; ");throw Error(W+G)}return Y.value}function LV(){let Q=document.documentElement.getAttribute("data-theme");if(Q==="dark"||Q==="light")return Q;return document.documentElement.classList.contains("dark")?"dark":"light"}function IV(Q){let X=document.documentElement;X.setAttribute("data-theme",Q),X.style.colorScheme=Q}function wV(Q,X=document.documentElement){for(let[W,Y]of Object.entries(Q))if(Y!==void 0)X.style.setProperty(W,Y)}function TV(Q){if(document.getElementById("__mcp-host-fonts"))return;let W=document.createElement("style");W.id="__mcp-host-fonts",W.textContent=Q,document.head.appendChild(W)}function _V(Q,X){let W={...Q,...X};if(X.experimental!==void 0)W.experimental={...Q.experimental,...X.experimental};if(X.tools!==void 0)W.tools={...Q.tools,...X.tools};return W}class A2 extends W1{_appInfo;_appCapabilities;options;_hostCapabilities;_hostInfo;_hostContext;_viewStateSaves=0;_lastStoredViewStateSave=0;_registeredTools={};_webMcpMirrors=new Map;_webMcpCallCount=0;_webMcpWatched;_initializedSent=!1;_registeredEvents=new Set;_events=new rW;_methods=new Y1;setRequestHandler=(...Q)=>{let[X,...W]=G1("request",Q)??Q;this._methods.claim(X,"setRequestHandler"),super.setRequestHandler.call(this,X,...W)};setNotificationHandler=(...Q)=>{let[X,...W]=G1("notification",Q)??Q;this._methods.claim(X,"setNotificationHandler"),super.setNotificationHandler.call(this,X,...W)};removeRequestHandler=(Q)=>{this._methods.release(Q),super.removeRequestHandler(Q)};removeNotificationHandler=(Q)=>{this._methods.release(Q),super.removeNotificationHandler(Q)};replaceRequestHandler=(Q,...X)=>{this._methods.replace(Q),super.setRequestHandler.call(this,Q,...X)};_assertInitialized(Q){if(this._initializedSent)return;let X=`[ext-apps] App.${Q}() called before connect() completed the ui/initialize handshake. Await app.connect() before calling this method, or move data loading to an ontoolresult handler.`;if(this.options?.strict)throw Error(X);console.warn(`${X}. This will throw in a future release.`)}eventSchemas={toolinput:F1,toolinputpartial:q1,toolresult:$1,toolcancelled:M1,hostcontextchanged:E1};static ONE_SHOT_EVENTS=new Set(["toolinput","toolinputpartial","toolresult","toolcancelled"]);_everHadListener=new Set;_assertHandlerTiming(Q){if(!A2.ONE_SHOT_EVENTS.has(Q)||this._everHadListener.has(Q))return;if(this._everHadListener.add(Q),!this._initializedSent)return;let X=`[ext-apps] "${String(Q)}" handler registered after connect() completed the ui/initialize handshake. The host may have already sent this notification. Register handlers before calling app.connect().`;if(this.options?.strict)throw Error(X);console.warn(X)}setEventHandler(Q,X){if(X)this._assertHandlerTiming(Q);this._ensureEventSlot(Q),this._events.setHandler(Q,X)}addEventListener(Q,X){this._assertHandlerTiming(Q),this._ensureEventSlot(Q),this._events.addEventListener(Q,X)}removeEventListener(Q,X){this._events.removeEventListener(Q,X)}_ensureEventSlot(Q){if(this._registeredEvents.has(Q))return;let X=this.eventSchemas[Q];if(!X)throw Error(`Unknown event: ${String(Q)}`);this.setNotificationHandler(X.shape.method.value,{params:X.shape.params},(W)=>{let Y=W;if(Q==="hostcontextchanged")this._hostContext={...this._hostContext,...Y};this._events.dispatch(Q,Y)}),this._registeredEvents.add(Q)}getEventHandler(Q){return this._events.getHandler(Q)}warnIfRequestHandlerReplaced(Q,X,W){if(X&&W)console.warn(`[MCP Apps] ${Q} handler replaced. Previous handler will no longer be called.`)}constructor(Q,X={},W={autoResize:!0}){super(W);this._appInfo=Q;this._appCapabilities=X;this.options=W;if(this._methods.replace("notifications/cancelled"),this._methods.replace("notifications/progress"),!W.allowUnsafeEval)K0({jitless:!0});this.replaceRequestHandler("ping",(Y)=>{return console.log("Received ping:",Y.params),{}}),this.setEventHandler("hostcontextchanged",void 0)}buildContext(Q){return Q}registerAppCapabilities(Q){if(this.transport)throw Error("Cannot register capabilities after transport is established");this._appCapabilities=_V(this._appCapabilities,Q)}registerTool(Q,X,W){if(this._registeredTools[Q])throw Error(`Tool ${Q} is already registered`);let Y=this,G=()=>{if(Y._initializedSent&&Y._appCapabilities.tools?.listChanged)Y.sendToolListChanged();Y.syncWebMcpMirror(Q)},J=X.inputSchema!==void 0,K={title:X.title,description:X.description,inputSchema:X.inputSchema,outputSchema:X.outputSchema,annotations:X.annotations,_meta:X._meta,enabled:!0,enable(){this.enabled=!0,G()},disable(){this.enabled=!1,G()},update(H){Object.assign(this,H),G()},remove(){if(Y._registeredTools[Q]!==K)return;delete Y._registeredTools[Q],G()},handler:async(H,D)=>{if(!K.enabled)throw Error(`Tool ${Q} is disabled`);let F;if(J){let q=K.inputSchema,O=q?await L1(q,H??{},`Invalid input for tool ${Q}: `):H??{};F=await W(O,D)}else F=await W(D);if(K.outputSchema&&!F.isError)F.structuredContent=await L1(K.outputSchema,F.structuredContent,`Invalid output for tool ${Q}: `);return F}};if(this._registeredTools[Q]=K,!this._appCapabilities.tools&&!this.transport)this.registerAppCapabilities({tools:{listChanged:!0}});return this.ensureToolHandlersInitialized(),G(),K}_toolHandlersInitialized=!1;ensureToolHandlersInitialized(){if(this._toolHandlersInitialized)return;this._toolHandlersInitialized=!0,this.oncalltool=async(Q,X)=>{let W=this._registeredTools[Q.name];if(W)return W.handler(Q.arguments,X);let Y=await this.callWebMcpBridgedTool(Q,X.mcpReq.signal);if(Y)return Y;throw Error(`Tool ${Q.name} not found`)},this.onlisttools=async(Q,X)=>{let W=await Promise.all(Object.entries(this._registeredTools).filter(([Y,G])=>G.enabled).map(async([Y,G])=>{let J={name:Y,title:G.title,description:G.description,inputSchema:G.inputSchema?await XY(G.inputSchema,"input"):{type:"object",properties:{}}};if(G.outputSchema)J.outputSchema=await XY(G.outputSchema,"output");if(G.annotations)J.annotations=G.annotations;if(G._meta)J._meta=G._meta;return J}));return W.push(...await this.listWebMcpBridgedTools()),{tools:W}}}async listWebMcpBridgedTools(){if(this.options?.webMcpBridge===!1)return[];let Q=FX();if(!Q)return[];try{return(await sW(Q)).flatMap((X)=>{let W=aW(X);return W&&!this._registeredTools[W.name]?[W]:[]})}catch{return[]}}async callWebMcpBridgedTool(Q,X){if(this.options?.webMcpBridge===!1)return;if(this._registeredTools[Q.name])return;let W=FX();if(!W)return;let Y,G;try{if(Y=await sW(W),G=Y.find((J)=>{try{return J.name===Q.name}catch{return!1}}),!G||!aW(G))return}catch{return}try{let J=J2(await W.executeTool(G,B2(Y,Q.arguments??{}),{signal:X}));return{content:[],structuredContent:K1(J)?J:{result:J}}}catch(J){return{content:[{type:"text",text:K2(J)}],isError:!0}}}syncWebMcpMirror(Q){if(this._webMcpMirrors.get(Q)?.abort(),this._webMcpMirrors.delete(Q),this.options?.webMcpBridge===!1)return;let X=this._registeredTools[Q];if(!X?.enabled)return;let W=W2();if(!W)return;let Y=new AbortController;this._webMcpMirrors.set(Q,Y),this.mirrorToWebMcp(Q,X,W,Y.signal)}async mirrorToWebMcp(Q,X,W,Y){try{let G=X.inputSchema?await XY(X.inputSchema,"input"):void 0;if(Y.aborted)return;await W.registerTool({name:Q,title:X.title,description:X.description||X.title||Q,inputSchema:G,annotations:X.annotations?.readOnlyHint===void 0?void 0:{readOnlyHint:X.annotations.readOnlyHint},execute:async(J,K)=>{let H=await X.handler(J,this.buildWebMcpContext(K.signal));if(H.isError)throw Error(Y2(H));return H.structuredContent??{content:H.content}}},{signal:Y})}catch(G){if(!Y.aborted)console.warn(`[MCP Apps] Tool "${Q}" could not be mirrored into document.modelContext:`,G)}}buildWebMcpContext(Q){return{mcpReq:{id:`webmcp-${++this._webMcpCallCount}`,method:"tools/call",signal:Q,requestState:()=>{return},send:(...X)=>this.request(...X),notify:(X)=>this.notification(X)}}}watchWebMcpToolChanges(){if(this.options?.webMcpBridge===!1)return;let Q=FX();if(!Q||Q===this._webMcpWatched?.consumer)return;let X=()=>{if(this.transport&&this._initializedSent&&this._appCapabilities.tools?.listChanged)this.sendToolListChanged()};this.unwatchWebMcpToolChanges();try{Q.addEventListener("toolchange",X),this._webMcpWatched={consumer:Q,listener:X}}catch{this._webMcpWatched=void 0}}unwatchWebMcpToolChanges(){try{this._webMcpWatched?.consumer.removeEventListener("toolchange",this._webMcpWatched.listener)}catch{}this._webMcpWatched=void 0}_onclose(){this.unwatchWebMcpToolChanges();for(let Q of this._webMcpMirrors.values())Q.abort();this._webMcpMirrors.clear(),super._onclose()}async sendToolListChanged(Q={}){this._assertInitialized("sendToolListChanged"),await this.notification({method:"notifications/tools/list_changed",params:Q})}getHostCapabilities(){return this._hostCapabilities}getHostVersion(){return this._hostInfo}getHostContext(){return this._hostContext}get ontoolinput(){return this.getEventHandler("toolinput")}set ontoolinput(Q){this.setEventHandler("toolinput",Q)}get ontoolinputpartial(){return this.getEventHandler("toolinputpartial")}set ontoolinputpartial(Q){this.setEventHandler("toolinputpartial",Q)}get ontoolresult(){return this.getEventHandler("toolresult")}set ontoolresult(Q){this.setEventHandler("toolresult",Q)}get ontoolcancelled(){return this.getEventHandler("toolcancelled")}set ontoolcancelled(Q){this.setEventHandler("toolcancelled",Q)}get onhostcontextchanged(){return this.getEventHandler("hostcontextchanged")}set onhostcontextchanged(Q){this.setEventHandler("hostcontextchanged",Q)}_onteardown;get onteardown(){return this._onteardown}set onteardown(Q){this.warnIfRequestHandlerReplaced("onteardown",this._onteardown,Q),this._onteardown=Q,this.replaceRequestHandler("ui/resource-teardown",{params:O1.shape.params,result:Z1},(X,W)=>{if(!this._onteardown)throw Error("No onteardown handler set");return this._onteardown(X,W)})}_oncalltool;get oncalltool(){return this._oncalltool}set oncalltool(Q){this.warnIfRequestHandlerReplaced("oncalltool",this._oncalltool,Q),this._oncalltool=Q,this.replaceRequestHandler("tools/call",(X,W)=>{if(!this._oncalltool)throw Error("No oncalltool handler set");return this._oncalltool(X.params,W)})}_onlisttools;get onlisttools(){return this._onlisttools}set onlisttools(Q){this.warnIfRequestHandlerReplaced("onlisttools",this._onlisttools,Q),this._onlisttools=Q,this.replaceRequestHandler("tools/list",(X,W)=>{if(!this._onlisttools)throw Error("No onlisttools handler set");return this._onlisttools(X.params,W)})}assertCapabilityForMethod(Q){switch(Q){case"sampling/createMessage":if(!this._hostCapabilities?.sampling)throw Error(`Host does not support sampling (required for ${Q})`);break}}assertRequestHandlerCapability(Q){switch(Q){case"tools/call":case"tools/list":if(!this._appCapabilities.tools)throw Error(`Client does not support tool capability (required for ${Q})`);return;default:return}}assertNotificationCapability(Q){}async callServerTool(Q,X){if(this._assertInitialized("callServerTool"),typeof Q==="string")throw Error(`callServerTool() expects an object as its first argument, but received a string ("${Q}"). Did you mean: callServerTool({ name: "${Q}", arguments: { ... } })?`);return await this.request({method:"tools/call",params:Q},{onprogress:()=>{},resetTimeoutOnProgress:!0,...X})}async readServerResource(Q,X){return this._assertInitialized("readServerResource"),await this.request({method:"resources/read",params:Q},X)}async listServerResources(Q,X){return this._assertInitialized("listServerResources"),await this.request({method:"resources/list",params:Q},X)}async createSamplingMessage(Q,X){return this._assertInitialized("createSamplingMessage"),await this.request({method:"sampling/createMessage",params:Q},X)}sendMessage(Q,X){return this._assertInitialized("sendMessage"),this.request({method:"ui/message",params:Q},V1,X)}sendLog(Q){return this.notification({method:"notifications/message",params:Q})}updateModelContext(Q,X){return this._assertInitialized("updateModelContext"),this.request({method:"ui/update-model-context",params:Q},q4,X)}async setViewState(Q,X){if(this._assertInitialized("setViewState"),!this._hostCapabilities?.viewState)throw Error("Host does not support saving view state (required for ui/set-view-state)");if(this._hostCapabilities.viewState.readOnly)throw Error("View state is read-only");let W=++this._viewStateSaves,Y=JSON.parse(JSON.stringify(Q)),G=await this.request({method:"ui/set-view-state",params:{state:Y}},A1,X);if(W<this._lastStoredViewStateSave)return G;return this._lastStoredViewStateSave=W,this._hostContext={...this._hostContext,viewState:Y},G}openLink(Q,X){return this._assertInitialized("openLink"),this.request({method:"ui/open-link",params:Q},N1,X)}sendOpenLink=this.openLink;downloadFile(Q,X){return this._assertInitialized("downloadFile"),this.request({method:"ui/download-file",params:Q},D1,X)}requestTeardown(Q={}){return this.notification({method:"ui/notifications/request-teardown",params:Q})}requestDisplayMode(Q,X){return this._assertInitialized("requestDisplayMode"),this.request({method:"ui/request-display-mode",params:Q},z1,X)}sendSizeChanged(Q){return this.notification({method:"ui/notifications/size-changed",params:Q})}setupSizeChangedNotifications(){let Q=!1,X=0,W=0,Y=()=>{if(Q)return;Q=!0,requestAnimationFrame(()=>{Q=!1;let J=document.documentElement,K=J.style.height;J.style.height="max-content";let H=Math.ceil(J.getBoundingClientRect().height);J.style.height=K;let D=Math.ceil(window.innerWidth);if(D!==X||H!==W)X=D,W=H,this.sendSizeChanged({width:D,height:H})})};Y();let G=new ResizeObserver(Y);return G.observe(document.documentElement),G.observe(document.body),()=>G.disconnect()}async connect(Q=new tW(window.parent,window.parent),X){if(this.transport)throw Error("App is already connected. Call close() before connecting again.");if(this._initializedSent=!1,this.options?.webMcpBridge!==!1&&(this._toolHandlersInitialized||!(this.oncalltool||this.onlisttools))){let W=FX();if((W?await sW(W).catch(()=>[]):[]).some((G)=>aW(G))){if(!this._appCapabilities.tools)this.registerAppCapabilities({tools:{listChanged:!0}});this.ensureToolHandlersInitialized()}}try{await super.connect(Q);let W=await this.request({method:"ui/initialize",params:{appCapabilities:this._appCapabilities,appInfo:this._appInfo,protocolVersion:J1}},P1,X);if(W===void 0)throw Error(`Server sent invalid initialize result: ${W}`);this._hostCapabilities=W.hostCapabilities,this._hostInfo=W.hostInfo,this._hostContext=W.hostContext,await this.notification({method:"ui/notifications/initialized"}),this._initializedSent=!0,this.watchWebMcpToolChanges();for(let Y of Object.keys(this._registeredTools))this.syncWebMcpMirror(Y);if(this.options?.autoResize)this.setupSizeChangedNotifications()}catch(W){throw this.close(),W}}}
 const McpAppClass = A2;
+
+/**
+ * AmpTailor Studio — Universal 1 MΩ Guitar Bench Check Stage Controller
+ *
+ * Shared dependency-free frontend controller mounted inside the right-hand 50%
+ * Workbench Stage of both `sidecars/studio/index.html` and `mcp/app.html`.
+ */
+
+(function () {
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function dbToMeterPct(db) {
+    if (typeof db !== 'number' || !Number.isFinite(db)) return 1.5;
+    // Map -112 dBFS .. -4 dBFS -> 1.5% .. 100%
+    const norm = ((db + 112) / 108) * 100;
+    return Math.max(1.5, Math.min(100, norm));
+  }
+
+  function formatScorecardForChat(sc) {
+    const lines = [];
+    lines.push(
+      `Here is my measured **1 MΩ Guitar Bench Check Scorecard** for **${sc.guitarName || 'my guitar'}** (\`${Number(sc.scaleLengthInches || 24.75).toFixed(2)}"\` scale, \`${sc.detectedTuning || 'Standard'}\`, \`${sc.detectedStringSet || 'detected set'}\` — **${sc.healthyCount} Healthy**, **${sc.attentionCount} Attention**, **${sc.inconclusiveCount} Inconclusive**):`
+    );
+    lines.push('');
+    for (const grp of [
+      'Neck & Wood Resonance',
+      'Electronics & Contact Health',
+      'Strings, Nut & Setup',
+    ]) {
+      lines.push(`### ${grp}`);
+      for (const m of sc.metrics || []) {
+        if (m.group !== grp) continue;
+        lines.push(`- **${m.number}. ${m.title}:** \`${m.measuredValue}\` (*${m.status}*)`);
+      }
+      lines.push('');
+    }
+    if (sc.markdownPath) {
+      lines.push(`*(Full local report saved in \`${sc.markdownPath}\`.)*`);
+      lines.push('');
+    }
+    lines.push(
+      'Walk me through what stands out on this guitar—any setup tweaks worth doing, and how we should tailor my amp/modeler input and EQ around these measurements.'
+    );
+    return lines.join('\n');
+  }
+
+  function createGuitarBenchStage({
+    stageFrameEl,
+    plaqueEl,
+    rootEl,
+    launchBtnEl,
+    callBenchApi,
+    onSendScorecardToChat,
+    showToast,
+  }) {
+    const st = {
+      open: false,
+      view: 'setup', // 'setup' | 'running' | 'scorecard'
+      loading: false,
+      scoring: false,
+
+      // Hardware & setup config
+      devices: [],
+      selectedDeviceId: '',
+      selectedChannel: 1,
+      controlStyle: 'les_paul', // 'les_paul' | 'standard'
+      scaleMode: '24.75', // '24.75' | '25.5' | 'custom'
+      customScaleInches: '25.00',
+      guitarName: '',
+      voiceTalkback: true,
+
+      // Steps & active session state
+      steps: [],
+      recentRuns: [],
+      runId: '',
+      stepIdx: 0,
+      attempt: 1,
+      paused: false,
+      completedStepsCount: 0,
+
+      // Live step execution state
+      execPhase: 'idle', // 'speaking' | 'countdown' | 'capturing' | 'passed' | 'retry_wait' | 'paused' | 'error'
+      countdownSec: 0,
+      retryCountdownSec: 0,
+      liveTriggered: false,
+      liveRmsDb: -118.0,
+      livePeakDb: -118.0,
+      liveElapsedSec: 0,
+      liveTargetSec: 0,
+      lastResult: null,
+      errorText: '',
+
+      // Scorecard state
+      scorecard: null,
+      expandedMetrics: { 1: true },
+      expandAll: false,
+    };
+
+    let statusPollTimer = 0;
+    let countdownTimer = 0;
+    let seqToken = 0; // Cancels stale async step sequences on pause/skip/redo
+
+    function notify(msg) {
+      if (typeof showToast === 'function') showToast(msg);
+    }
+
+    function clearTimers() {
+      if (statusPollTimer) {
+        clearInterval(statusPollTimer);
+        statusPollTimer = 0;
+      }
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = 0;
+      }
+    }
+
+    function getEffectiveScaleInches() {
+      if (st.scaleMode === '24.75') return 24.75;
+      if (st.scaleMode === '25.5') return 25.5;
+      const parsed = parseFloat(st.customScaleInches);
+      return Number.isFinite(parsed) && parsed >= 18 && parsed <= 32 ? parsed : 25.0;
+    }
+
+    function getSelectedDevice() {
+      return (
+        st.devices.find((d) => String(d.id) === String(st.selectedDeviceId)) ||
+        st.devices[0] ||
+        null
+      );
+    }
+
+    function currentStepSpec() {
+      return st.steps[st.stepIdx] || null;
+    }
+
+    async function bootstrapDevices({ silent = false } = {}) {
+      st.loading = true;
+      render();
+      try {
+        const data = await callBenchApi('bootstrap', {});
+        if (!data || data.ok === false) {
+          throw new Error(data?.error || 'Could not load CoreAudio devices');
+        }
+        st.devices = Array.isArray(data.devices) ? data.devices : [];
+        st.steps = Array.isArray(data.steps) ? data.steps : st.steps;
+        st.recentRuns = Array.isArray(data.recentRuns) ? data.recentRuns : [];
+
+        if (!st.selectedDeviceId || !st.devices.some((d) => String(d.id) === String(st.selectedDeviceId))) {
+          const defDev =
+            st.devices.find((d) => d.id === data.defaultDeviceId) || st.devices[0] || null;
+          st.selectedDeviceId = defDev ? String(defDev.id) : '';
+          st.selectedChannel = defDev ? defDev.suggestedChannel || 1 : 1;
+        } else {
+          const curDev = getSelectedDevice();
+          if (curDev && st.selectedChannel > curDev.inputChannels) {
+            st.selectedChannel = curDev.suggestedChannel || 1;
+          }
+        }
+        if (!silent) {
+          // Ready
+        }
+      } catch (err) {
+        if (!silent) notify(`Bench audio check: ${err.message}`);
+      } finally {
+        st.loading = false;
+        render();
+      }
+    }
+
+    function openBench({ initialView = '' } = {}) {
+      st.open = true;
+      if (initialView) st.view = initialView;
+      stageFrameEl.classList.add('stage-frame--bench');
+      plaqueEl.classList.add('hidden');
+      rootEl.classList.remove('hidden');
+      bootstrapDevices({ silent: true });
+    }
+
+    async function closeBenchToOverview() {
+      seqToken++;
+      clearTimers();
+      if (st.execPhase === 'capturing' || st.execPhase === 'speaking') {
+        try {
+          await callBenchApi('capture_cancel', {});
+        } catch {}
+      }
+      st.open = false;
+      stageFrameEl.classList.remove('stage-frame--bench');
+      rootEl.classList.add('hidden');
+      plaqueEl.classList.remove('hidden');
+    }
+
+    // -----------------------------------------------------------------------
+    // Guided Step Execution & Best-of-3 Retry Engine
+    // -----------------------------------------------------------------------
+
+    async function startNewBenchRun() {
+      if (!st.steps.length) {
+        await bootstrapDevices({ silent: false });
+      }
+      if (!st.devices.length) {
+        notify('No CoreAudio input device detected.');
+        return;
+      }
+      st.loading = true;
+      render();
+      try {
+        const res = await callBenchApi('create_session', {
+          guitarName: st.guitarName.trim() || 'Studio Bench Guitar',
+          controlStyle: st.controlStyle,
+          scaleLengthInches: getEffectiveScaleInches(),
+        });
+        if (!res || res.ok === false || !res.runId) {
+          throw new Error(res?.error || 'Could not create bench session');
+        }
+        st.runId = res.runId;
+        st.stepIdx = 0;
+        st.attempt = 1;
+        st.completedStepsCount = 0;
+        st.paused = false;
+        st.lastResult = null;
+        st.errorText = '';
+        st.view = 'running';
+        st.loading = false;
+        render();
+        runCurrentStepAttempt({ isRetry: false });
+      } catch (err) {
+        st.loading = false;
+        render();
+        notify(`Could not start bench check: ${err.message}`);
+      }
+    }
+
+    async function runCurrentStepAttempt({ isRetry = false } = {}) {
+      const myToken = ++seqToken;
+      clearTimers();
+
+      const spec = currentStepSpec();
+      if (!spec) {
+        await finishAndScoreSession();
+        return;
+      }
+
+      st.paused = false;
+      st.errorText = '';
+      if (!isRetry) {
+        st.lastResult = null;
+      }
+      st.liveTriggered = spec.triggerMode === 'fixed';
+      st.liveRmsDb = -118.0;
+      st.liveElapsedSec = 0;
+      st.liveTargetSec = spec.durationSec || 6.0;
+
+      // 1. Optional Voice Talkback before capture begins (on Try 1; retries already spoke the retryPrompt!)
+      if (!isRetry && st.voiceTalkback) {
+        st.execPhase = 'speaking';
+        render();
+        const promptText =
+          st.controlStyle === 'standard' ? spec.standardPrompt : spec.lesPaulPrompt;
+        try {
+          await callBenchApi('speak', {
+            text: `Step ${spec.order}. ${promptText}`,
+            rate: 166,
+          });
+        } catch {}
+        if (myToken !== seqToken || st.paused) return;
+      }
+
+      // 2. Fixed-window steps give a calm 3-2-1 visual (and optional voice) countdown
+      if (spec.triggerMode === 'fixed') {
+        st.execPhase = 'countdown';
+        st.countdownSec = 3;
+        render();
+
+        await new Promise((resolve) => {
+          countdownTimer = setInterval(() => {
+            if (myToken !== seqToken || st.paused) {
+              clearInterval(countdownTimer);
+              countdownTimer = 0;
+              resolve();
+              return;
+            }
+            st.countdownSec -= 1;
+            if (st.countdownSec <= 0) {
+              clearInterval(countdownTimer);
+              countdownTimer = 0;
+              resolve();
+            } else {
+              renderMeterAndBannerOnly();
+            }
+          }, 880);
+        });
+        if (myToken !== seqToken || st.paused) return;
+      }
+
+      // 3. Begin CoreAudio 48 kHz Float32 DI Capture + <150ms Physics Validation
+      st.execPhase = 'capturing';
+      st.lastResult = null;
+      render();
+
+      let captureId = '';
+      try {
+        const startRes = await callBenchApi('capture_start', {
+          runId: st.runId,
+          stepId: spec.id,
+          attempt: st.attempt,
+          deviceId: st.selectedDeviceId,
+          channel: st.selectedChannel,
+          controlStyle: st.controlStyle,
+          scaleLengthInches: getEffectiveScaleInches(),
+        });
+        if (!startRes || startRes.ok === false) {
+          throw new Error(startRes?.error || 'Failed to start CoreAudio capture');
+        }
+        captureId = startRes.captureId || '';
+      } catch (err) {
+        if (myToken !== seqToken) return;
+        st.execPhase = 'error';
+        st.errorText = err.message;
+        render();
+        return;
+      }
+
+      // 4. Poll live RMS dBFS telemetry every 140ms until validator completes
+      statusPollTimer = setInterval(async () => {
+        if (myToken !== seqToken || st.paused) {
+          clearTimers();
+          return;
+        }
+        try {
+          const poll = await callBenchApi('capture_status', {});
+          if (myToken !== seqToken || st.paused) return;
+          const cap = poll?.capture;
+          if (!cap || (captureId && cap.captureId && cap.captureId !== captureId)) return;
+
+          if (typeof cap.rmsDb === 'number') st.liveRmsDb = cap.rmsDb;
+          if (typeof cap.peakDb === 'number') st.livePeakDb = cap.peakDb;
+          st.liveTriggered = Boolean(cap.triggered);
+          st.liveElapsedSec = cap.elapsedSec || 0;
+          st.liveTargetSec = cap.targetSec || spec.durationSec || 6.0;
+
+          if (cap.running) {
+            renderMeterAndBannerOnly();
+            return;
+          }
+
+          clearTimers();
+
+          if (cap.phase === 'cancelled') {
+            st.execPhase = 'paused';
+            render();
+            return;
+          }
+
+          if (cap.phase === 'error' || !cap.result) {
+            st.execPhase = 'error';
+            st.errorText = cap.error || 'Audio capture encountered an error.';
+            render();
+            return;
+          }
+
+          await handleStepValidationVerdict(cap.result, myToken);
+        } catch (err) {
+          console.error('Bench telemetry poll error:', err);
+        }
+      }, 140);
+    }
+
+    async function handleStepValidationVerdict(result, myToken) {
+      if (myToken !== seqToken) return;
+      st.lastResult = result;
+      st.completedStepsCount = Math.max(st.completedStepsCount, st.stepIdx + 1);
+
+      if (result.valid) {
+        st.execPhase = 'passed';
+        render();
+        if (st.voiceTalkback) {
+          callBenchApi('speak', { text: 'Captured.', rate: 178 }).catch(() => {});
+        }
+        setTimeout(() => {
+          if (myToken !== seqToken || st.paused) return;
+          advanceToNextStep();
+        }, 1450);
+        return;
+      }
+
+      // Failed validation: Best-of-3 Retry Engine (up to 3 total attempts = initial + 2 retries)
+      if (st.attempt < 3) {
+        const nextTry = st.attempt + 1;
+        st.execPhase = 'retry_wait';
+        st.retryCountdownSec = 3;
+        render();
+
+        if (st.voiceTalkback && result.retryPrompt) {
+          try {
+            await callBenchApi('speak', {
+              text: result.retryPrompt,
+              rate: 166,
+            });
+          } catch {}
+          if (myToken !== seqToken || st.paused) return;
+        }
+
+        // Wait 3 seconds for the player to adjust knob/hand position, then launch Try nextTry
+        countdownTimer = setInterval(() => {
+          if (myToken !== seqToken || st.paused) {
+            clearInterval(countdownTimer);
+            countdownTimer = 0;
+            return;
+          }
+          st.retryCountdownSec -= 1;
+          if (st.retryCountdownSec <= 0) {
+            clearInterval(countdownTimer);
+            countdownTimer = 0;
+            st.attempt = nextTry;
+            runCurrentStepAttempt({ isRetry: true });
+          } else {
+            renderMeterAndBannerOnly();
+          }
+        }, 1000);
+      } else {
+        // Exhausted 3 attempts: advance and let Best-of-3 scorer merge any clean notes or quarantine
+        st.execPhase = 'retry_exhausted';
+        render();
+        if (st.voiceTalkback) {
+          callBenchApi('speak', {
+            text: 'Three tries recorded. Moving to the next step.',
+            rate: 170,
+          }).catch(() => {});
+        }
+        setTimeout(() => {
+          if (myToken !== seqToken || st.paused) return;
+          advanceToNextStep();
+        }, 2100);
+      }
+    }
+
+    function advanceToNextStep() {
+      seqToken++;
+      clearTimers();
+      if (st.stepIdx + 1 < st.steps.length) {
+        st.stepIdx += 1;
+        st.attempt = 1;
+        st.lastResult = null;
+        runCurrentStepAttempt({ isRetry: false });
+      } else {
+        finishAndScoreSession();
+      }
+    }
+
+    async function pauseOrResumeStep() {
+      if (!st.paused) {
+        seqToken++;
+        clearTimers();
+        st.paused = true;
+        st.execPhase = 'paused';
+        render();
+        try {
+          await callBenchApi('capture_cancel', {});
+        } catch {}
+      } else {
+        st.paused = false;
+        runCurrentStepAttempt({ isRetry: st.attempt > 1 && Boolean(st.lastResult) });
+      }
+    }
+
+    async function redoCurrentStep() {
+      seqToken++;
+      clearTimers();
+      try {
+        await callBenchApi('capture_cancel', {});
+      } catch {}
+      st.attempt = 1;
+      st.lastResult = null;
+      st.paused = false;
+      runCurrentStepAttempt({ isRetry: false });
+    }
+
+    async function skipCurrentStep() {
+      seqToken++;
+      clearTimers();
+      try {
+        await callBenchApi('capture_cancel', {});
+      } catch {}
+      advanceToNextStep();
+    }
+
+    async function goPrevStep() {
+      if (st.stepIdx <= 0) return;
+      seqToken++;
+      clearTimers();
+      try {
+        await callBenchApi('capture_cancel', {});
+      } catch {}
+      st.stepIdx -= 1;
+      st.attempt = 1;
+      st.lastResult = null;
+      st.paused = false;
+      runCurrentStepAttempt({ isRetry: false });
+    }
+
+    async function finishAndScoreSession() {
+      seqToken++;
+      clearTimers();
+      try {
+        await callBenchApi('capture_cancel', {});
+      } catch {}
+      if (!st.runId) return;
+
+      st.scoring = true;
+      render();
+      try {
+        const res = await callBenchApi('score', {
+          runId: st.runId,
+          guitarName: st.guitarName.trim() || 'Studio Bench Guitar',
+          controlStyle: st.controlStyle,
+          scaleLengthInches: getEffectiveScaleInches(),
+        });
+        if (!res || res.ok === false || !res.scorecard) {
+          throw new Error(res?.error || 'Could not score bench session');
+        }
+        st.scorecard = res.scorecard;
+        if (Array.isArray(res.recentRuns)) st.recentRuns = res.recentRuns;
+        autoExpandAttentionMetrics(st.scorecard);
+        st.view = 'scorecard';
+      } catch (err) {
+        notify(`Scoring failed: ${err.message}`);
+      } finally {
+        st.scoring = false;
+        render();
+      }
+    }
+
+    async function loadSavedScorecard(runId) {
+      if (!runId) return;
+      st.loading = true;
+      render();
+      try {
+        const res = await callBenchApi('load', { runId });
+        if (!res || res.ok === false || !res.scorecard) {
+          throw new Error(res?.error || 'Could not load scorecard');
+        }
+        st.scorecard = res.scorecard;
+        autoExpandAttentionMetrics(st.scorecard);
+        st.view = 'scorecard';
+      } catch (err) {
+        notify(`Load failed: ${err.message}`);
+      } finally {
+        st.loading = false;
+        render();
+      }
+    }
+
+    function autoExpandAttentionMetrics(sc) {
+      const next = { 1: true };
+      for (const m of sc?.metrics || []) {
+        if (m.status === 'Attention') next[m.number] = true;
+      }
+      st.expandedMetrics = next;
+      st.expandAll = false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Fast Partial Meter Updater (Zero DOM thrash at 7 Hz)
+    // -----------------------------------------------------------------------
+
+    function buildPhaseStatusLabel(spec) {
+      if (st.scoring) return 'Computing Best-of-3 12-Metric Scorecard…';
+      if (st.paused || st.execPhase === 'paused') return 'Paused — click Resume when ready';
+      if (st.execPhase === 'speaking') return 'Speaking step guidance…';
+      if (st.execPhase === 'countdown') return `Get ready — recording in ${st.countdownSec}…`;
+      if (st.execPhase === 'capturing') {
+        if (spec?.triggerMode === 'onset' && !st.liveTriggered) {
+          return 'Waiting for your first pluck…';
+        }
+        return `Recording 48 kHz Float32 DI • ${st.liveElapsedSec.toFixed(1)}s / ${st.liveTargetSec.toFixed(1)}s`;
+      }
+      if (st.execPhase === 'passed') return 'Physics check passed (< 150 ms)';
+      if (st.execPhase === 'retry_wait') {
+        return `Adjust controls — Attempt ${st.attempt + 1} of 3 starts in ${st.retryCountdownSec}s…`;
+      }
+      if (st.execPhase === 'retry_exhausted') return '3 attempts logged — advancing…';
+      if (st.execPhase === 'error') return 'Audio capture error';
+      return 'Ready';
+    }
+
+    function renderMeterAndBannerOnly() {
+      const spec = currentStepSpec();
+      const phaseEl = rootEl.querySelector('#bench-phase-lbl');
+      const dbEl = rootEl.querySelector('#bench-db-lbl');
+      const vuEl = rootEl.querySelector('#bench-vu-fill');
+      const tmEl = rootEl.querySelector('#bench-timer-fill');
+      const retryCdEl = rootEl.querySelector('#bench-retry-cd');
+
+      if (phaseEl) phaseEl.textContent = buildPhaseStatusLabel(spec);
+      if (dbEl) {
+        dbEl.textContent =
+          st.liveRmsDb <= -115 ? 'Floor < -115 dBFS' : `${st.liveRmsDb.toFixed(1)} dBFS`;
+      }
+      if (vuEl) vuEl.style.width = `${dbToMeterPct(st.liveRmsDb).toFixed(1)}%`;
+      if (tmEl) {
+        const pct =
+          st.liveTargetSec > 0
+            ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
+            : 0;
+        tmEl.style.width = `${pct.toFixed(1)}%`;
+      }
+      if (retryCdEl) {
+        retryCdEl.textContent = `Try ${st.attempt + 1} in ${st.retryCountdownSec}s`;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Full Stage Views Renderer
+    // -----------------------------------------------------------------------
+
+    function renderSetupView() {
+      const curDev = getSelectedDevice();
+      const maxCh = curDev ? Math.max(1, curDev.inputChannels || 1) : 2;
+      const chOptions = [];
+      for (let ch = 1; ch <= maxCh; ch++) {
+        const isSug = curDev && ch === curDev.suggestedChannel;
+        const lbl = isSug
+          ? curDev.suggestedChannelLabel || `Channel ${ch} (Suggested DI)`
+          : `Channel ${ch}`;
+        chOptions.push(
+          `<option value="${ch}" ${ch === st.selectedChannel ? 'selected' : ''}>${esc(lbl)}</option>`
+        );
+      }
+
+      const devOptions = st.devices.length
+        ? st.devices
+            .map(
+              (d) =>
+                `<option value="${esc(d.id)}" ${String(d.id) === String(st.selectedDeviceId) ? 'selected' : ''}>${esc(d.name)} (${Math.round((d.sampleRate || 48000) / 1000)} kHz • ${d.inputChannels} in)</option>`
+            )
+            .join('')
+        : `<option value="">${st.loading ? 'Scanning CoreAudio…' : 'No input interfaces found'}</option>`;
+
+      const builtInWarn =
+        curDev && curDev.isBuiltInMic
+          ? `<div class="bench-warn-note">Selected device looks like a built-in/virtual microphone. Connect a <code>1 M&Omega;</code> guitar interface (USB-C pocket interface, studio DI, or modeler) for true electrical &amp; pickup measurements.</div>`
+          : '';
+
+      const recentHtml =
+        st.recentRuns.length > 0
+          ? `
+            <div class="bench-panel">
+              <div class="bench-label">
+                <span>Saved Bench Scorecards (Local Memory)</span>
+                <span>${st.recentRuns.length}</span>
+              </div>
+              <div class="bench-recent-list">
+                ${st.recentRuns
+                  .slice(0, 5)
+                  .map(
+                    (r) => `
+                    <button type="button" class="bench-recent-row" data-bench-act="load-run" data-run-id="${esc(r.runId)}">
+                      <div>
+                        <div class="bench-recent-row__title">${esc(r.guitarName)}</div>
+                        <div class="bench-recent-row__meta">${esc(r.detectedTuning || 'Bench Profile')}${r.detectedStringSet ? ' • ' + esc(r.detectedStringSet) : ''}</div>
+                      </div>
+                      <span class="bench-badge bench-badge--healthy">${r.healthyCount}/12 Healthy &rarr;</span>
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+          : '';
+
+      return `
+        <div class="bench-scroll">
+          <div class="bench-panel">
+            <div class="bench-field-grid">
+              <div class="bench-field">
+                <label class="bench-label" for="bench-dev-sel">
+                  <span>Audio Interface (CoreAudio)</span>
+                  <button type="button" class="mini-act-btn" data-bench-act="refresh-devices" title="Rescan CoreAudio devices">&#8635; Rescan</button>
+                </label>
+                <select id="bench-dev-sel" class="bench-select" ${st.loading ? 'disabled' : ''}>
+                  ${devOptions}
+                </select>
+              </div>
+
+              <div class="bench-field">
+                <label class="bench-label" for="bench-ch-sel">
+                  <span>1 M&Omega; DI Input Channel</span>
+                </label>
+                <select id="bench-ch-sel" class="bench-select" ${st.loading ? 'disabled' : ''}>
+                  ${chOptions.join('')}
+                </select>
+              </div>
+            </div>
+
+            ${builtInWarn}
+
+            <div class="bench-field">
+              <span class="bench-label">Control Labels</span>
+              <div class="bench-seg" role="group" aria-label="Guitar control layout">
+                <button type="button" class="bench-seg-btn ${st.controlStyle === 'les_paul' ? 'active' : ''}" data-bench-act="set-controls" data-val="les_paul">
+                  Les Paul (Rhythm / Treble &bull; 4 Knobs)
+                </button>
+                <button type="button" class="bench-seg-btn ${st.controlStyle === 'standard' ? 'active' : ''}" data-bench-act="set-controls" data-val="standard">
+                  Standard (Neck / Bridge)
+                </button>
+              </div>
+            </div>
+
+            <div class="bench-field-grid">
+              <div class="bench-field">
+                <span class="bench-label">Scale Length (String Gauge Physics)</span>
+                <div class="bench-seg" role="group" aria-label="Scale length">
+                  <button type="button" class="bench-seg-btn ${st.scaleMode === '24.75' ? 'active' : ''}" data-bench-act="set-scale" data-val="24.75">24.75&Prime;</button>
+                  <button type="button" class="bench-seg-btn ${st.scaleMode === '25.5' ? 'active' : ''}" data-bench-act="set-scale" data-val="25.5">25.5&Prime;</button>
+                  <button type="button" class="bench-seg-btn ${st.scaleMode === 'custom' ? 'active' : ''}" data-bench-act="set-scale" data-val="custom">Custom</button>
+                </div>
+                ${
+                  st.scaleMode === 'custom'
+                    ? `<input id="bench-custom-scale" type="number" step="0.05" min="20" max="30" class="bench-input" value="${esc(st.customScaleInches)}" placeholder="Inches (e.g. 25.0)" style="margin-top:4px;" />`
+                    : ''
+                }
+              </div>
+
+              <div class="bench-field">
+                <span class="bench-label">Voice Talkback</span>
+                <div class="bench-seg" role="group" aria-label="Voice talkback">
+                  <button type="button" class="bench-seg-btn ${st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="on">On (Spoken + Visual)</button>
+                  <button type="button" class="bench-seg-btn ${!st.voiceTalkback ? 'active' : ''}" data-bench-act="set-voice" data-val="off">Off (Visual Only)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="bench-field">
+              <label class="bench-label" for="bench-guitar-name">
+                <span>Guitar Name / Tag</span>
+                <span class="bench-subnote">Gitignored private memory/</span>
+              </label>
+              <input
+                id="bench-guitar-name"
+                type="text"
+                class="bench-input"
+                maxlength="80"
+                value="${esc(st.guitarName)}"
+                placeholder="e.g. Sunburst Single-Cut, '62 S-Style, Shop Floor Test #1…"
+                autocomplete="off"
+              />
+            </div>
+
+            <button
+              type="button"
+              class="brass-cta-btn"
+              data-bench-act="begin-run"
+              ${st.loading || !st.devices.length ? 'disabled' : ''}
+            >
+              <span>${st.loading ? 'Preparing Bench Engine…' : `Start Guided Bench Check (${st.steps.length || 17} Steps) \u2192`}</span>
+            </button>
+          </div>
+
+          ${recentHtml}
+        </div>
+      `;
+    }
+
+    function renderRunningView() {
+      const spec = currentStepSpec();
+      if (!spec) return '';
+      const total = st.steps.length || 17;
+      const progPct = (((st.stepIdx + (st.execPhase === 'passed' ? 1 : 0.25)) / total) * 100).toFixed(1);
+      const badge = st.controlStyle === 'standard' ? spec.standardBadge : spec.lesPaulBadge;
+      const prompt = st.controlStyle === 'standard' ? spec.standardPrompt : spec.lesPaulPrompt;
+      const isRetryPill = st.attempt > 1;
+
+      let bannerHtml = '';
+      if (st.execPhase === 'passed' && st.lastResult) {
+        bannerHtml = `
+          <div class="bench-banner bench-banner--pass">
+            <div class="bench-banner__hdr">
+              <span>&#10003; Step Validated</span>
+              <span>Quality ${Number(st.lastResult.qualityScore || 0).toFixed(0)}</span>
+            </div>
+            <div>${esc(st.lastResult.summaryText || 'Clean take captured.')}</div>
+          </div>
+        `;
+      } else if (
+        (st.execPhase === 'retry_wait' || st.execPhase === 'retry_exhausted') &&
+        st.lastResult &&
+        !st.lastResult.valid
+      ) {
+        const hdrLeft =
+          st.execPhase === 'retry_wait'
+            ? `Adjust &amp; Retry &bull; Best-of-3 Active`
+            : `3 Attempts Logged &bull; Advancing`;
+        const hdrRight =
+          st.execPhase === 'retry_wait'
+            ? `<span id="bench-retry-cd">Try ${st.attempt + 1} in ${st.retryCountdownSec}s</span>`
+            : `Try 3/3`;
+        bannerHtml = `
+          <div class="bench-banner bench-banner--retry">
+            <div class="bench-banner__hdr">
+              <span>&#9888; ${hdrLeft}</span>
+              ${hdrRight}
+            </div>
+            <div>${esc(st.lastResult.retryPrompt || st.lastResult.summaryText || 'Please retry this step.')}</div>
+          </div>
+        `;
+      } else if (st.execPhase === 'error' && st.errorText) {
+        bannerHtml = `
+          <div class="bench-banner bench-banner--retry">
+            <div class="bench-banner__hdr">
+              <span>Capture Issue</span>
+            </div>
+            <div>${esc(st.errorText)}</div>
+          </div>
+        `;
+      }
+
+      const timerPct =
+        st.liveTargetSec > 0
+          ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
+          : 0;
+
+      return `
+        <div class="bench-prog-hdr">
+          <div class="bench-prog-top">
+            <span class="bench-step-counter">Step ${spec.order} of ${total}</span>
+            <div class="bench-controls-group">
+              <span class="bench-attempt-pill ${isRetryPill ? 'bench-attempt-pill--retry' : ''}">
+                Attempt ${st.attempt} of 3
+              </span>
+              <button type="button" class="pill-action-btn" data-bench-act="toggle-voice-live">
+                Voice: ${st.voiceTalkback ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
+          <div class="bench-prog-track">
+            <div class="bench-prog-fill" style="width:${progPct}%;"></div>
+          </div>
+        </div>
+
+        <div class="bench-scroll">
+          <div class="bench-step-card">
+            <div class="bench-knob-badge">${esc(badge)}</div>
+            <h3 class="bench-step-title">${esc(spec.title)}</h3>
+            <p class="bench-step-prompt">${esc(prompt)}</p>
+
+            <div class="bench-meter-box">
+              <div class="bench-meter-head">
+                <span class="bench-phase-text">
+                  <span class="filament-dot ${st.execPhase === 'capturing' || st.execPhase === 'countdown' ? 'filament-dot--pulse' : 'filament-dot--pinned'}"></span>
+                  <span id="bench-phase-lbl">${esc(buildPhaseStatusLabel(spec))}</span>
+                </span>
+                <span id="bench-db-lbl" class="bench-db-readout">
+                  ${st.liveRmsDb <= -115 ? 'Floor < -115 dBFS' : `${st.liveRmsDb.toFixed(1)} dBFS`}
+                </span>
+              </div>
+              <div class="bench-vu-track">
+                <div id="bench-vu-fill" class="bench-vu-fill" style="width:${dbToMeterPct(st.liveRmsDb).toFixed(1)}%;"></div>
+              </div>
+              <div class="bench-timer-track">
+                <div id="bench-timer-fill" class="bench-timer-fill" style="width:${timerPct.toFixed(1)}%;"></div>
+              </div>
+            </div>
+
+            ${bannerHtml}
+
+            <div class="bench-controls-row">
+              <div class="bench-controls-group">
+                <button type="button" class="pill-action-btn" data-bench-act="prev-step" ${st.stepIdx === 0 || st.scoring ? 'disabled' : ''}>
+                  &larr; Prev
+                </button>
+                <button type="button" class="pill-action-btn ${st.paused ? 'pill-action-btn--gold' : ''}" data-bench-act="pause-resume" ${st.scoring ? 'disabled' : ''}>
+                  ${st.paused ? 'Resume' : 'Pause'}
+                </button>
+                <button type="button" class="pill-action-btn" data-bench-act="redo-step" ${st.scoring ? 'disabled' : ''}>
+                  Re-do Step
+                </button>
+                <button type="button" class="pill-action-btn" data-bench-act="skip-step" ${st.scoring ? 'disabled' : ''}>
+                  Skip &rarr;
+                </button>
+              </div>
+              ${
+                st.completedStepsCount > 0
+                  ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="score-now" ${st.scoring ? 'disabled' : ''}>
+                      ${st.scoring ? 'Scoring…' : 'Score Now'}
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderScorecardView() {
+      const sc = st.scorecard;
+      if (!sc) return '';
+
+      const groups = [
+        'Neck & Wood Resonance',
+        'Electronics & Contact Health',
+        'Strings, Nut & Setup',
+      ];
+
+      const groupsHtml = groups
+        .map((grp) => {
+          const items = (sc.metrics || []).filter((m) => m.group === grp);
+          if (!items.length) return '';
+          const cards = items
+            .map((m) => {
+              const statusKey = String(m.status || 'Inconclusive').toLowerCase();
+              const badgeCls =
+                statusKey === 'healthy'
+                  ? 'bench-badge--healthy'
+                  : statusKey === 'attention'
+                    ? 'bench-badge--attention'
+                    : 'bench-badge--inconclusive';
+              const pinCls =
+                statusKey === 'healthy'
+                  ? 'bench-range-pin--healthy'
+                  : statusKey === 'attention'
+                    ? 'bench-range-pin--attention'
+                    : '';
+              const sweetLeft = Math.max(0, Math.min(95, Number(m.sweetSpotStartPct || 40)));
+              const sweetWidth = Math.max(
+                4,
+                Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct || 90) - sweetLeft)
+              );
+              const pinPos = Math.max(3, Math.min(97, Number(m.barPercent || 50)));
+              const isOpen = Boolean(st.expandAll || st.expandedMetrics[m.number]);
+
+              return `
+                <div class="bench-metric-card" data-bench-act="toggle-metric" data-metric-num="${m.number}">
+                  <div class="bench-metric-card__top">
+                    <span class="bench-metric-card__name">
+                      <span class="bench-metric-card__num">${m.number}.</span>${esc(m.title)}
+                    </span>
+                    <span class="bench-badge ${badgeCls}">${esc(m.status)}</span>
+                  </div>
+                  <div class="bench-metric-card__val">${esc(m.measuredValue)}</div>
+                  <div class="bench-range-wrap">
+                    <div class="bench-range-bar">
+                      <div class="bench-range-sweet" style="left:${sweetLeft}%;width:${sweetWidth}%;"></div>
+                      <div class="bench-range-pin ${pinCls}" style="left:${pinPos}%;"></div>
+                    </div>
+                    <div class="bench-range-caption">
+                      <span>${esc(m.typicalRangeLabel)}</span>
+                      <span class="bench-range-toggle">${isOpen ? 'Hide \u25B4' : 'Details \u25BE'}</span>
+                    </div>
+                  </div>
+                  ${isOpen ? `<p class="bench-metric-explain">${esc(m.explanation)}</p>` : ''}
+                </div>
+              `;
+            })
+            .join('');
+
+          return `
+            <div class="bench-group-sec">
+              <h4 class="bench-group-title">${esc(grp)}</h4>
+              ${cards}
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="bench-scroll">
+          <div class="bench-score-hero">
+            <div class="bench-score-hero__top">
+              <div>
+                <h3 class="bench-score-hero__title">${esc(sc.guitarName || 'Measured Guitar')}</h3>
+                <div class="bench-score-hero__specs">
+                  ${Number(sc.scaleLengthInches || 24.75).toFixed(2)}&Prime; Scale &bull; ${esc(sc.detectedTuning || 'Standard')} &bull; ${esc(sc.detectedStringSet || 'Measured Set')}
+                </div>
+              </div>
+              <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="send-to-chat">
+                Send Scorecard to Chat &rarr;
+              </button>
+            </div>
+
+            <div class="bench-controls-row" style="padding-top:0;">
+              <div class="bench-summary-pills">
+                <span class="bench-badge bench-badge--healthy">${sc.healthyCount ?? 0} Healthy</span>
+                ${
+                  (sc.attentionCount ?? 0) > 0
+                    ? `<span class="bench-badge bench-badge--attention">${sc.attentionCount} Attention</span>`
+                    : ''
+                }
+                ${
+                  (sc.inconclusiveCount ?? 0) > 0
+                    ? `<span class="bench-badge bench-badge--inconclusive">${sc.inconclusiveCount} Inconclusive</span>`
+                    : ''
+                }
+              </div>
+              <div class="bench-controls-group">
+                <button type="button" class="pill-action-btn" data-bench-act="toggle-expand-all">
+                  ${st.expandAll ? 'Compact Notes' : 'Expand All Notes'}
+                </button>
+                <button type="button" class="pill-action-btn" data-bench-act="go-setup">
+                  New Bench Check
+                </button>
+              </div>
+            </div>
+          </div>
+
+          ${groupsHtml}
+        </div>
+      `;
+    }
+
+    function render() {
+      if (!st.open) return;
+
+      const viewTitle =
+        st.view === 'running'
+          ? 'Guided 1 M\u03A9 Pass'
+          : st.view === 'scorecard'
+            ? '12-Metric Guitar Scorecard'
+            : 'Guitar Bench Check';
+
+      let bodyHtml = '';
+      if (st.view === 'running') bodyHtml = renderRunningView();
+      else if (st.view === 'scorecard') bodyHtml = renderScorecardView();
+      else bodyHtml = renderSetupView();
+
+      rootEl.innerHTML = `
+        <div class="bench-topbar">
+          <div class="bench-topbar__left">
+            <span class="bench-stamp-badge">1 M&Omega; DI</span>
+            <h2 class="bench-topbar__heading">${esc(viewTitle)}</h2>
+          </div>
+          <div class="bench-topbar__nav">
+            ${
+              st.view !== 'setup'
+                ? `<button type="button" class="pill-action-btn" data-bench-act="go-setup">Setup</button>`
+                : ''
+            }
+            ${
+              st.scorecard && st.view !== 'scorecard'
+                ? `<button type="button" class="pill-action-btn" data-bench-act="go-scorecard">Scorecard</button>`
+                : ''
+            }
+            <button type="button" class="pill-action-btn" data-bench-act="close-bench">Stage</button>
+          </div>
+        </div>
+        ${bodyHtml}
+      `;
+    }
+
+    // -----------------------------------------------------------------------
+    // Delegated Event Listeners (100% CSP-Safe, Zero Inline Attributes)
+    // -----------------------------------------------------------------------
+
+    if (launchBtnEl) {
+      launchBtnEl.addEventListener('click', () => openBench());
+    }
+
+    rootEl.addEventListener('change', (e) => {
+      if (e.target.id === 'bench-dev-sel') {
+        st.selectedDeviceId = e.target.value;
+        const dev = getSelectedDevice();
+        st.selectedChannel = dev ? dev.suggestedChannel || 1 : 1;
+        render();
+      } else if (e.target.id === 'bench-ch-sel') {
+        st.selectedChannel = Math.max(1, parseInt(e.target.value, 10) || 1);
+      }
+    });
+
+    rootEl.addEventListener('input', (e) => {
+      if (e.target.id === 'bench-guitar-name') {
+        st.guitarName = e.target.value;
+      } else if (e.target.id === 'bench-custom-scale') {
+        st.customScaleInches = e.target.value;
+      }
+    });
+
+    rootEl.addEventListener('click', async (e) => {
+      const target = e.target.closest('[data-bench-act]');
+      if (!target) return;
+      const act = target.getAttribute('data-bench-act');
+
+      if (act === 'close-bench') {
+        await closeBenchToOverview();
+      } else if (act === 'go-setup') {
+        seqToken++;
+        clearTimers();
+        if (st.execPhase === 'capturing' || st.execPhase === 'speaking') {
+          callBenchApi('capture_cancel', {}).catch(() => {});
+        }
+        st.view = 'setup';
+        bootstrapDevices({ silent: true });
+      } else if (act === 'go-scorecard') {
+        if (st.scorecard) {
+          seqToken++;
+          clearTimers();
+          st.view = 'scorecard';
+          render();
+        }
+      } else if (act === 'refresh-devices') {
+        await bootstrapDevices({ silent: false });
+        notify('Rescanned CoreAudio interfaces');
+      } else if (act === 'set-controls') {
+        st.controlStyle = target.getAttribute('data-val') === 'standard' ? 'standard' : 'les_paul';
+        render();
+      } else if (act === 'set-scale') {
+        st.scaleMode = target.getAttribute('data-val') || '24.75';
+        render();
+      } else if (act === 'set-voice') {
+        st.voiceTalkback = target.getAttribute('data-val') !== 'off';
+        render();
+      } else if (act === 'toggle-voice-live') {
+        st.voiceTalkback = !st.voiceTalkback;
+        if (!st.voiceTalkback && st.execPhase === 'speaking') {
+          callBenchApi('capture_cancel', {}).catch(() => {});
+        }
+        render();
+      } else if (act === 'begin-run') {
+        await startNewBenchRun();
+      } else if (act === 'load-run') {
+        await loadSavedScorecard(target.getAttribute('data-run-id'));
+      } else if (act === 'pause-resume') {
+        await pauseOrResumeStep();
+      } else if (act === 'redo-step') {
+        await redoCurrentStep();
+      } else if (act === 'skip-step') {
+        await skipCurrentStep();
+      } else if (act === 'prev-step') {
+        await goPrevStep();
+      } else if (act === 'score-now') {
+        await finishAndScoreSession();
+      } else if (act === 'toggle-metric') {
+        const num = Number(target.getAttribute('data-metric-num'));
+        if (st.expandAll) {
+          st.expandAll = false;
+          const allMap = {};
+          for (const m of st.scorecard?.metrics || []) {
+            allMap[m.number] = m.number !== num;
+          }
+          st.expandedMetrics = allMap;
+        } else {
+          st.expandedMetrics[num] = !st.expandedMetrics[num];
+        }
+        render();
+      } else if (act === 'toggle-expand-all') {
+        st.expandAll = !st.expandAll;
+        render();
+      } else if (act === 'send-to-chat') {
+        if (!st.scorecard) return;
+        const md = formatScorecardForChat(st.scorecard);
+        if (typeof onSendScorecardToChat === 'function') {
+          await onSendScorecardToChat(md, st.scorecard.guitarName || 'Guitar Bench Check');
+        }
+      }
+    });
+
+    return {
+      openBench,
+      closeBenchToOverview,
+      loadSavedScorecard,
+      getState: () => st,
+    };
+  }
+
+  window.createGuitarBenchStage = createGuitarBenchStage;
+})();
 
 
     const DEFAULT_FALLBACK_FAMILIES = [
@@ -3329,6 +5224,77 @@ const McpAppClass = A2;
     $('composer-dock').addEventListener('submit', (e) => {
       e.preventDefault();
       sendComposerMessage();
+    });
+
+    // -----------------------------------------------------------------------
+    // Universal 1 MΩ Guitar Bench Stage Integration (Right-Hand 50% Stage)
+    // -----------------------------------------------------------------------
+
+    async function callMcpBenchApi(action, payload = {}) {
+      if (window.parent === window) {
+        // Standalone QA preview mode fallback
+        if (action === 'bootstrap') {
+          return {
+            ok: true,
+            defaultDeviceId: 136,
+            defaultChannel: 5,
+            devices: [
+              {
+                id: 136,
+                name: 'FM9',
+                sampleRate: 48000,
+                inputChannels: 8,
+                suggestedChannel: 5,
+                suggestedChannelLabel: 'Channel 5 (Raw 1 MΩ Guitar DI)',
+                isBuiltInMic: false,
+              },
+              {
+                id: 131,
+                name: 'Scarlett 18i20 4th Gen',
+                sampleRate: 48000,
+                inputChannels: 26,
+                suggestedChannel: 1,
+                suggestedChannelLabel: 'Channel 1 (1 MΩ Hi-Z DI)',
+                isBuiltInMic: false,
+              },
+            ],
+            steps: [],
+            recentRuns: [],
+          };
+        }
+        return { ok: true };
+      }
+      const res = await app.callServerTool({
+        name: 'bench_action',
+        arguments: { action, payload },
+      });
+      return res?.structuredContent || { ok: false, error: 'No response from bench engine' };
+    }
+
+    async function sendScorecardToMcpChat(markdownText) {
+      const ta = $('composer-ta');
+      ta.value = markdownText;
+      autoSizeTextarea();
+      await sendComposerMessage();
+      toast('Sent 12-Metric Scorecard to AmpTailor chat');
+    }
+
+    const benchStage = window.createGuitarBenchStage({
+      stageFrameEl: $('stage-frame'),
+      plaqueEl: $('stage-plaque'),
+      rootEl: $('bench-stage-root'),
+      launchBtnEl: $('btn-launch-bench'),
+      callBenchApi: callMcpBenchApi,
+      onSendScorecardToChat: sendScorecardToMcpChat,
+      showToast: toast,
+    });
+
+    $('btn-header-bench').addEventListener('click', () => {
+      if (benchStage.getState().open) {
+        benchStage.closeBenchToOverview();
+      } else {
+        benchStage.openBench();
+      }
     });
 
     app.ontoolresult = (result) => {

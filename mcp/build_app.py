@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT_APPS_PATH = os.path.join(ROOT, "mcp", "vendor", "ext-apps.mjs")
 LOGO_PATH = os.path.join(ROOT, "assets", "logo.svg")
 STYLES_PATH = os.path.join(ROOT, "sidecars", "studio", "styles.css")
+BENCH_JS_PATH = os.path.join(ROOT, "sidecars", "studio", "bench.js")
 OUT_HTML = os.path.join(ROOT, "mcp", "app.html")
 
 with open(EXT_APPS_PATH, "r", encoding="utf-8") as f:
@@ -34,6 +35,9 @@ with open(LOGO_PATH, "rb") as f:
 
 with open(STYLES_PATH, "r", encoding="utf-8") as f:
     base_css = f.read()
+
+with open(BENCH_JS_PATH, "r", encoding="utf-8") as f:
+    bench_js = f.read().replace("</script>", "<\\/script>")
 
 TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
@@ -911,6 +915,9 @@ __BASE_CSS__
       </div>
 
       <div class="topbar__right">
+        <button id="btn-header-bench" type="button" class="pill-action-btn pill-action-btn--accent" title="Universal 1 MΩ Guitar Bench Check">
+          1 M&Omega; Guitar Bench
+        </button>
         <div id="running-pill" class="running-pill hidden">
           <span class="filament-dot filament-dot--pulse"></span>
           <span id="running-pill-text">Working…</span>
@@ -994,7 +1001,7 @@ __BASE_CSS__
 
         <section class="stage-column" aria-label="Studio Workspace">
           <div class="stage-pane">
-            <div class="stage-frame">
+            <div id="stage-frame" class="stage-frame">
               <span class="stage-corner stage-corner--tl" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
@@ -1008,10 +1015,23 @@ __BASE_CSS__
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
 
-              <div class="stage-plaque">
+              <div id="stage-plaque" class="stage-plaque">
                 <img src="__LOGO_B64__" alt="AmpTailor" width="68" height="68" class="stage-plaque__crest" />
                 <h2 id="stage-title" class="stage-plaque__title hidden"></h2>
+
+                <div class="stage-launch-card">
+                  <span class="stage-launch-card__eyebrow">Universal 1 M&Omega; DI</span>
+                  <h3 class="stage-launch-card__title">Guided Guitar Bench Check</h3>
+                  <p class="stage-launch-card__desc">
+                    Measure neck sustain, dead spots, switch &amp; pot health, hum shielding, string gauge, nut return, and 12th-fret intonation from any 1 M&Omega; guitar input.
+                  </p>
+                  <button id="btn-launch-bench" type="button" class="brass-cta-btn">
+                    <span>Open Guitar Bench Check &rarr;</span>
+                  </button>
+                </div>
               </div>
+
+              <div id="bench-stage-root" class="bench-root hidden"></div>
             </div>
           </div>
         </section>
@@ -1023,6 +1043,7 @@ __BASE_CSS__
 
   <script type="module">
 __SDK_INLINE__
+__BENCH_JS__
 
     const DEFAULT_FALLBACK_FAMILIES = [
       {
@@ -2600,6 +2621,77 @@ __SDK_INLINE__
       sendComposerMessage();
     });
 
+    // -----------------------------------------------------------------------
+    // Universal 1 MΩ Guitar Bench Stage Integration (Right-Hand 50% Stage)
+    // -----------------------------------------------------------------------
+
+    async function callMcpBenchApi(action, payload = {}) {
+      if (window.parent === window) {
+        // Standalone QA preview mode fallback
+        if (action === 'bootstrap') {
+          return {
+            ok: true,
+            defaultDeviceId: 136,
+            defaultChannel: 5,
+            devices: [
+              {
+                id: 136,
+                name: 'FM9',
+                sampleRate: 48000,
+                inputChannels: 8,
+                suggestedChannel: 5,
+                suggestedChannelLabel: 'Channel 5 (Raw 1 MΩ Guitar DI)',
+                isBuiltInMic: false,
+              },
+              {
+                id: 131,
+                name: 'Scarlett 18i20 4th Gen',
+                sampleRate: 48000,
+                inputChannels: 26,
+                suggestedChannel: 1,
+                suggestedChannelLabel: 'Channel 1 (1 MΩ Hi-Z DI)',
+                isBuiltInMic: false,
+              },
+            ],
+            steps: [],
+            recentRuns: [],
+          };
+        }
+        return { ok: true };
+      }
+      const res = await app.callServerTool({
+        name: 'bench_action',
+        arguments: { action, payload },
+      });
+      return res?.structuredContent || { ok: false, error: 'No response from bench engine' };
+    }
+
+    async function sendScorecardToMcpChat(markdownText) {
+      const ta = $('composer-ta');
+      ta.value = markdownText;
+      autoSizeTextarea();
+      await sendComposerMessage();
+      toast('Sent 12-Metric Scorecard to AmpTailor chat');
+    }
+
+    const benchStage = window.createGuitarBenchStage({
+      stageFrameEl: $('stage-frame'),
+      plaqueEl: $('stage-plaque'),
+      rootEl: $('bench-stage-root'),
+      launchBtnEl: $('btn-launch-bench'),
+      callBenchApi: callMcpBenchApi,
+      onSendScorecardToChat: sendScorecardToMcpChat,
+      showToast: toast,
+    });
+
+    $('btn-header-bench').addEventListener('click', () => {
+      if (benchStage.getState().open) {
+        benchStage.closeBenchToOverview();
+      } else {
+        benchStage.openBench();
+      }
+    });
+
     app.ontoolresult = (result) => {
       if (result?.structuredContent) applyInitial(result.structuredContent);
     };
@@ -2779,6 +2871,7 @@ html_doc = (
     .replace("__BASE_CSS__", base_css)
     .replace("__LOGO_B64__", logo_b64)
     .replace("__SDK_INLINE__", sdk_inline)
+    .replace("__BENCH_JS__", bench_js)
 )
 
 with open(OUT_HTML, "w", encoding="utf-8") as f:

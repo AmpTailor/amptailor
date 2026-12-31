@@ -1,6 +1,9 @@
 # Personal Rig & Session Memory Bank (Nested Private Repo — NEVER Commit Publicly)
 memory/
 
+# Compiled Native DSP Binaries (Auto-built on host)
+tools/guitar_bench/guitar_bench
+
 # Local Runtime & OS Artifacts
 .DS_Store
 *.log

@@ -264,6 +264,33 @@ const TOOLS = [
     },
     _meta: { ui: { visibility: ['app'] } },
   },
+  {
+    name: 'bench_action',
+    title: 'Universal 1 MΩ Guitar Bench Action',
+    description:
+      'Execute Universal 1 MΩ Guitar Bench Check operations (bootstrap devices/steps, create session, speak talkback, start/poll/cancel live DI capture, score Best-of-3 session, or load saved scorecard).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'bootstrap',
+            'create_session',
+            'speak',
+            'capture_start',
+            'capture_status',
+            'capture_cancel',
+            'score',
+            'load',
+          ],
+        },
+        payload: { type: 'object' },
+      },
+      required: ['action'],
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
 ];
 
 async function handleToolCall(name, args = {}) {
@@ -394,6 +421,36 @@ async function handleToolCall(name, args = {}) {
     });
     return {
       content: [{ type: 'text', text: 'Submitted question response.' }],
+      structuredContent: data,
+    };
+  }
+
+  if (name === 'bench_action') {
+    const act = String(args.action || '');
+    const p = args.payload && typeof args.payload === 'object' ? args.payload : {};
+    let data;
+    if (act === 'bootstrap') {
+      data = await callSidecar('GET', '/api/bench/bootstrap');
+    } else if (act === 'create_session') {
+      data = await callSidecar('POST', '/api/bench/session/create', p);
+    } else if (act === 'speak') {
+      data = await callSidecar('POST', '/api/bench/speak', p);
+    } else if (act === 'capture_start') {
+      data = await callSidecar('POST', '/api/bench/capture/start', p);
+    } else if (act === 'capture_status') {
+      data = await callSidecar('GET', '/api/bench/capture/status');
+    } else if (act === 'capture_cancel') {
+      data = await callSidecar('POST', '/api/bench/capture/cancel', p);
+    } else if (act === 'score') {
+      data = await callSidecar('POST', '/api/bench/score', p);
+    } else if (act === 'load') {
+      const qs = new URLSearchParams({ runId: String(p.runId || '') });
+      data = await callSidecar('GET', `/api/bench/load?${qs.toString()}`);
+    } else {
+      throw new Error(`Unknown bench_action: ${act}`);
+    }
+    return {
+      content: [{ type: 'text', text: `Bench action '${act}' completed.` }],
       structuredContent: data,
     };
   }

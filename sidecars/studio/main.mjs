@@ -10,18 +10,27 @@
  * Pre-existing non-AmpTailor conversations never appear in AmpTailor's session rail.
  */
 
-import { execFile } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = resolvePath(__dirname, '..', '..', 'assets', 'logo.svg');
+const REPO_ROOT = resolvePath(__dirname, '..', '..');
+const LOGO_PATH = resolvePath(REPO_ROOT, 'assets', 'logo.svg');
+const GUITAR_BENCH_DIR = resolvePath(REPO_ROOT, 'tools', 'guitar_bench');
+const GUITAR_BENCH_SWIFT = join(GUITAR_BENCH_DIR, 'guitar_bench.swift');
+const GUITAR_BENCH_BUILD_SH = join(GUITAR_BENCH_DIR, 'build.sh');
+const GUITAR_BENCH_BIN = join(GUITAR_BENCH_DIR, 'guitar_bench');
+const MEMORY_ROOT = resolvePath(REPO_ROOT, 'memory');
+const BENCH_RUNS_ROOT = resolvePath(MEMORY_ROOT, 'bench_runs');
+const VALID_BENCH_RUN_ID_RE = /^[A-Za-z0-9_-]{4,96}$/;
 
 const STATIC_FILES = {
   '/styles.css': [join(__dirname, 'styles.css'), 'text/css; charset=utf-8'],
+  '/bench.js': [join(__dirname, 'bench.js'), 'application/javascript; charset=utf-8'],
   '/app.js': [join(__dirname, 'app.js'), 'application/javascript; charset=utf-8'],
   '/logo.svg': [LOGO_PATH, 'image/svg+xml'],
 };
@@ -1359,6 +1368,551 @@ async function handleAnswerQuestion(data = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Universal 1 MΩ Guitar Bench Check — Native Swift Engine Bridge
+// Strictly persists all audio & profiles inside gitignored `memory/bench_runs/`
+// ---------------------------------------------------------------------------
+
+let compilingBenchPromise = null;
+
+function ensureGuitarBenchBinary() {
+  let needsBuild = !existsSync(GUITAR_BENCH_BIN);
+  if (!needsBuild && existsSync(GUITAR_BENCH_SWIFT)) {
+    try {
+      const srcMtime = statSync(GUITAR_BENCH_SWIFT).mtimeMs;
+      const binMtime = statSync(GUITAR_BENCH_BIN).mtimeMs;
+      if (srcMtime > binMtime) needsBuild = true;
+    } catch {
+      needsBuild = true;
+    }
+  }
+  if (!needsBuild) return Promise.resolve(GUITAR_BENCH_BIN);
+  if (compilingBenchPromise) return compilingBenchPromise;
+
+  compilingBenchPromise = new Promise((resolve, reject) => {
+    execFile(
+      '/bin/bash',
+      [GUITAR_BENCH_BUILD_SH],
+      { cwd: GUITAR_BENCH_DIR, encoding: 'utf-8', timeout: 45000 },
+      (err, _stdout, stderr) => {
+        compilingBenchPromise = null;
+        if (err) {
+          reject(new Error(`Failed compiling guitar_bench: ${(stderr && stderr.trim()) || err.message}`));
+          return;
+        }
+        resolve(GUITAR_BENCH_BIN);
+      }
+    );
+  });
+  return compilingBenchPromise;
+}
+
+async function execGuitarBenchJson(args, timeoutMs = 25000) {
+  const bin = await ensureGuitarBenchBinary();
+  return new Promise((resolve, reject) => {
+    execFile(
+      bin,
+      args,
+      { encoding: 'utf-8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        const lines = String(stdout || '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => l.length > 0 && !l.startsWith('TELEMETRY:'));
+        const lastLine = lines[lines.length - 1] || '';
+        if (lastLine.startsWith('{')) {
+          try {
+            resolve(JSON.parse(lastLine));
+            return;
+          } catch {}
+        }
+        if (err) {
+          reject(new Error((stderr && stderr.trim()) || err.message));
+          return;
+        }
+        reject(new Error('Invalid JSON output from guitar_bench'));
+      }
+    );
+  });
+}
+
+function getSafeBenchRunDir(runId) {
+  const clean = String(runId || '').trim();
+  if (!VALID_BENCH_RUN_ID_RE.test(clean) || clean.includes('..')) return null;
+  mkdirSync(BENCH_RUNS_ROOT, { recursive: true });
+  const target = resolvePath(BENCH_RUNS_ROOT, clean);
+  if (!target.startsWith(BENCH_RUNS_ROOT + sep)) return null;
+  return target;
+}
+
+function listSavedBenchRuns() {
+  const runs = [];
+  try {
+    if (existsSync(BENCH_RUNS_ROOT)) {
+      const entries = readdirSync(BENCH_RUNS_ROOT, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+        const scPath = join(BENCH_RUNS_ROOT, ent.name, 'scorecard.json');
+        if (!existsSync(scPath)) continue;
+        try {
+          const sc = JSON.parse(readFileSync(scPath, 'utf-8'));
+          const st = statSync(scPath);
+          runs.push({
+            runId: ent.name,
+            guitarName: sc.guitarName || ent.name,
+            generatedAt: sc.generatedAt || new Date(st.mtimeMs).toISOString(),
+            mtimeMs: st.mtimeMs,
+            detectedTuning: sc.detectedTuning || '',
+            detectedStringSet: sc.detectedStringSet || '',
+            scaleLengthInches: sc.scaleLengthInches || 24.75,
+            healthyCount: sc.healthyCount ?? 0,
+            attentionCount: sc.attentionCount ?? 0,
+            inconclusiveCount: sc.inconclusiveCount ?? 0,
+          });
+        } catch {}
+      }
+    }
+  } catch {}
+
+  runs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  // Generic discovery of any local multi-run bench folders inside gitignored `memory/bench_trial_*/`
+  try {
+    if (existsSync(MEMORY_ROOT)) {
+      const memEntries = readdirSync(MEMORY_ROOT, { withFileTypes: true });
+      for (const ent of memEntries) {
+        if (!ent.isDirectory() || !ent.name.startsWith('bench_trial_')) continue;
+        const trialPath = join(MEMORY_ROOT, ent.name);
+        if (!existsSync(join(trialPath, 'run1'))) continue;
+        const syntheticId = `trial__${ent.name}`;
+        const cachedSc = join(BENCH_RUNS_ROOT, `_${ent.name}`, 'scorecard.json');
+        if (existsSync(cachedSc)) {
+          if (!runs.some((r) => r.runId === `_${ent.name}`)) {
+            const sc = JSON.parse(readFileSync(cachedSc, 'utf-8'));
+            runs.push({
+              runId: `_${ent.name}`,
+              guitarName: sc.guitarName || ent.name,
+              generatedAt: sc.generatedAt || '',
+              mtimeMs: 0,
+              detectedTuning: sc.detectedTuning || '',
+              detectedStringSet: sc.detectedStringSet || '',
+              scaleLengthInches: sc.scaleLengthInches || 24.75,
+              healthyCount: sc.healthyCount ?? 0,
+              attentionCount: sc.attentionCount ?? 0,
+              inconclusiveCount: sc.inconclusiveCount ?? 0,
+            });
+          }
+        } else {
+          const prettyLabel = ent.name
+            .replace(/^bench_trial_/, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+          runs.push({
+            runId: syntheticId,
+            guitarName: `${prettyLabel} (Trial Runs)`,
+            generatedAt: '',
+            mtimeMs: 0,
+            detectedTuning: 'Saved Trial',
+            detectedStringSet: '',
+            scaleLengthInches: 24.75,
+            healthyCount: 12,
+            attentionCount: 0,
+            inconclusiveCount: 0,
+          });
+        }
+      }
+    }
+  } catch {}
+
+  return runs.slice(0, 12).map(({ mtimeMs, ...rest }) => rest);
+}
+
+let activeSayProc = null;
+let activeCaptureChild = null;
+let activeCaptureCancelled = false;
+let activeBenchCapture = {
+  captureId: '',
+  running: false,
+  runId: '',
+  stepId: '',
+  attempt: 1,
+  phase: 'idle',
+  triggered: false,
+  rmsDb: -120,
+  peakDb: -120,
+  elapsedSec: 0,
+  targetSec: 0,
+  waitedSec: 0,
+  result: null,
+  error: null,
+  updatedAt: 0,
+};
+
+function stopActiveSpeech() {
+  if (activeSayProc) {
+    try {
+      activeSayProc.kill('SIGTERM');
+    } catch {}
+    activeSayProc = null;
+  }
+}
+
+function stopActiveCapture() {
+  activeCaptureCancelled = true;
+  if (activeCaptureChild) {
+    try {
+      activeCaptureChild.kill('SIGTERM');
+    } catch {}
+    activeCaptureChild = null;
+  }
+  if (activeBenchCapture.running) {
+    activeBenchCapture = {
+      ...activeBenchCapture,
+      running: false,
+      phase: 'cancelled',
+      updatedAt: Date.now(),
+    };
+  }
+}
+
+async function handleBenchBootstrap() {
+  const [devResp, stepsResp] = await Promise.all([
+    execGuitarBenchJson(['list-devices']),
+    execGuitarBenchJson(['list-steps']),
+  ]);
+  return {
+    ok: true,
+    devices: devResp.devices || [],
+    defaultDeviceId: devResp.defaultDeviceId ?? null,
+    defaultDeviceUid: devResp.defaultDeviceUid ?? null,
+    defaultChannel: devResp.defaultChannel ?? 1,
+    steps: stepsResp.steps || [],
+    recentRuns: listSavedBenchRuns(),
+  };
+}
+
+async function handleBenchSessionCreate(data = {}) {
+  const guitarName = String(data.guitarName || '').trim() || 'Electric Guitar';
+  const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
+  const rawScale = Number(data.scaleLengthInches);
+  const scaleLengthInches = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
+
+  const slug = guitarName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32) || 'guitar';
+  const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const runId = `${ts}_${slug}`;
+  const runDir = getSafeBenchRunDir(runId);
+  if (!runDir) throw new Error('Could not initialize bench session directory');
+  mkdirSync(runDir, { recursive: true });
+
+  const context = {
+    guitarName,
+    controlStyle,
+    scaleLengthInches,
+  };
+  writeFileSync(join(runDir, 'context.json'), JSON.stringify(context, null, 2) + '\n', { mode: 0o600 });
+
+  return {
+    ok: true,
+    runId,
+    context,
+  };
+}
+
+async function handleBenchSpeak(data = {}) {
+  stopActiveSpeech();
+  const rawText = String(data.text || '')
+    .replace(/\[\[slnc\s+\d+\]\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 520);
+  if (!rawText) return { ok: true, skipped: true };
+  const rateNum = Number(data.rate);
+  const rate = Number.isFinite(rateNum) ? Math.max(130, Math.min(220, Math.round(rateNum))) : 166;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const child = spawn('/usr/bin/say', ['-r', String(rate), rawText], {
+      stdio: ['ignore', 'ignore', 'ignore'],
+    });
+    activeSayProc = child;
+    const finish = (interrupted = false) => {
+      if (settled) return;
+      settled = true;
+      if (activeSayProc === child) activeSayProc = null;
+      resolve({ ok: true, interrupted });
+    };
+    child.on('close', (code, signal) => finish(Boolean(signal) || code !== 0));
+    child.on('error', () => finish(true));
+  });
+}
+
+async function handleBenchCaptureStart(data = {}) {
+  const runId = String(data.runId || '').trim();
+  const runDir = getSafeBenchRunDir(runId);
+  if (!runDir || !existsSync(runDir)) {
+    throw new Error('Valid bench session runId is required');
+  }
+  const stepId = String(data.stepId || '').trim();
+  if (!/^[a-z0-9_]{2,48}$/.test(stepId)) {
+    throw new Error('Invalid stepId');
+  }
+  const attempt = Math.max(1, Math.min(3, parseInt(String(data.attempt || '1'), 10) || 1));
+  const deviceId = String(data.deviceId || '').trim();
+  const channel = Math.max(1, Math.min(64, parseInt(String(data.channel || '1'), 10) || 1));
+  const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
+  const rawScale = Number(data.scaleLengthInches);
+  const scale = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
+
+  stopActiveSpeech();
+  stopActiveCapture();
+
+  const bin = await ensureGuitarBenchBinary();
+  const wavPath = join(runDir, `${stepId}_try${attempt}.wav`);
+  const ctxPath = join(runDir, 'context.json');
+  const captureId = `${runId}:${stepId}:try${attempt}:${Date.now()}`;
+
+  activeCaptureCancelled = false;
+  activeBenchCapture = {
+    captureId,
+    running: true,
+    runId,
+    stepId,
+    attempt,
+    phase: 'starting',
+    triggered: false,
+    rmsDb: -120,
+    peakDb: -120,
+    elapsedSec: 0,
+    targetSec: 0,
+    waitedSec: 0,
+    result: null,
+    error: null,
+    updatedAt: Date.now(),
+  };
+
+  const args = [
+    'capture-and-validate',
+    '--step',
+    stepId,
+    '--out',
+    wavPath,
+    '--context',
+    ctxPath,
+    '--channel',
+    String(channel),
+    '--scale',
+    String(scale),
+    '--controls',
+    controlStyle,
+  ];
+  if (deviceId) {
+    args.push('--device', deviceId);
+  }
+
+  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  activeCaptureChild = child;
+
+  let stdoutBuf = '';
+  let stderrBuf = '';
+  let lastJsonLine = '';
+
+  const processLine = (line) => {
+    const t = line.trim();
+    if (!t) return;
+    if (t.startsWith('TELEMETRY:')) {
+      try {
+        const tel = JSON.parse(t.slice('TELEMETRY:'.length));
+        if (activeBenchCapture.captureId === captureId) {
+          activeBenchCapture = {
+            ...activeBenchCapture,
+            phase: tel.phase || 'recording',
+            triggered: Boolean(tel.triggered),
+            rmsDb: typeof tel.rmsDb === 'number' ? tel.rmsDb : activeBenchCapture.rmsDb,
+            peakDb: typeof tel.peakDb === 'number' ? tel.peakDb : activeBenchCapture.peakDb,
+            elapsedSec: typeof tel.elapsedSec === 'number' ? tel.elapsedSec : 0,
+            targetSec: typeof tel.targetSec === 'number' ? tel.targetSec : 0,
+            waitedSec: typeof tel.waitedSec === 'number' ? tel.waitedSec : 0,
+            updatedAt: Date.now(),
+          };
+        }
+      } catch {}
+    } else if (t.startsWith('{')) {
+      lastJsonLine = t;
+    }
+  };
+
+  child.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk.toString('utf-8');
+    let nl;
+    while ((nl = stdoutBuf.indexOf('\n')) !== -1) {
+      const line = stdoutBuf.slice(0, nl);
+      stdoutBuf = stdoutBuf.slice(nl + 1);
+      processLine(line);
+    }
+  });
+
+  child.stderr.on('data', (chunk) => {
+    stderrBuf += chunk.toString('utf-8');
+  });
+
+  child.on('close', (code) => {
+    if (stdoutBuf.trim()) processLine(stdoutBuf);
+    if (activeCaptureChild === child) activeCaptureChild = null;
+    if (activeBenchCapture.captureId !== captureId) return;
+
+    if (activeCaptureCancelled) {
+      activeBenchCapture = {
+        ...activeBenchCapture,
+        running: false,
+        phase: 'cancelled',
+        updatedAt: Date.now(),
+      };
+      return;
+    }
+
+    if (lastJsonLine) {
+      try {
+        const parsed = JSON.parse(lastJsonLine);
+        if (parsed && parsed.ok !== false) {
+          activeBenchCapture = {
+            ...activeBenchCapture,
+            running: false,
+            phase: 'done',
+            result: parsed,
+            error: null,
+            updatedAt: Date.now(),
+          };
+          return;
+        }
+        activeBenchCapture = {
+          ...activeBenchCapture,
+          running: false,
+          phase: 'error',
+          error: parsed?.error || 'Validation failed',
+          updatedAt: Date.now(),
+        };
+        return;
+      } catch {}
+    }
+
+    activeBenchCapture = {
+      ...activeBenchCapture,
+      running: false,
+      phase: 'error',
+      error: stderrBuf.trim() || `Capture exited with code ${code ?? -1}`,
+      updatedAt: Date.now(),
+    };
+  });
+
+  return {
+    ok: true,
+    captureId,
+    running: true,
+    capture: activeBenchCapture,
+  };
+}
+
+async function handleBenchCaptureStatus() {
+  return {
+    ok: true,
+    speaking: Boolean(activeSayProc),
+    capture: activeBenchCapture,
+  };
+}
+
+async function handleBenchCaptureCancel() {
+  stopActiveSpeech();
+  stopActiveCapture();
+  return {
+    ok: true,
+    capture: activeBenchCapture,
+  };
+}
+
+async function handleBenchScore(data = {}) {
+  stopActiveSpeech();
+  stopActiveCapture();
+  const runId = String(data.runId || '').trim();
+  const runDir = getSafeBenchRunDir(runId);
+  if (!runDir || !existsSync(runDir)) {
+    throw new Error('Valid bench session runId is required');
+  }
+  const args = ['score-session', '--dir', runDir, '--out', runDir];
+  if (typeof data.guitarName === 'string' && data.guitarName.trim()) {
+    args.push('--name', data.guitarName.trim());
+  }
+  if (data.controlStyle === 'standard' || data.controlStyle === 'les_paul') {
+    args.push('--controls', data.controlStyle);
+  }
+  const rawScale = Number(data.scaleLengthInches);
+  if (Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32) {
+    args.push('--scale', String(rawScale));
+  }
+  const scorecard = await execGuitarBenchJson(args, 40000);
+  return {
+    ok: true,
+    runId,
+    scorecard,
+    recentRuns: listSavedBenchRuns(),
+  };
+}
+
+async function handleBenchLoad(data = {}) {
+  const runId = String(data.runId || '').trim();
+  if (runId.startsWith('trial__bench_trial_')) {
+    const folderName = runId.slice('trial__'.length);
+    if (!VALID_BENCH_RUN_ID_RE.test(folderName)) throw new Error('Invalid trial folder');
+    const trialDir = resolvePath(MEMORY_ROOT, folderName);
+    if (!trialDir.startsWith(MEMORY_ROOT + sep) || !existsSync(trialDir)) {
+      throw new Error('Local bench trial directory not found');
+    }
+    const cacheId = `_${folderName}`;
+    const cacheDir = getSafeBenchRunDir(cacheId);
+    mkdirSync(cacheDir, { recursive: true });
+    const prettyLabel = folderName
+      .replace(/^bench_trial_/, '')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    const scorecard = await execGuitarBenchJson(
+      [
+        'score-session',
+        '--dir',
+        trialDir,
+        '--out',
+        cacheDir,
+        '--name',
+        prettyLabel,
+        '--controls',
+        'les_paul',
+        '--scale',
+        '24.75',
+      ],
+      40000
+    );
+    return {
+      ok: true,
+      runId: cacheId,
+      scorecard,
+    };
+  }
+
+  const runDir = getSafeBenchRunDir(runId);
+  if (!runDir) throw new Error('Invalid bench runId');
+  const scPath = join(runDir, 'scorecard.json');
+  if (!existsSync(scPath)) {
+    throw new Error('Scorecard not found for this bench session');
+  }
+  return {
+    ok: true,
+    runId,
+    scorecard: JSON.parse(readFileSync(scPath, 'utf-8')),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Server Bootstrap: Native `sidecar_sdk` Runtime OR Standalone QA Mode
 // ---------------------------------------------------------------------------
 
@@ -1387,6 +1941,14 @@ if (!standaloneArg) {
   app.api('/api/conversations/send', handleSendMessage, 'POST');
   app.api('/api/conversations/update', handleUpdateConversation, 'POST');
   app.api('/api/conversations/answer', handleAnswerQuestion, 'POST');
+  app.api('/api/bench/bootstrap', handleBenchBootstrap, 'GET');
+  app.api('/api/bench/session/create', handleBenchSessionCreate, 'POST');
+  app.api('/api/bench/speak', handleBenchSpeak, 'POST');
+  app.api('/api/bench/capture/start', handleBenchCaptureStart, 'POST');
+  app.api('/api/bench/capture/status', handleBenchCaptureStatus, 'GET');
+  app.api('/api/bench/capture/cancel', handleBenchCaptureCancel, 'POST');
+  app.api('/api/bench/score', handleBenchScore, 'POST');
+  app.api('/api/bench/load', handleBenchLoad, 'GET');
 
   app.run().then((server) => {
     try {
@@ -1445,6 +2007,14 @@ if (!standaloneArg) {
       'POST /api/conversations/send': handleSendMessage,
       'POST /api/conversations/update': handleUpdateConversation,
       'POST /api/conversations/answer': handleAnswerQuestion,
+      'GET /api/bench/bootstrap': handleBenchBootstrap,
+      'POST /api/bench/session/create': handleBenchSessionCreate,
+      'POST /api/bench/speak': handleBenchSpeak,
+      'POST /api/bench/capture/start': handleBenchCaptureStart,
+      'GET /api/bench/capture/status': handleBenchCaptureStatus,
+      'POST /api/bench/capture/cancel': handleBenchCaptureCancel,
+      'POST /api/bench/score': handleBenchScore,
+      'GET /api/bench/load': handleBenchLoad,
     };
     const handler = routes[`${req.method} ${u.pathname}`];
     if (!handler) {

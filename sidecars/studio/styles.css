@@ -637,6 +637,712 @@ html, body {
   color: var(--cream-muted-dark);
 }
 
+/* ==========================================================================
+   UNIVERSAL 1 MΩ GUITAR BENCH CHECK — RIGHT-HAND STAGE WORKBENCH UI
+   ========================================================================== */
+
+.stage-frame--bench {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 20px 22px;
+  overflow: hidden;
+}
+
+.stage-launch-card {
+  margin-top: 14px;
+  padding: 16px 18px;
+  max-width: 390px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(46, 31, 21, 0.88) 0%, rgba(25, 17, 12, 0.92) 100%);
+  border: 1px solid var(--brass-rule);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 238, 200, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+}
+
+.stage-launch-card__eyebrow {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--oxblood-deep);
+  border: 1px solid rgba(223, 186, 107, 0.42);
+  color: var(--brass-bright);
+}
+
+.stage-launch-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+}
+
+.stage-launch-card__desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--cream-muted-dark);
+}
+
+.bench-root {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bench-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+  flex-shrink: 0;
+}
+
+.bench-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bench-stamp-badge {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--oxblood-deep);
+  border: 1px solid rgba(223, 186, 107, 0.44);
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.bench-topbar__heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bench-topbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bench-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Setup Panel */
+.bench-panel {
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(44, 30, 20, 0.82) 0%, rgba(26, 18, 12, 0.88) 100%);
+  border: 1px solid var(--brass-rule);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bench-field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.bench-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bench-label {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--cream-muted-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bench-subnote {
+  font-size: 11px;
+  color: var(--cream-faint-dark);
+  line-height: 1.38;
+}
+
+.bench-select,
+.bench-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.34);
+  color: var(--paper-sheet);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.bench-select:focus,
+.bench-input:focus {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 1px rgba(223, 186, 107, 0.25);
+}
+
+.bench-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.24);
+}
+
+.bench-seg-btn {
+  flex: 1;
+  min-width: 72px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cream-muted-dark);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.12s ease;
+}
+
+.bench-seg-btn:hover {
+  color: var(--paper-sheet);
+}
+
+.bench-seg-btn.active {
+  background: var(--walnut-panel);
+  border-color: rgba(223, 186, 107, 0.42);
+  color: var(--brass-bright);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.bench-warn-note {
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #FDE68A;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.bench-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bench-recent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(18, 12, 8, 0.54);
+  border: 1px solid rgba(196, 154, 69, 0.22);
+  color: var(--paper-sheet);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.bench-recent-row:hover {
+  border-color: var(--brass-bright);
+  background: rgba(255, 238, 205, 0.06);
+}
+
+.bench-recent-row__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+}
+
+.bench-recent-row__meta {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+}
+
+/* Guided Step Execution Card */
+.bench-prog-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.bench-prog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-step-counter {
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass-bright);
+}
+
+.bench-attempt-pill {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(223, 186, 107, 0.15);
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  color: var(--brass-bright);
+}
+
+.bench-attempt-pill--retry {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.58);
+  color: #FDE68A;
+}
+
+.bench-prog-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(18, 12, 8, 0.78);
+  border: 1px solid rgba(196, 154, 69, 0.22);
+  overflow: hidden;
+}
+
+.bench-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #B88B38 0%, #E7C475 100%);
+  transition: width 0.22s ease;
+}
+
+.bench-step-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2B1D14 0%, #1C130D 100%);
+  border: 1px solid rgba(223, 186, 107, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 238, 200, 0.09);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bench-knob-badge {
+  align-self: flex-start;
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #62181F 0%, #481116 100%);
+  border: 1px solid rgba(223, 186, 107, 0.52);
+  color: #F7DF9C;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.bench-step-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--paper-sheet);
+  line-height: 1.25;
+}
+
+.bench-step-prompt {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.56;
+  color: var(--paper-sheet);
+  font-weight: 500;
+}
+
+/* Live dBFS Meter & Timer Box */
+.bench-meter-box {
+  padding: 12px 13px;
+  border-radius: 9px;
+  background: var(--walnut-void);
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-stamp);
+  font-size: 11.5px;
+}
+
+.bench-phase-text {
+  color: var(--brass-bright);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bench-db-readout {
+  color: var(--cream-muted-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-vu-track {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: #0B0705;
+  border: 1px solid rgba(196, 154, 69, 0.24);
+  overflow: hidden;
+}
+
+.bench-vu-fill {
+  height: 100%;
+  width: 2%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #3B7A57 0%, #65A30D 58%, #EAB308 84%, #DC2626 100%);
+  transition: width 0.08s linear;
+}
+
+.bench-timer-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.bench-timer-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--brass-bright);
+  transition: width 0.1s linear;
+}
+
+/* Pass & Retry Banners */
+.bench-banner {
+  padding: 11px 13px;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.46;
+}
+
+.bench-banner--pass {
+  background: rgba(22, 101, 52, 0.24);
+  border: 1px solid rgba(74, 222, 128, 0.48);
+  color: #DCFCE7;
+}
+
+.bench-banner--retry {
+  background: rgba(180, 83, 9, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.62);
+  color: #FEF3C7;
+}
+
+.bench-banner__hdr {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bench-banner--pass .bench-banner__hdr {
+  color: #86EFAC;
+}
+
+.bench-banner--retry .bench-banner__hdr {
+  color: #FCD34D;
+}
+
+.bench-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 4px;
+}
+
+.bench-controls-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 12-Metric Plain-English Guitar Scorecard */
+.bench-score-hero {
+  border-radius: 11px;
+  background: linear-gradient(180deg, #2D1F15 0%, #1E140E 100%);
+  border: 1px solid rgba(223, 186, 107, 0.48);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bench-score-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bench-score-hero__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-score-hero__specs {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-muted-dark);
+  margin-top: 3px;
+}
+
+.bench-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bench-badge {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.bench-badge--healthy {
+  background: rgba(22, 101, 52, 0.32);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #86EFAC;
+}
+
+.bench-badge--attention {
+  background: rgba(180, 83, 9, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  color: #FDE68A;
+}
+
+.bench-badge--inconclusive {
+  background: rgba(120, 113, 108, 0.24);
+  border: 1px solid rgba(168, 162, 158, 0.4);
+  color: #D6D3D1;
+}
+
+.bench-group-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-group-title {
+  margin: 4px 0 0;
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--brass-bright);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--brass-rule-faint);
+}
+
+.bench-metric-card {
+  border-radius: 10px;
+  background: rgba(28, 19, 13, 0.86);
+  border: 1px solid rgba(196, 154, 69, 0.26);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.bench-metric-card:hover {
+  border-color: rgba(223, 186, 107, 0.48);
+  background: rgba(36, 24, 17, 0.92);
+}
+
+.bench-metric-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bench-metric-card__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--paper-sheet);
+}
+
+.bench-metric-card__num {
+  font-family: var(--font-stamp);
+  color: var(--brass-bright);
+  margin-right: 5px;
+}
+
+.bench-metric-card__val {
+  font-family: var(--font-stamp);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #F7DF9C;
+  line-height: 1.38;
+}
+
+.bench-range-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bench-range-bar {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #100A07;
+  border: 1px solid rgba(196, 154, 69, 0.22);
+}
+
+.bench-range-sweet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.22);
+  border-left: 1px solid rgba(74, 222, 128, 0.42);
+  border-right: 1px solid rgba(74, 222, 128, 0.42);
+}
+
+.bench-range-pin {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--brass-bright);
+  border: 2px solid #140D09;
+  box-shadow: 0 0 6px rgba(223, 186, 107, 0.8);
+}
+
+.bench-range-pin--healthy {
+  background: #4ADE80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.75);
+}
+
+.bench-range-pin--attention {
+  background: #FBBF24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+}
+
+.bench-range-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--cream-faint-dark);
+  line-height: 1.35;
+}
+
+.bench-range-toggle {
+  font-family: var(--font-stamp);
+  font-size: 10px;
+  color: var(--brass-bright);
+  flex-shrink: 0;
+}
+
+.bench-metric-explain {
+  margin: 2px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(196, 154, 69, 0.16);
+  font-size: 12px;
+  line-height: 1.54;
+  color: var(--cream-on-dark);
+}
+
+@media (max-width: 720px) {
+  .bench-field-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .toast {
   position: fixed;
   bottom: 18px;

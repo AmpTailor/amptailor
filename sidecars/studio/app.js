@@ -428,6 +428,110 @@
     closeNativeChatSplit();
   });
 
+  // -------------------------------------------------------------------------
+  // Universal 1 MΩ Guitar Bench Stage Integration
+  // -------------------------------------------------------------------------
+
+  async function callSidecarBenchApi(action, payload = {}) {
+    let url = '/api/bench/bootstrap';
+    let method = 'GET';
+    if (action === 'bootstrap') {
+      url = '/api/bench/bootstrap';
+      method = 'GET';
+    } else if (action === 'create_session') {
+      url = '/api/bench/session/create';
+      method = 'POST';
+    } else if (action === 'speak') {
+      url = '/api/bench/speak';
+      method = 'POST';
+    } else if (action === 'capture_start') {
+      url = '/api/bench/capture/start';
+      method = 'POST';
+    } else if (action === 'capture_status') {
+      url = '/api/bench/capture/status';
+      method = 'GET';
+    } else if (action === 'capture_cancel') {
+      url = '/api/bench/capture/cancel';
+      method = 'POST';
+    } else if (action === 'score') {
+      url = '/api/bench/score';
+      method = 'POST';
+    } else if (action === 'load') {
+      const qs = new URLSearchParams({ runId: String(payload.runId || '') });
+      url = `/api/bench/load?${qs.toString()}`;
+      method = 'GET';
+    }
+    const res = await apiFetch(
+      url,
+      method === 'POST' ? { method: 'POST', body: JSON.stringify(payload) } : { method: 'GET' }
+    );
+    return res.json();
+  }
+
+  async function sendScorecardToConversation(markdownText, guitarName) {
+    try {
+      if (!state.activeId) {
+        const res = await apiFetch('/api/conversations/create', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: `${guitarName || 'Guitar'} — Bench Check`,
+            initialMessage: markdownText,
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Could not create conversation');
+        if (state.tab !== 'active') setTab('active');
+        state.activeId = data.conversation.id;
+        state.activeConv = data.conversation;
+        await refreshConversationList();
+        renderStageState();
+        openNativeChatSplit(data.conversation.id, { forceToggle: true });
+        showToast('Sent scorecard to new AmpTailor conversation');
+        return;
+      }
+
+      const targetId = state.activeId;
+      const res = await apiFetch('/api/conversations/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          conversationId: targetId,
+          message: markdownText,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Failed to send scorecard');
+      openNativeChatSplit(targetId);
+      showToast('Sent 12-Metric Scorecard to chat');
+      setTimeout(() => refreshActiveMetadata({ force: true }), 500);
+    } catch (err) {
+      showToast(`Could not send scorecard: ${err.message}`);
+    }
+  }
+
+  let benchStage = null;
+  if (typeof window.createGuitarBenchStage === 'function') {
+    benchStage = window.createGuitarBenchStage({
+      stageFrameEl: $('stage-frame'),
+      plaqueEl: $('stage-plaque'),
+      rootEl: $('bench-stage-root'),
+      launchBtnEl: $('btn-launch-bench'),
+      callBenchApi: callSidecarBenchApi,
+      onSendScorecardToChat: sendScorecardToConversation,
+      showToast,
+    });
+  }
+
+  const hdrBenchBtn = $('btn-header-bench');
+  if (hdrBenchBtn && benchStage) {
+    hdrBenchBtn.addEventListener('click', () => {
+      if (benchStage.getState().open) {
+        benchStage.closeBenchToOverview();
+      } else {
+        benchStage.openBench();
+      }
+    });
+  }
+
   async function pollLoop() {
     const hidden = document.hidden || window.innerWidth === 0 || window.innerHeight === 0;
     if (!hidden) {
