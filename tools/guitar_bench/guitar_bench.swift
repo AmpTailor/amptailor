@@ -863,16 +863,20 @@ func formatKnownGaugeSet(_ code: String?) -> (label: String, plainGMils: Double)
     return nil
 }
 
-func classifyPlainGaugeSum(_ plainSumMils: Double) -> (label: String, nominalGMils: Double) {
-    if plainSumMils < 33.8 {
-        return (".008–.038 Extra Super Light Set", 15.0)
-    } else if plainSumMils < 38.0 {
-        return (".009–.042 Super Light Set", 16.0)
-    } else if plainSumMils <= 41.6 {
-        return (".010–.046 Regular Set", 17.0)
+func classifyGStringGaugeMils(_ gMils: Double) -> (label: String, nominalGMils: Double) {
+    if gMils < 15.45 {
+        return (".008s Extra Light (est.)", 15.0)
+    } else if gMils < 16.50 {
+        return (".009s Super Light (est.)", 16.0)
+    } else if gMils <= 17.55 {
+        return (".010s Regular (est.)", 17.0)
     } else {
-        return (".011–.049 Medium Set", 18.0)
+        return (".011s+ Medium (est.)", 18.0)
     }
+}
+
+func classifyPlainGaugeSum(_ plainSumMils: Double) -> (label: String, nominalGMils: Double) {
+    return classifyGStringGaugeMils(plainSumMils * (16.0 / 36.0))
 }
 
 // ============================================================================
@@ -2459,6 +2463,84 @@ struct CapturedNote: Codable {
     var centsOffset: Double? = nil
 }
 
+func zoomGoertzelPeak(_ winX: [Double], centerHz: Double, spanHz: Double) -> (hz: Double, pwr: Double) {
+    let N = winX.count
+    guard N > 64 else { return (centerHz, 0.0) }
+    var bestF = centerHz, bestP = -1.0
+    var f = centerHz - spanHz
+    while f <= centerHz + spanHz {
+        let w = 2.0 * Double.pi * f / TARGET_SR
+        let coeff = 2.0 * cos(w)
+        var s0 = 0.0, s1 = 0.0, s2 = 0.0
+        for v in winX { s0 = v + coeff * s1 - s2; s2 = s1; s1 = s0 }
+        let p = s1 * s1 + s2 * s2 - coeff * s1 * s2
+        if p > bestP { bestP = p; bestF = f }
+        f += 0.25
+    }
+    var f2 = bestF - 0.30
+    let topF = bestF + 0.30
+    while f2 <= topF {
+        let w = 2.0 * Double.pi * f2 / TARGET_SR
+        let coeff = 2.0 * cos(w)
+        var s0 = 0.0, s1 = 0.0, s2 = 0.0
+        for v in winX { s0 = v + coeff * s1 - s2; s2 = s1; s1 = s0 }
+        let p = s1 * s1 + s2 * s2 - coeff * s1 * s2
+        if p > bestP { bestP = p; bestF = f2 }
+        f2 += 0.005
+    }
+    return (bestF, bestP / Double(N * N))
+}
+
+func refineSettledPlainGDispersion(
+    _ x: [Float],
+    onsetSample: Int,
+    endSample: Int,
+    seedF1: Double,
+    scaleLenM: Double
+) -> (bEst: Double, diaMils: Double)? {
+    let availSamples = endSample - onsetSample
+    guard availSamples >= Int(1.35 * TARGET_SR) else { return nil }
+    let i0 = min(endSample - Int(0.80 * TARGET_SR), onsetSample + Int(0.45 * TARGET_SR))
+    let i1 = min(endSample, i0 + Int(1.15 * TARGET_SR))
+    let N = i1 - i0
+    guard N >= Int(0.75 * TARGET_SR) else { return nil }
+
+    var winX = [Double](repeating: 0, count: N)
+    for i in 0..<N {
+        let w = 0.5 * (1.0 - cos(2.0 * Double.pi * Double(i) / Double(N - 1)))
+        winX[i] = Double(x[i0 + i]) * w
+    }
+    let z1 = zoomGoertzelPeak(winX, centerHz: seedF1, spanHz: 2.8)
+    guard z1.pwr > 1e-16 else { return nil }
+    let f1 = z1.hz
+
+    var pN: [Double] = [], pF: [Double] = []
+    for n in 1...10 {
+        let expHz = Double(n) * f1 * sqrt(1.0 + 1.25e-4 * Double(n * n))
+        if expHz > 4200.0 { break }
+        let z = zoomGoertzelPeak(winX, centerHz: expHz, spanHz: Double(n) * 0.60)
+        if z.pwr > z1.pwr * 3.0e-4 || n == 1 {
+            pN.append(Double(n))
+            pF.append(z.hz)
+        }
+    }
+    var slopes: [Double] = []
+    for i in 0..<pN.count {
+        for j in (i + 1)..<pN.count where (pN[j] * pN[j] - pN[i] * pN[i]) >= 8.0 {
+            let yi = (pF[i] / pN[i]) * (pF[i] / pN[i])
+            let yj = (pF[j] / pN[j]) * (pF[j] / pN[j])
+            slopes.append((yj - yi) / (pN[j] * pN[j] - pN[i] * pN[i]))
+        }
+    }
+    guard slopes.count >= 4 else { return nil }
+    let medS = medianVal(slopes)
+    let bSettled = min(1.2e-3, max(1.0e-6, medS / (f1 * f1)))
+    // Simply-supported (knife-edge saddle & nut) music wire Es = 210 GPa, rho = 7850 kg/m^3
+    let dMeters = (8.0 * f1 * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * bSettled / 210.0e9)
+    let mils = (dMeters / 0.0254) * 1000.0
+    return (bSettled, mils)
+}
+
 func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70, minFreq: Double = 65.0, maxFreq: Double = 640.0) -> [CapturedNote] {
     let hop = 1200
     let nb = x.count / hop
@@ -2634,9 +2716,18 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         }
 
         let midi = Int(round(69.0 + 12.0 * log2(f1Exact / 440.0)))
-        // Plated high-carbon music wire Es = 210 GPa, rho = 7850 kg/m^3, Fletcher clamped-end boundary factor 0.95
-        let dMeters = (8.0 * f1Exact * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * max(bEst, 1e-7) / 210.0e9)
-        let dMils = (dMeters / 0.0254) * 1000.0 * 0.95
+        // Simply-supported plated high-carbon music wire Es = 210 GPa, rho = 7850 kg/m^3
+        var dMeters = (8.0 * f1Exact * scaleLenM * scaleLenM / Double.pi) * sqrt(7850.0 * max(bEst, 1e-7) / 210.0e9)
+        var dMils = (dMeters / 0.0254) * 1000.0
+        // For open-string plain G candidates (150..218 Hz, >= 1.35s), use settled (+0.45s) sub-bin Goertzel dispersion
+        // to eliminate initial pluck-tension pitch glide and 0.73 Hz FFT bin quantization
+        if f1Exact >= 150.0 && f1Exact <= 218.0 && Double(e - s) / TARGET_SR >= 1.35 {
+            if let settled = refineSettledPlainGDispersion(x, onsetSample: s, endSample: e, seedF1: f1Exact, scaleLenM: scaleLenM) {
+                bEst = settled.bEst
+                dMils = settled.diaMils
+                dMeters = (dMils / 1000.0) * 0.0254
+            }
+        }
 
         // Upgrade #7: Pluck-position (u0 = x0 / L in [0.07, 0.28]) comb-notch deconvolution on wound strings (f1 < 175 Hz)
         var loH = 1e-26, hiH = 1e-26
@@ -3316,10 +3407,12 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
         }
 
+        let gMils = verified.first(where: { $0.targetSlot == 3 })?.plainDiaMils ?? 16.0
         let plainSum = verified.filter { ($0.targetSlot ?? 0) >= 3 }.reduce(0.0) { $0 + $1.plainDiaMils }
         let preview: [String: Double] = [
             "stringsCaptured": Double(verified.count),
             "expectedStrings": 6.0,
+            "plainGMils": roundTo(gMils, 2),
             "plainDiaSumMils": roundTo(plainSum, 2)
         ]
 
@@ -3341,7 +3434,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                     rmsDb: n.rmsDb
                 )
             }
-            let gaugeInfo = formatKnownGaugeSet(context.knownStringSet)?.label ?? classifyPlainGaugeSum(plainSum).label
+            let gaugeInfo = formatKnownGaugeSet(context.knownStringSet)?.label ?? classifyGStringGaugeMils(gMils).label
             let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.25, 2)
             let names = verified.map { $0.name }.joined(separator: " ")
             return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names)) • \(gaugeInfo)", capturedNotes: verified)
@@ -3847,6 +3940,7 @@ struct ScorecardScalars: Codable {
     var coverSquealRatioDb: Double? = nil
     var coverDecayMs: Double? = nil
 
+    var plainGMils: Double? = nil
     var plainDiaSumMils: Double? = nil
     var detectedStringSet: String? = nil
     var detectedTuning: String? = nil
@@ -3876,6 +3970,7 @@ struct SessionScorecard: Codable {
     let detectedTuning: String
     let detectedStringSet: String
     let healthyCount: Int
+    let specCount: Int
     let attentionCount: Int
     let inconclusiveCount: Int
     let scalars: ScorecardScalars
@@ -4240,12 +4335,12 @@ func scoreBenchSession(
     var detectedSetLabel = "Unknown Gauge"
     var nominalGMils = 17.0
     if let opens = ctx.openStrings, opens.count == 6 {
-        let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
+        let gMils = opens[3].plainDiaMils
         if let locked = formatKnownGaugeSet(ctx.knownStringSet) {
             detectedSetLabel = locked.label
             nominalGMils = locked.plainGMils
         } else {
-            let auto = classifyPlainGaugeSum(plainSum)
+            let auto = classifyGStringGaugeMils(gMils)
             detectedSetLabel = auto.label
             nominalGMils = auto.nominalGMils
         }
@@ -4665,21 +4760,32 @@ func scoreBenchSession(
         }
         scalars.wiringType = wiringCode
 
+        let t10Tilt = potTone10?.trebleAtMinus6dB ?? -10.0
+        let swappedLugsFault = t10Tilt < -17.0
+        let oversizedBleedFault = t10Tilt > 4.5
+        let isWiringFault = swappedLugsFault || oversizedBleedFault
+
         let explain: String
-        switch wiringCode {
-        case "50s":
-            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB shift confirms 1950s Vintage Wiring, which keeps rolled-back guitar volumes clearer and more open.", shiftDb)
-        case "treble_bleed":
-            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB reading shows a Treble-Bleed circuit across the Volume pot that preserves highs as you turn down.", shiftDb)
-        default:
-            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB shift confirms Modern Standard Wiring—identical to '50s wiring at full Volume 10, with a smoother, darker treble roll-off as you turn Volume down.", shiftDb)
+        if swappedLugsFault {
+            explain = String(format: "Measures how treble changes as you roll Volume down, checking both wiring style and lug wiring order. Treble collapsed by %.1f dB on slight rollback, which points to swapped Volume pot lugs (pickup wired to the center wiper instead of outer Lug 1).", t10Tilt)
+        } else if oversizedBleedFault {
+            explain = String(format: "Measures how treble changes as you roll Volume down, checking both wiring style and capacitor sizing. Treble jumped %+.1f dB brighter at Tone 10, indicating an oversized or undamped treble-bleed capacitor.", t10Tilt)
+        } else {
+            switch wiringCode {
+            case "50s":
+                explain = String(format: "Measures how treble changes as you roll Volume down, which identifies your control wiring style. Your %+.1f dB shift matches 1950s Vintage Wiring, keeping rolled-back volumes clearer and more open.", shiftDb)
+            case "treble_bleed":
+                explain = String(format: "Measures how treble changes as you roll Volume down, which identifies your control wiring style. Your %+.1f dB reading matches a Treble-Bleed circuit across the Volume pot that preserves highs as you turn down.", shiftDb)
+            default:
+                explain = String(format: "Measures how treble changes as you roll Volume down, which identifies your control wiring style. Your %+.1f dB shift matches Modern Standard Wiring—identical to '50s wiring at full Volume 10, with a smoother, darker roll-off when turning Volume down.", shiftDb)
+            }
         }
         appendStandardMetric(
             id: "volume_rollback_wiring",
             group: "Electronics & Contact Health",
             title: "Volume Roll-Back Treble Shift",
             measuredValue: String(format: "%+.1f dB", shiftDb),
-            status: "Healthy",
+            status: isWiringFault ? "Attention" : "Spec",
             typicalRangeLabel: rangeLbl,
             scaleLeftLabel: leftLbl,
             scaleRightLabel: rightLbl,
@@ -4857,22 +4963,25 @@ func scoreBenchSession(
         }
     }
 
-    // Card 10: Pickup Treble Peak (Tone at 10) in kHz
+    // Card 10: Pickup Treble Peak (Tone at 10) in kHz — Guitar Spec (flags Attention only if < 1.45 kHz coil/load fault)
     if let f0Hz = measuredF0Hz {
         let f0Khz = f0Hz / 1000.0
-        let f0Ok = f0Khz >= 1.50 && f0Khz <= 5.00
-        let f0Bar = makeCalibratedBar(value: f0Khz, leftValue: 1.20, rightValue: 5.20, healthyFrom: 1.50, healthyTo: 5.00)
+        let f0Ok = f0Khz >= 1.45 && f0Khz <= 5.20
+        let f0Bar = makeCalibratedBar(value: f0Khz, leftValue: 1.20, rightValue: 5.20, healthyFrom: 1.45, healthyTo: 5.00)
+        let f0Explain = f0Ok
+            ? String(format: "Measures the natural treble resonant peak of your pickup loaded by your guitar's pots and cable. Peaking at %.2f kHz defines your pickup's voice—humbuckers typically sit around 2.0–2.8 kHz while single-coils sit brighter around 3.2–4.5 kHz.", f0Khz)
+            : String(format: "Measures the natural treble resonant peak of your pickup loaded by your guitar's pots and cable. An unusually low %.2f kHz peak suggests heavy capacitive cable loading, wrong pot values, or a partially shorted coil.", f0Khz)
         appendStandardMetric(
             id: "pickup_resonance",
             group: "Electronics & Contact Health",
             title: "Pickup Treble Peak (Tone at 10)",
             measuredValue: String(format: "%.2f kHz", f0Khz),
-            status: f0Ok ? "Healthy" : "Attention",
-            typicalRangeLabel: "Typical: 1.50 – 5.00 kHz",
+            status: f0Ok ? "Spec" : "Attention",
+            typicalRangeLabel: "Spec: 1.50 – 5.00 kHz",
             scaleLeftLabel: "1.2 kHz · Warm",
             scaleRightLabel: "5.2 kHz · Bright",
             bar: f0Bar,
-            explanation: String(format: "Measures the natural treble resonant peak of your pickup loaded by your guitar's pots and cable. A peak at %.2f kHz shapes your guitar's upper-mid bite—humbuckers typically sit around 2.0–2.8 kHz while single-coils sit brighter around 3.2–4.5 kHz.", f0Khz)
+            explanation: f0Explain
         )
     } else {
         appendStandardMetric(
@@ -4881,7 +4990,7 @@ func scoreBenchSession(
             title: "Pickup Treble Peak (Tone at 10)",
             measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Typical: 1.50 – 5.00 kHz",
+            typicalRangeLabel: "Spec: 1.50 – 5.00 kHz",
             scaleLeftLabel: "1.2 kHz · Warm",
             scaleRightLabel: "5.2 kHz · Bright",
             bar: defaultMidBar,
@@ -4889,23 +4998,23 @@ func scoreBenchSession(
         )
     }
 
-    // Card 11: Tone-Zero Peak ("Woman Tone") in Hz (only on guitars with a Tone knob)
+    // Card 11: Tone-Zero Peak ("Woman Tone") in Hz — Guitar Spec (flags Attention only if tone cap fails to engage)
     if hw.knobLayout != "1v0t" {
         if let womanHz = measuredWomanHz {
             let wOk = womanHz >= 170.0 && womanHz <= 620.0
             let wBar = makeCalibratedBar(value: womanHz, leftValue: 130.0, rightValue: 680.0, healthyFrom: 170.0, healthyTo: 620.0)
             let wExplain = wOk
-                ? String(format: "Measures the warm midrange resonant peak created by your tone capacitor when the Tone knob is rolled all the way to 0. Peaking at %.0f Hz confirms your tone pot and capacitor are working properly for smooth, vocal rolled-off lead tones.", womanHz)
-                : String(format: "Measures the resonant peak created by your tone capacitor when the Tone knob is rolled to 0. A reading of %.0f Hz falls outside normal capacitor ranges—check that the Tone knob reached 0 or inspect the tone capacitor solder joint.", womanHz)
+                ? String(format: "Measures the warm midrange resonant peak set by your pickup inductance and tone capacitor when Tone is at 0. Peaking at %.0f Hz is normal for a working tone circuit (0.022 µF typically sits higher than 0.047 µF).", womanHz)
+                : String(format: "Measures the resonant peak set by your tone capacitor when Tone is rolled to 0. A reading of %.0f Hz falls outside normal capacitor values—check for a cold solder joint on the tone capacitor or tone pot ground.", womanHz)
             appendStandardMetric(
                 id: "tone_zero_woman_tone",
                 group: "Electronics & Contact Health",
                 title: "Tone-Zero Peak (\"Woman Tone\")",
                 measuredValue: String(format: "%.0f Hz", womanHz),
-                status: wOk ? "Healthy" : "Attention",
-                typicalRangeLabel: "Healthy: 170 – 620 Hz",
-                scaleLeftLabel: "130 Hz · Deep",
-                scaleRightLabel: "680 Hz · Mid-Focused",
+                status: wOk ? "Spec" : "Attention",
+                typicalRangeLabel: "Spec: 170 – 620 Hz",
+                scaleLeftLabel: "130 Hz · 0.047 µF",
+                scaleRightLabel: "680 Hz · 0.015 µF",
                 bar: wBar,
                 explanation: wExplain
             )
@@ -4916,11 +5025,11 @@ func scoreBenchSession(
                 title: "Tone-Zero Peak (\"Woman Tone\")",
                 measuredValue: "Not Measured",
                 status: "Inconclusive",
-                typicalRangeLabel: "Healthy: 170 – 620 Hz",
-                scaleLeftLabel: "130 Hz · Deep",
-                scaleRightLabel: "680 Hz · Mid-Focused",
+                typicalRangeLabel: "Spec: 170 – 620 Hz",
+                scaleLeftLabel: "130 Hz · 0.047 µF",
+                scaleRightLabel: "680 Hz · 0.015 µF",
                 bar: defaultMidBar,
-                explanation: "Measures the warm midrange resonant peak created by your tone capacitor when Tone is rolled to 0. Record Step 2 to check your tone capacitor circuit."
+                explanation: "Measures the warm midrange resonant peak created by your tone capacitor when Tone is rolled to 0. Record Step 2 to measure your tone capacitor circuit."
             )
         }
     }
@@ -4963,16 +5072,32 @@ func scoreBenchSession(
         )
     }
 
-    // 13. Wound-String Brightness (dB)
+    // 13 & 14. Estimated String Gauge (Spec, 3rd G diameter in mils) AND Wound-String Brightness (Health, dB)
     if let opens = ctx.openStrings, opens.count == 6 {
+        let gMils = opens[3].plainDiaMils
         let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
         let lowCrisp = opens[0].hiHarmDb
         let medOpenRms = medianVal(opens.map { $0.rmsDb })
+        scalars.plainGMils = roundTo(gMils, 2)
         scalars.plainDiaSumMils = roundTo(plainSum, 2)
         scalars.detectedStringSet = detectedSetLabel
         scalars.detectedTuning = detectedTuning
         scalars.woundCrispnessDb = roundTo(lowCrisp, 2)
         scalars.openMedianRmsDb = roundTo(medOpenRms, 2)
+
+        let gBar = makeCalibratedBar(value: gMils, leftValue: 14.5, rightValue: 18.5, healthyFrom: 14.8, healthyTo: 18.3)
+        appendStandardMetric(
+            id: "estimated_string_gauge",
+            group: "Strings, Nut & Setup",
+            title: "Estimated 3rd-String Gauge",
+            measuredValue: String(format: "%.1f mil", gMils),
+            status: "Spec",
+            typicalRangeLabel: "Spec: .009s ≈ 16.0 mil · .010s ≈ 17.0 mil",
+            scaleLeftLabel: "14.5 mil · .008s",
+            scaleRightLabel: "18.5 mil · .011s",
+            bar: gBar,
+            explanation: String(format: "Estimates your plain 3rd (G) string diameter in thousandths of an inch (mil) from settled harmonic stiffness—%.1f mil matches %@. Standard .009 and hybrid .009–.046 sets both use a 16.0 mil (.016\") G string, while .010 sets use 17.0 mil (.017\").", gMils, detectedSetLabel)
+        )
 
         let isHealthy = lowCrisp >= -17.5
         let bar = makeCalibratedBar(value: lowCrisp, leftValue: -28.0, rightValue: -4.0, healthyFrom: -17.5, healthyTo: -4.0)
@@ -4992,6 +5117,18 @@ func scoreBenchSession(
             explanation: explain
         )
     } else {
+        appendStandardMetric(
+            id: "estimated_string_gauge",
+            group: "Strings, Nut & Setup",
+            title: "Estimated 3rd-String Gauge",
+            measuredValue: "Not Measured",
+            status: "Inconclusive",
+            typicalRangeLabel: "Spec: .009s ≈ 16.0 mil · .010s ≈ 17.0 mil",
+            scaleLeftLabel: "14.5 mil · .008s",
+            scaleRightLabel: "18.5 mil · .011s",
+            bar: defaultMidBar,
+            explanation: "Estimates your plain 3rd (G) string diameter in thousandths of an inch (mil) from harmonic stiffness. Record Step 7 to estimate string gauge."
+        )
         appendStandardMetric(
             id: "string_gauge_freshness",
             group: "Strings, Nut & Setup",
@@ -5149,6 +5286,7 @@ func scoreBenchSession(
     }
 
     let healthyCnt = metrics.filter { $0.status == "Healthy" }.count
+    let specCnt = metrics.filter { $0.status == "Spec" }.count
     let attentionCnt = metrics.filter { $0.status == "Attention" }.count
     let inconclusiveCnt = metrics.filter { $0.status == "Inconclusive" }.count
 
@@ -5158,14 +5296,14 @@ func scoreBenchSession(
 
     let iso = ISO8601DateFormatter().string(from: Date())
     var md = "# Universal 1 MΩ Guitar Bench Scorecard (v2) — \(ctx.guitarName)\n\n"
-    md += "- **Scale Length:** `\(String(format: "%.2f", ctx.scaleLengthInches))\"`  •  **Tuning:** `\(detectedTuning)`  •  **Detected Strings:** `\(detectedSetLabel)`\n"
-    md += "- **Summary:** `\(healthyCnt)` Healthy  •  `\(attentionCnt)` Attention  •  `\(inconclusiveCnt)` Inconclusive\n\n"
+    md += "- **Scale Length:** `\(String(format: "%.2f", ctx.scaleLengthInches))\"`  •  **Tuning:** `\(detectedTuning)`  •  **Estimated Strings:** `\(detectedSetLabel)`\n"
+    md += "- **Summary:** `\(healthyCnt)` Healthy  •  `\(specCnt)` Specs  •  `\(attentionCnt)` Attention  •  `\(inconclusiveCnt)` Inconclusive\n\n"
 
     for grp in ["Neck & Wood Resonance", "Electronics & Contact Health", "Strings, Nut & Setup"] {
         md += "## \(grp)\n\n"
         for m in metrics where m.group == grp {
             md += "### \(m.number). \(m.title) — **\(m.measuredValue)** [`\(m.status)`]\n"
-            md += "*(Typical store range: \(m.typicalRangeLabel))*\n\n"
+            md += "*(\(m.typicalRangeLabel))*\n\n"
             md += "\(m.explanation)\n\n"
         }
     }
@@ -5187,6 +5325,7 @@ func scoreBenchSession(
         detectedTuning: detectedTuning,
         detectedStringSet: detectedSetLabel,
         healthyCount: healthyCnt,
+        specCount: specCnt,
         attentionCount: attentionCnt,
         inconclusiveCount: inconclusiveCnt,
         scalars: scalars,

@@ -424,29 +424,36 @@ const VARIANCE_ROW_SPECS = [
     digits: 1,
   },
   {
-    key: 'woundCrispnessDb',
+    key: 'plainGMils',
     metricNumber: 13,
+    label: 'Estimated 3rd-String Gauge',
+    unit: 'mil',
+    digits: 2,
+  },
+  {
+    key: 'woundCrispnessDb',
+    metricNumber: 14,
     label: 'Wound-String Brightness',
     unit: 'dB',
     digits: 1,
   },
   {
     key: 'nutMaxAbsCents',
-    metricNumber: 14,
+    metricNumber: 15,
     label: 'Nut Post-Bend Return',
     unit: 'cents',
     digits: 1,
   },
   {
     key: 'neckMagBeatHz',
-    metricNumber: 15,
+    metricNumber: 16,
     label: 'Neck-Pickup Magnetic Pull',
     unit: 'Hz',
     digits: 2,
   },
   {
     key: 'fret12MeanIntonationCents',
-    metricNumber: 16,
+    metricNumber: 17,
     label: '12th-Fret Mean Intonation',
     unit: 'cents',
     digits: 2,
@@ -607,28 +614,30 @@ export function computeGuitarDriftAndVariance(
     }
 
     // 4. strings_or_tuning_changed (presetImpact: "medium")
+    const prevG = sPrev.plainGMils ?? (numOk(sPrev.plainDiaSumMils) ? sPrev.plainDiaSumMils * (16 / 36) : undefined);
+    const newG = sNew.plainGMils ?? (numOk(sNew.plainDiaSumMils) ? sNew.plainDiaSumMils * (16 / 36) : undefined);
     const gaugeChanged =
       Boolean(sPrev.detectedStringSet && sNew.detectedStringSet) &&
       sPrev.detectedStringSet !== sNew.detectedStringSet &&
-      absDiff(sPrev.plainDiaSumMils, sNew.plainDiaSumMils) > 2.6;
+      absDiff(prevG, newG) > 0.85;
     const tuningChanged =
       Boolean(sPrev.detectedTuning && sNew.detectedTuning) &&
       sPrev.detectedTuning !== sNew.detectedTuning;
     const crispDelta = absDiff(sPrev.woundCrispnessDb, sNew.woundCrispnessDb);
     if (gaugeChanged || tuningChanged || crispDelta > 4.5) {
-      if (gaugeChanged) shiftedScalarKeys.add('plainDiaSumMils');
+      if (gaugeChanged) shiftedScalarKeys.add('plainGMils');
       if (crispDelta > 4.5) shiftedScalarKeys.add('woundCrispnessDb');
 
       driftItems.push({
         id: 'strings_or_tuning_changed',
         title: 'String Gauge, Tuning, or Wound Freshness Changed',
-        metricNumbers: [10],
+        metricNumbers: [13, 14],
         presetImpact: 'medium',
         presetImpactLabel: 'Medium — Check Presence & Tightness',
         stepIds: ['s7_open_strings'],
         flaggedStepIds: ['s7_open_strings'],
-        prevDisplay: `${sPrev.detectedTuning || 'Standard'} • ${sPrev.detectedStringSet || 'Set'} (${fmtVal(sPrev.plainDiaSumMils, 1, 'mil')}, ${fmtVal(sPrev.woundCrispnessDb, 1, 'dB')})`,
-        newDisplay: `${sNew.detectedTuning || 'Standard'} • ${sNew.detectedStringSet || 'Set'} (${fmtVal(sNew.plainDiaSumMils, 1, 'mil')}, ${fmtVal(sNew.woundCrispnessDb, 1, 'dB')})`,
+        prevDisplay: `${sPrev.detectedTuning || 'Standard'} • ${sPrev.detectedStringSet || 'Set'} (${fmtVal(prevG, 1, 'mil G')}, ${fmtVal(sPrev.woundCrispnessDb, 1, 'dB')})`,
+        newDisplay: `${sNew.detectedTuning || 'Standard'} • ${sNew.detectedStringSet || 'Set'} (${fmtVal(newG, 1, 'mil G')}, ${fmtVal(sNew.woundCrispnessDb, 1, 'dB')})`,
         deltaDisplay: tuningChanged
           ? `${sPrev.detectedTuning} → ${sNew.detectedTuning}`
           : gaugeChanged
@@ -1123,12 +1132,18 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
     }
 
     const totalMetrics = Array.isArray(latestSc.metrics) ? latestSc.metrics.length : 16;
+    const specCnt =
+      latestSc.specCount ?? (latestSc.metrics || []).filter((m) => m.status === 'Spec').length;
+    const healthTot =
+      (latestSc.healthyCount ?? 0) +
+      (latestSc.attentionCount ?? 0) +
+      (latestSc.inconclusiveCount ?? 0);
     lines.push(
-      `## Latest Active Run #${latestRun.runNumber} — ${totalMetrics}-Metric Scorecard (\`latest_scorecard.json\`)`
+      `## Latest Active Run #${latestRun.runNumber} — ${totalMetrics}-Item Scorecard (\`latest_scorecard.json\`)`
     );
     lines.push('');
     lines.push(
-      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Detected Strings:** \`${latestSc.detectedStringSet || 'Unknown'}\` • **Health:** \`${latestSc.healthyCount}/${totalMetrics} Healthy\`, \`${latestSc.attentionCount} Attention\`, \`${latestSc.inconclusiveCount} Inconclusive\``
+      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Estimated Strings:** \`${latestSc.detectedStringSet || 'Unknown'}\` • **Summary:** \`${latestSc.healthyCount}/${healthTot} Health Checks Passed\`, \`${specCnt} Specs\`, \`${latestSc.attentionCount} Attention\``
     );
     lines.push('');
     for (const m of latestSc.metrics || []) {
@@ -1475,6 +1490,7 @@ export function recordScoredGuitarRun(
       detectedTuning: scorecard.detectedTuning || '',
       detectedStringSet: scorecard.detectedStringSet || '',
       healthyCount: scorecard.healthyCount ?? 0,
+      specCount: scorecard.specCount ?? 0,
       attentionCount: scorecard.attentionCount ?? 0,
       inconclusiveCount: scorecard.inconclusiveCount ?? 0,
       totalMetrics: Array.isArray(scorecard.metrics) ? scorecard.metrics.length : 16,
@@ -1490,6 +1506,7 @@ export function recordScoredGuitarRun(
     existingEntry.detectedStringSet =
       scorecard.detectedStringSet || existingEntry.detectedStringSet || '';
     existingEntry.healthyCount = scorecard.healthyCount ?? 0;
+    existingEntry.specCount = scorecard.specCount ?? existingEntry.specCount ?? 0;
     existingEntry.attentionCount = scorecard.attentionCount ?? 0;
     existingEntry.inconclusiveCount = scorecard.inconclusiveCount ?? 0;
     existingEntry.totalMetrics = Array.isArray(scorecard.metrics)

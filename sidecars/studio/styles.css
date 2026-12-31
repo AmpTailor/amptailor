@@ -1264,6 +1264,12 @@ html, body {
   color: #86EFAC;
 }
 
+.bench-badge--spec {
+  background: rgba(196, 154, 69, 0.17);
+  border: 1px solid rgba(223, 186, 107, 0.48);
+  color: var(--brass-bright);
+}
+
 .bench-badge--attention {
   background: rgba(180, 83, 9, 0.32);
   border: 1px solid rgba(251, 191, 36, 0.58);
@@ -1376,6 +1382,12 @@ html, body {
   border-right: 1px solid rgba(74, 222, 128, 0.42);
 }
 
+.bench-range-sweet--spec {
+  background: rgba(223, 186, 107, 0.20);
+  border-left: 1px solid rgba(223, 186, 107, 0.46);
+  border-right: 1px solid rgba(223, 186, 107, 0.46);
+}
+
 .bench-range-pin {
   position: absolute;
   top: 50%;
@@ -1391,6 +1403,11 @@ html, body {
 .bench-range-pin--healthy {
   background: #4ADE80;
   box-shadow: 0 0 6px rgba(74, 222, 128, 0.75);
+}
+
+.bench-range-pin--spec {
+  background: var(--brass-bright);
+  box-shadow: 0 0 6px rgba(223, 186, 107, 0.75);
 }
 
 .bench-range-pin--attention {

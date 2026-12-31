@@ -1831,19 +1831,27 @@
               const statusBadgeHtml =
                 statusKey === 'healthy'
                   ? `<span class="bench-badge bench-badge--healthy">Healthy</span>`
-                  : statusKey === 'attention'
-                    ? `<span class="bench-badge bench-badge--attention">Needs Attention</span>`
-                    : `<span class="bench-badge bench-badge--inconclusive">Not Measured</span>`;
+                  : statusKey === 'spec'
+                    ? `<span class="bench-badge bench-badge--spec">Spec</span>`
+                    : statusKey === 'attention'
+                      ? `<span class="bench-badge bench-badge--attention">Needs Attention</span>`
+                      : `<span class="bench-badge bench-badge--inconclusive">Not Measured</span>`;
               const cardCls =
                 statusKey === 'attention'
                   ? 'bench-metric-card bench-metric-card--attention'
                   : 'bench-metric-card';
+              const sweetCls =
+                statusKey === 'spec'
+                  ? 'bench-range-sweet bench-range-sweet--spec'
+                  : 'bench-range-sweet';
               const pinCls =
                 statusKey === 'healthy'
                   ? 'bench-range-pin--healthy'
-                  : statusKey === 'attention'
-                    ? 'bench-range-pin--attention'
-                    : '';
+                  : statusKey === 'spec'
+                    ? 'bench-range-pin--spec'
+                    : statusKey === 'attention'
+                      ? 'bench-range-pin--attention'
+                      : '';
               const sweetLeft = Math.max(0, Math.min(96, Number(m.sweetSpotStartPct ?? 40)));
               const sweetWidth = Math.max(
                 4,
@@ -1867,7 +1875,7 @@
                   </div>
                   <div class="bench-range-wrap">
                     <div class="bench-range-bar">
-                      <div class="bench-range-sweet" style="left:${sweetLeft}%;width:${sweetWidth}%;"></div>
+                      <div class="${sweetCls}" style="left:${sweetLeft}%;width:${sweetWidth}%;"></div>
                       <div class="bench-range-pin ${pinCls}" style="left:${pinPos}%;"></div>
                     </div>
                     ${
@@ -1896,7 +1904,19 @@
         })
         .join('');
 
-      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 16;
+      const specCount =
+        sc.specCount ?? (sc.metrics || []).filter((m) => m.status === 'Spec').length;
+      const healthTotal =
+        (sc.healthyCount ?? 0) + (sc.attentionCount ?? 0) + (sc.inconclusiveCount ?? 0);
+      const healthParts = [`${sc.healthyCount ?? 0} of ${healthTotal} health checks passed`];
+      if ((sc.attentionCount ?? 0) > 0) {
+        healthParts.push(`${sc.attentionCount} need attention`);
+      }
+      if (specCount > 0) {
+        healthParts.push(`${specCount} specs`);
+      }
+      const healthSummary = healthParts.join(' • ');
+
       const topNoticeHtml = isHistorical
         ? `
           <div class="bench-note-bar">
@@ -1907,10 +1927,6 @@
           </div>
         `
         : renderChangesBannerHtml(runMeta, driftRep);
-
-      const healthSummary = `${sc.healthyCount ?? 0} of ${totalCount} checks healthy${
-        (sc.attentionCount ?? 0) > 0 ? ` • ${sc.attentionCount} need attention` : ''
-      }`;
 
       return `
         <div class="bench-scroll">
@@ -1984,10 +2000,8 @@
           const isLatest = r.runId === st.latestRun?.runId && r.status === 'active';
           const isDisc = r.status === 'discarded';
           const statusTxt = isDisc ? 'Discarded' : isLatest ? 'Latest' : 'Saved';
-          const totChecks =
-            r.totalMetrics ||
-            (r.healthyCount ?? 0) + (r.attentionCount ?? 0) + (r.inconclusiveCount ?? 0) ||
-            16;
+          const healthTot =
+            (r.healthyCount ?? 0) + (r.attentionCount ?? 0) + (r.inconclusiveCount ?? 0) || 13;
 
           return `
             <div class="bench-run-row ${isLatest ? 'bench-run-row--latest' : ''} ${isDisc ? 'bench-run-row--discarded' : ''}">
@@ -1999,7 +2013,7 @@
                   </span>
                 </div>
                 <div class="bench-run-row__meta">
-                  ${r.healthyCount ?? 0} of ${totChecks} healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
+                  ${r.healthyCount ?? 0} of ${healthTot} health checks passed${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
                 </div>
                 ${r.changeNote ? `<div class="bench-run-row__note">${esc(r.changeNote)}</div>` : ''}
               </div>
