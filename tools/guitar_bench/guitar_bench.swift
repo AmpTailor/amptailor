@@ -210,9 +210,23 @@ let V2_BENCH_STEPS: [StepSpec] = [
         standardPrompt: "Select Bridge pickup (all knobs stay at 10). Pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring about 2 seconds until its box checks off."
     ),
     StepSpec(
+        id: "s9_fret12_intonation",
+        aliases: ["s9", "5b_fret12_all6", "5b"],
+        order: 8,
+        title: "12th-Fret Intonation",
+        triggerMode: "event_notes",
+        durationSec: 60.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+        lesPaulBadge: "Switch: TREBLE • 12th Fret (Feather-Light Touch) • Strings 6th → 1st",
+        standardBadge: "Switch: BRIDGE • 12th Fret (Feather-Light Touch) • Strings 6th → 1st",
+        lesPaulPrompt: "Do not retune. At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds.",
+        standardPrompt: "Do not retune. At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
+    ),
+    StepSpec(
         id: "s8_nut_postbend",
         aliases: ["s8", "4b_nut_binding_postbend", "4b"],
-        order: 8,
+        order: 9,
         title: "Nut Slot Pinching (Post-Bend Return)",
         triggerMode: "event_notes",
         durationSec: 50.0,
@@ -222,20 +236,6 @@ let V2_BENCH_STEPS: [StepSpec] = [
         standardBadge: "Switch: BRIDGE • D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open",
         lesPaulPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds.",
         standardPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds."
-    ),
-    StepSpec(
-        id: "s9_fret12_intonation",
-        aliases: ["s9", "5b_fret12_all6", "5b"],
-        order: 9,
-        title: "12th-Fret Intonation",
-        triggerMode: "event_notes",
-        durationSec: 60.0,
-        onsetThreshold: 0.0042,
-        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
-        lesPaulBadge: "Switch: TREBLE • 12th Fret (Feather-Light Touch) • Strings 6th → 1st",
-        standardBadge: "Switch: BRIDGE • 12th Fret (Feather-Light Touch) • Strings 6th → 1st",
-        lesPaulPrompt: "At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds.",
-        standardPrompt: "At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
     ),
     StepSpec(
         id: "s10_mid_neck_sustain",
@@ -306,7 +306,7 @@ struct LockedOpenString: Codable {
     let stringIndex: Int  // 0 (6th) .. 5 (1st)
     let midi: Int
     let name: String
-    let f1: Double
+    var f1: Double
     let inharmonicityB: Double
     let hiHarmDb: Double
     let t60Energy: Double
@@ -711,37 +711,15 @@ func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
         standardPrompt: s7Prompt
     ))
 
-    // Step 8: Nut Slot Pinching
-    let s8Badge = isSingle
-        ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
-    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds."
-    raw.append(StepSpec(
-        id: "s8_nut_postbend",
-        aliases: ["s8", "4b_nut_binding_postbend", "4b"],
-        order: 8,
-        title: "Nut Slot Pinching (Post-Bend Return)",
-        triggerMode: "event_notes",
-        durationSec: 50.0,
-        onsetThreshold: 0.0038,
-        slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
-        badge: s8Badge,
-        prompt: s8Prompt,
-        lesPaulBadge: s8Badge,
-        standardBadge: s8Badge,
-        lesPaulPrompt: s8Prompt,
-        standardPrompt: s8Prompt
-    ))
-
-    // Step 9: 12th-Fret Feather-Touch Intonation
+    // Step 8: 12th-Fret Feather-Touch Intonation (immediately after Open Strings so bends never contaminate open reference!)
     let s9Badge = isSingle
         ? "12th Fret (Feather-Light Touch) • Strings 6th → 1st"
         : "Pickup: \(hw.bridgePosLabel.uppercased()) • 12th Fret (Feather-Light Touch) • Strings 6th → 1st"
-    let s9Prompt = "At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
+    let s9Prompt = "Do not retune. At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
     raw.append(StepSpec(
         id: "s9_fret12_intonation",
         aliases: ["s9", "5b_fret12_all6", "5b"],
-        order: 9,
+        order: 8,
         title: "12th-Fret Intonation",
         triggerMode: "event_notes",
         durationSec: 60.0,
@@ -753,6 +731,28 @@ func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
         standardBadge: s9Badge,
         lesPaulPrompt: s9Prompt,
         standardPrompt: s9Prompt
+    ))
+
+    // Step 9: Nut Slot Pinching (runs AFTER 12th-Fret Intonation so full-step bends don't detune intonation check)
+    let s8Badge = isSingle
+        ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
+    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds."
+    raw.append(StepSpec(
+        id: "s8_nut_postbend",
+        aliases: ["s8", "4b_nut_binding_postbend", "4b"],
+        order: 9,
+        title: "Nut Slot Pinching (Post-Bend Return)",
+        triggerMode: "event_notes",
+        durationSec: 50.0,
+        onsetThreshold: 0.0038,
+        slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
+        badge: s8Badge,
+        prompt: s8Prompt,
+        lesPaulBadge: s8Badge,
+        standardBadge: s8Badge,
+        lesPaulPrompt: s8Prompt,
+        standardPrompt: s8Prompt
     ))
 
     // Step 10: Mid-Neck Sustain & Dead-Spot Sweep
@@ -4087,6 +4087,13 @@ func scoreBenchSession(
         cleanNutNotes = refined.capturedNotes
     }
 
+    func wavMtime(_ p: String?) -> Date? {
+        guard let p = p, let attrs = try? fm.attributesOfItem(atPath: p) else { return nil }
+        return attrs[.modificationDate] as? Date
+    }
+    let latestS7Mtime = wavsS7.compactMap { wavMtime($0.path) }.max()
+    let bestS8Mtime = wavMtime(bestS8?.path)
+
     // ------------------------------------------------------------------------
     // Pass 3: Multi-Note Merging Across Attempts (s9/5B, s10/6A, s11, + v1 5A/5C/6B)
     // ------------------------------------------------------------------------
@@ -4121,6 +4128,23 @@ func scoreBenchSession(
         for (att, path) in wavs {
             var attCtx = ctx
             if let attOpen = openMapByAttempt[att] { attCtx.openStrings = attOpen }
+            // If Nut Post-Bend (`s8_nut_postbend`) was recorded after Open Strings (`s7`) and BEFORE
+            // 12th-Fret Intonation (`s9_fret12_intonation`), carry over the verified post-bend open
+            // string pitches so string-bend detuning is not misattributed to bridge saddle intonation!
+            if spec.id == "s9_fret12_intonation",
+               !cleanNutNotes.isEmpty,
+               let t8 = bestS8Mtime,
+               let t9 = wavMtime(path),
+               t8 < t9,
+               (latestS7Mtime == nil || latestS7Mtime! <= t8),
+               var updatedOpens = attCtx.openStrings {
+                for nutN in cleanNutNotes {
+                    if let sIdx = nutN.targetSlot, sIdx >= 0 && sIdx < updatedOpens.count {
+                        updatedOpens[sIdx].f1 = nutN.f1
+                    }
+                }
+                attCtx.openStrings = updatedOpens
+            }
             let res = validateStepWav(stepId: spec.id, wavPath: path, context: &attCtx)
             if res.valid && res.qualityScore > bestSingleScore {
                 bestSingleScore = res.qualityScore
@@ -4998,7 +5022,7 @@ func scoreBenchSession(
             scaleLeftLabel: "14 c · Pinching",
             scaleRightLabel: "0 c · Smooth",
             bar: defaultMidBar,
-            explanation: "Measures how many cents an open string stays out of tune after releasing a full-step bend. Record Step 8 to check for nut slot friction."
+            explanation: "Measures how many cents an open string stays out of tune after releasing a full-step bend. Record Step 9 to check for nut slot friction."
         )
     }
 
@@ -5090,7 +5114,7 @@ func scoreBenchSession(
             scaleLeftLabel: "18 c · Off",
             scaleRightLabel: "0 c · Spot-On",
             bar: defaultMidBar,
-            explanation: "Measures the largest 12th-fret pitch error across all 6 strings relative to their open strings. Record Steps 7 and 9 to check bridge intonation."
+            explanation: "Measures the largest 12th-fret pitch error across all 6 strings relative to their open strings. Record Steps 7 and 8 to check bridge intonation."
         )
     }
 

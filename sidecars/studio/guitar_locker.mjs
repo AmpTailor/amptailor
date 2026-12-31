@@ -459,8 +459,8 @@ const STEP_ORDER_MAP = {
   s5_toggle_switch: 5,
   s6_cover_microphonics: 6,
   s7_open_strings: 7,
-  s8_nut_postbend: 8,
-  s9_fret12_intonation: 9,
+  s9_fret12_intonation: 8,
+  s8_nut_postbend: 9,
   s10_mid_neck_sustain: 10,
   s11_upper_lead_and_stratitis: 11,
 };
@@ -654,7 +654,7 @@ export function computeGuitarDriftAndVariance(
         metricNumbers: [14, 16],
         presetImpact: 'setup_only',
         presetImpactLabel: 'Setup Only — No Amp Preset Rework Needed',
-        stepIds: ['s8_nut_postbend', 's9_fret12_intonation'],
+        stepIds: ['s9_fret12_intonation', 's8_nut_postbend'],
         flaggedStepIds: sortUniqueStepIds(flagged),
         prevDisplay: `Intonation ${fmtSigned(sPrev.fret12MeanIntonationCents, 1, 'c')} • Nut ${fmtVal(sPrev.nutMaxAbsCents, 1, 'c')}`,
         newDisplay: `Intonation ${fmtSigned(sNew.fret12MeanIntonationCents, 1, 'c')} • Nut ${fmtVal(sNew.nutMaxAbsCents, 1, 'c')}`,
@@ -665,7 +665,7 @@ export function computeGuitarDriftAndVariance(
         likelyChange:
           'Bridge saddle intonation / action adjusted, or nut slots lubricated or binding.',
         possibleSlip:
-          'Firmer fretting-hand squeeze at Fret 12 (Step 9) or incomplete Fret-3 bend before open pluck (Step 8).',
+          'Firmer fretting-hand squeeze at Fret 12 (Step 8) or incomplete Fret-3 bend before open pluck (Step 9).',
         presetAdvice:
           'Affects chord in-tuneness up the neck and bend tuning stability; amp EQ and gain presets do not need reworking.',
       });
