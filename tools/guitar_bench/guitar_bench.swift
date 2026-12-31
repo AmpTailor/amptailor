@@ -496,7 +496,7 @@ func resolveGuitarHardware(_ ctx: BenchSessionContext) -> ResolvedGuitarHardware
     )
 }
 
-func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
+func buildAdaptedSteps(for ctx: BenchSessionContext, stepSubsetIds: [String]? = nil) -> [StepSpec] {
     let hw = resolveGuitarHardware(ctx)
     let isSingle = hw.pickupSelector == "single_pickup"
     let noTone = hw.knobLayout == "1v0t"
@@ -516,316 +516,432 @@ func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
         knobsAt10 = "Volume and Tone at 10"
         knobsAreAt10 = "Volume and Tone are at 10"
     }
+
+    var orderedIds: [String] = ["s1_shielding_safety", "s2_pickup_scrape_t10_t0"]
+    if !noTone { orderedIds.append("s3_treble_wiring_and_pot") }
+    orderedIds.append("s4_rhythm_pot_and_bleed")
+    if !isSingle { orderedIds.append("s5_toggle_switch") }
+    orderedIds += [
+        "s6_cover_microphonics",
+        "s7_open_strings",
+        "s9_fret12_intonation",
+        "s8_nut_postbend",
+        "s10_mid_neck_sustain",
+        "s11_upper_lead_and_stratitis"
+    ]
+
+    if let subset = stepSubsetIds, !subset.isEmpty {
+        var allowed = Set<String>()
+        for rawId in subset {
+            let clean = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty { continue }
+            allowed.insert(resolveStepSpec(clean)?.id ?? clean)
+        }
+        let filtered = orderedIds.filter { allowed.contains($0) }
+        if !filtered.isEmpty {
+            orderedIds = filtered
+        }
+    }
+
+    let totalSelected = orderedIds.count
+    let tonePickupKey = (hw.knobLayout == "1v2t_strat_vintage") ? "neck" : "bridge"
+    let bleedPickupKey: String = {
+        if isSingle { return "bridge" }
+        return (hw.knobLayout == "1v2t_strat_vintage") ? "bridge" : "neck"
+    }()
+
+    func switchCommand(for pickupKey: String) -> String {
+        switch pickupKey {
+        case "neck": return hw.neckSwitchCmd
+        case "middle": return hw.middleSwitchCmd
+        default: return hw.bridgeSwitchCmd
+        }
+    }
+
+    // Track exact physical pickup & knob state across whichever steps are actually executing
+    // (starts nil/unknown so Step 1 of ANY full run or partial re-test always states pickup & knobs explicitly!)
+    var currentPickup: String? = nil // "bridge" | "neck" | "middle" | nil (unknown)
+    var currentKnobs: String? = nil  // "all10" | "tone0" | nil (unknown)
+    var prevStepId: String? = nil
+
+    func entrySetupPrefix(targetPickup: String, confirmAfterToneSweep: Bool = false) -> String {
+        if isSingle {
+            if confirmAfterToneSweep { return "Confirm \(knobsAreAt10). " }
+            if currentKnobs != "all10" { return "Turn \(knobsAt10). " }
+            return ""
+        }
+        if currentPickup != targetPickup {
+            let cmd = switchCommand(for: targetPickup)
+            if confirmAfterToneSweep {
+                return "\(cmd) and confirm \(knobsAreAt10). "
+            } else if currentKnobs != "all10" {
+                return "\(cmd) with \(knobsAt10). "
+            } else {
+                return "\(cmd) (\(knobsAt10)). "
+            }
+        } else {
+            if confirmAfterToneSweep { return "Confirm \(knobsAreAt10). " }
+            if currentKnobs != "all10" { return "Turn \(knobsAt10). " }
+            return ""
+        }
+    }
+
     var raw: [StepSpec] = []
 
-    // Step 1: Hum Shielding & Ground-Wire Safety
-    let s1Badge = isSingle
-        ? "\(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
-    let s1Lead = isSingle ? "Turn \(knobsAt10)." : "\(hw.bridgeSwitchCmd) with \(knobsAt10)."
-    let s1Prompt = "\(s1Lead) Start with both hands off the guitar—when the banner flips, rest your palm flat across all 6 strings."
-    raw.append(StepSpec(
-        id: "s1_shielding_safety",
-        aliases: ["s1"],
-        order: 1,
-        title: "Hum Shielding & Ground-Wire Safety",
-        triggerMode: "fixed",
-        durationSec: 7.5,
-        onsetThreshold: 0.0,
-        slotLabels: ["Hands Off (0–3.5s)", "Palm on Strings (3.8–7.5s)"],
-        badge: s1Badge,
-        prompt: s1Prompt,
-        lesPaulBadge: s1Badge,
-        standardBadge: s1Badge,
-        lesPaulPrompt: s1Prompt,
-        standardPrompt: s1Prompt
-    ))
+    for stepId in orderedIds {
+        switch stepId {
+        case "s1_shielding_safety":
+            let s1Badge = isSingle
+                ? "\(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
+                : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
+            let prefix = entrySetupPrefix(targetPickup: "bridge")
+            let s1Prompt = "\(prefix)Start with both hands off the guitar—when the banner flips, rest your palm flat across all 6 strings."
+            raw.append(StepSpec(
+                id: "s1_shielding_safety",
+                aliases: ["s1"],
+                order: raw.count + 1,
+                title: "Hum Shielding & Ground-Wire Safety",
+                triggerMode: "fixed",
+                durationSec: 7.5,
+                onsetThreshold: 0.0,
+                slotLabels: ["Hands Off (0–3.5s)", "Palm on Strings (3.8–7.5s)"],
+                badge: s1Badge,
+                prompt: s1Prompt,
+                lesPaulBadge: s1Badge,
+                standardBadge: s1Badge,
+                lesPaulPrompt: s1Prompt,
+                standardPrompt: s1Prompt
+            ))
+            currentPickup = "bridge"
+            currentKnobs = "all10"
 
-    // Step 2: Muted Pick-Scrape Pickup Resonance
-    if noTone {
-        let s2Badge = isSingle
-            ? "Volume: 10 • Strings Muted • 4 Brisk Pick Scrapes"
-            : "Pickup: \(hw.bridgePosLabel.uppercased()) • Volume: 10 • Strings Muted • 4 Pick Scrapes"
-        let s2Prompt = "Hold your fretting hand flat across all 6 strings so they cannot ring, and brush your pick briskly across the muted strings 4 times with Volume at 10."
-        raw.append(StepSpec(
-            id: "s2_pickup_scrape_t10_t0",
-            aliases: ["s2"],
-            order: 2,
-            title: "Muted Pick-Scrape Pickup Resonance",
-            triggerMode: "onset",
-            durationSec: 6.5,
-            onsetThreshold: 0.0032,
-            slotLabels: ["Scrape 1", "Scrape 2", "Scrape 3", "Scrape 4"],
-            badge: s2Badge,
-            prompt: s2Prompt,
-            lesPaulBadge: s2Badge,
-            standardBadge: s2Badge,
-            lesPaulPrompt: s2Prompt,
-            standardPrompt: s2Prompt
-        ))
-    } else {
-        let switchPrefix = (hw.knobLayout == "1v2t_strat_vintage") ? "\(hw.toneStepSwitchCmd) and hold " : "Hold "
-        let s2Badge = isSingle
-            ? "Left-Hand Mute • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
-            : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • Mute Strings • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
-        let s2Prompt = "\(switchPrefix)your fretting hand flat across all 6 strings so they cannot ring: brush your pick briskly across the muted strings 4 times with \(hw.toneKnobName) at 10, then roll \(hw.toneKnobName) to 0 and brush 4 more times."
-        raw.append(StepSpec(
-            id: "s2_pickup_scrape_t10_t0",
-            aliases: ["s2"],
-            order: 2,
-            title: "Muted Pick-Scrape Pickup Resonance",
-            triggerMode: "onset",
-            durationSec: 11.0,
-            onsetThreshold: 0.0032,
-            slotLabels: ["4 Scrapes @ Tone 10", "Roll \(hw.toneKnobName) → 0", "4 Scrapes @ Tone 0"],
-            badge: s2Badge,
-            prompt: s2Prompt,
-            lesPaulBadge: s2Badge,
-            standardBadge: s2Badge,
-            lesPaulPrompt: s2Prompt,
-            standardPrompt: s2Prompt
-        ))
+        case "s2_pickup_scrape_t10_t0":
+            if noTone {
+                let s2Badge = isSingle
+                    ? "Volume: 10 • Strings Muted • 4 Brisk Pick Scrapes"
+                    : "Pickup: \(hw.bridgePosLabel.uppercased()) • Volume: 10 • Strings Muted • 4 Pick Scrapes"
+                let prefix = entrySetupPrefix(targetPickup: "bridge")
+                let s2Prompt = "\(prefix)Hold your fretting hand flat across all 6 strings so they cannot ring, and brush your pick briskly across the muted strings 4 times with Volume at 10."
+                raw.append(StepSpec(
+                    id: "s2_pickup_scrape_t10_t0",
+                    aliases: ["s2"],
+                    order: raw.count + 1,
+                    title: "Muted Pick-Scrape Pickup Resonance",
+                    triggerMode: "onset",
+                    durationSec: 6.5,
+                    onsetThreshold: 0.0032,
+                    slotLabels: ["Scrape 1", "Scrape 2", "Scrape 3", "Scrape 4"],
+                    badge: s2Badge,
+                    prompt: s2Prompt,
+                    lesPaulBadge: s2Badge,
+                    standardBadge: s2Badge,
+                    lesPaulPrompt: s2Prompt,
+                    standardPrompt: s2Prompt
+                ))
+                currentPickup = "bridge"
+                currentKnobs = "all10"
+            } else {
+                let s2Badge = isSingle
+                    ? "Left-Hand Mute • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
+                    : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • Mute Strings • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
+                let prefix = entrySetupPrefix(targetPickup: tonePickupKey)
+                let s2Prompt = "\(prefix)Hold your fretting hand flat across all 6 strings so they cannot ring: brush your pick briskly across the muted strings 4 times with \(hw.toneKnobName) at 10, then roll \(hw.toneKnobName) to 0 and brush 4 more times."
+                raw.append(StepSpec(
+                    id: "s2_pickup_scrape_t10_t0",
+                    aliases: ["s2"],
+                    order: raw.count + 1,
+                    title: "Muted Pick-Scrape Pickup Resonance",
+                    triggerMode: "onset",
+                    durationSec: 11.0,
+                    onsetThreshold: 0.0032,
+                    slotLabels: ["4 Scrapes @ Tone 10", "Roll \(hw.toneKnobName) → 0", "4 Scrapes @ Tone 0"],
+                    badge: s2Badge,
+                    prompt: s2Prompt,
+                    lesPaulBadge: s2Badge,
+                    standardBadge: s2Badge,
+                    lesPaulPrompt: s2Prompt,
+                    standardPrompt: s2Prompt
+                ))
+                currentPickup = tonePickupKey
+                currentKnobs = "tone0"
+            }
 
-        // Step 3: '50s vs. Modern Wiring & Volume Pot Health (starts with Tone = 0 from Step 2!)
-        let s3Badge = isSingle
-            ? "KEEP \(hw.toneKnobName) at 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
-            : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • KEEP \(hw.toneKnobName) at 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
-        let s3Prompt = "Keep \(hw.toneKnobName) at 0! Strum open strings once and roll \(hw.toneStepVolName) smoothly from 10 down to 0, then turn BOTH \(hw.toneStepVolName) and \(hw.toneKnobName) back up to 10."
-        raw.append(StepSpec(
-            id: "s3_treble_wiring_and_pot",
-            aliases: ["s3"],
-            order: 3,
-            title: "Control Wiring & Volume Sweep (Tone at 0)",
-            triggerMode: "onset",
-            durationSec: 11.0,
-            onsetThreshold: 0.0035,
-            slotLabels: ["Strum @ Tone 0", "Roll Vol 10 → 0", "Turn Vol & Tone → 10"],
-            badge: s3Badge,
-            prompt: s3Prompt,
-            lesPaulBadge: s3Badge,
-            standardBadge: s3Badge,
-            lesPaulPrompt: s3Prompt,
-            standardPrompt: s3Prompt
-        ))
+        case "s3_treble_wiring_and_pot":
+            let alreadyAtTone0 = (currentPickup == tonePickupKey && currentKnobs == "tone0") || (isSingle && currentKnobs == "tone0")
+            let verbBadge = alreadyAtTone0 ? "KEEP" : "SET"
+            let prepWord = alreadyAtTone0 ? "at" : "to"
+            let s3Badge = isSingle
+                ? "\(verbBadge) \(hw.toneKnobName) \(prepWord) 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
+                : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • \(verbBadge) \(hw.toneKnobName) \(prepWord) 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
+            let s3Setup: String
+            if alreadyAtTone0 {
+                s3Setup = "Keep \(hw.toneKnobName) at 0. "
+            } else if !isSingle && currentPickup != tonePickupKey {
+                s3Setup = "\(switchCommand(for: tonePickupKey)), set \(hw.toneStepVolName) to 10, and turn \(hw.toneKnobName) down to 0. "
+            } else {
+                s3Setup = "Set \(hw.toneStepVolName) to 10 and turn \(hw.toneKnobName) down to 0. "
+            }
+            let s3Prompt = "\(s3Setup)Strum open strings once and roll \(hw.toneStepVolName) smoothly from 10 down to 0, then turn BOTH \(hw.toneStepVolName) and \(hw.toneKnobName) back up to 10."
+            raw.append(StepSpec(
+                id: "s3_treble_wiring_and_pot",
+                aliases: ["s3"],
+                order: raw.count + 1,
+                title: "Control Wiring & Volume Sweep (Tone at 0)",
+                triggerMode: "onset",
+                durationSec: 11.0,
+                onsetThreshold: 0.0035,
+                slotLabels: ["Strum @ Tone 0", "Roll Vol 10 → 0", "Turn Vol & Tone → 10"],
+                badge: s3Badge,
+                prompt: s3Prompt,
+                lesPaulBadge: s3Badge,
+                standardBadge: s3Badge,
+                lesPaulPrompt: s3Prompt,
+                standardPrompt: s3Prompt
+            ))
+            currentPickup = tonePickupKey
+            currentKnobs = "all10"
+
+        case "s4_rhythm_pot_and_bleed":
+            let s4Badge = isSingle
+                ? "\(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
+                : "Pickup: \(hw.bleedStepPickupLabel.uppercased()) • \(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
+            let afterToneSweep = (prevStepId == "s3_treble_wiring_and_pot")
+            let prefix = entrySetupPrefix(targetPickup: bleedPickupKey, confirmAfterToneSweep: afterToneSweep)
+            let s4Prompt = "\(prefix)Strum open strings once, then smoothly roll \(hw.bleedStepVolName) from 10 down to 0 and back up to 10."
+            raw.append(StepSpec(
+                id: "s4_rhythm_pot_and_bleed",
+                aliases: ["s4", "2c_rhythm_vol_sweep", "2c_neck_vol_sweep", "2c"],
+                order: raw.count + 1,
+                title: noTone ? "Volume Knob Health & Treble-Bleed Check" : "\(isSingle ? "Volume" : hw.bleedStepVolName) & Treble-Bleed Check",
+                triggerMode: "onset",
+                durationSec: 9.5,
+                onsetThreshold: 0.0038,
+                slotLabels: ["Strum @ Full 10", "Sweep Vol 10 → 0 → 10"],
+                badge: s4Badge,
+                prompt: s4Prompt,
+                lesPaulBadge: s4Badge,
+                standardBadge: s4Badge,
+                lesPaulPrompt: s4Prompt,
+                standardPrompt: s4Prompt
+            ))
+            currentPickup = bleedPickupKey
+            currentKnobs = "all10"
+
+        case "s5_toggle_switch":
+            let s5Badge = "\(hw.allKnobs10Label) • Soft Open Chord • 5 Selector Flips (\(hw.neckPosLabel) ↔ \(hw.bridgePosLabel))"
+            let knobLead = (currentKnobs == "all10") ? "Keep \(knobsAt10)." : "Turn \(knobsAt10)."
+            let s5Prompt = "\(knobLead) Strum all open strings softly once, and while they ring, flip the pickup selector between \(hw.neckPosLabel) and \(hw.bridgePosLabel) 5 times."
+            raw.append(StepSpec(
+                id: "s5_toggle_switch",
+                aliases: ["s5", "2a_toggle_switch_drycircuit", "2a"],
+                order: raw.count + 1,
+                title: "Pickup Selector Contact Health",
+                triggerMode: "onset",
+                durationSec: 10.0,
+                onsetThreshold: 0.0038,
+                slotLabels: ["Flip 1", "Flip 2", "Flip 3", "Flip 4", "Flip 5"],
+                badge: s5Badge,
+                prompt: s5Prompt,
+                lesPaulBadge: s5Badge,
+                standardBadge: s5Badge,
+                lesPaulPrompt: s5Prompt,
+                standardPrompt: s5Prompt
+            ))
+            // After 5 back-and-forth flips, selector position is unknown—force next step to state its target pickup explicitly!
+            currentPickup = nil
+            currentKnobs = "all10"
+
+        case "s6_cover_microphonics":
+            let s6Badge = isSingle
+                ? "\(hw.allKnobs10Label) • Strings Firmly Muted • 6 Pickup Taps"
+                : "Pickup: \(hw.middlePosLabel.uppercased()) • \(hw.allKnobs10Label) • Strings Firmly Muted • 6 Pickup Taps"
+            let s6Slots = isSingle
+                ? ["Tap 1", "Tap 2", "Tap 3", "Tap 4", "Tap 5", "Tap 6"]
+                : [
+                    "\(hw.bridgePosLabel) 1",
+                    "\(hw.bridgePosLabel) 2",
+                    "\(hw.bridgePosLabel) 3",
+                    "\(hw.neckPosLabel) 1",
+                    "\(hw.neckPosLabel) 2",
+                    "\(hw.neckPosLabel) 3"
+                  ]
+            let prefix = entrySetupPrefix(targetPickup: "middle")
+            let s6Prompt = isSingle
+                ? "\(prefix)Hold your fretting hand firmly over all 6 strings so they cannot ring, then tap your pickup 6 times lightly with the edge of your pick."
+                : "\(prefix)Hold your fretting hand firmly over all 6 strings so they cannot ring, then lightly tap the \(hw.bridgePosLabel) pickup 3 times and \(hw.neckPosLabel) pickup 3 times with your pick."
+            raw.append(StepSpec(
+                id: "s6_cover_microphonics",
+                aliases: ["s6", "3a_microphonics_tap", "3a"],
+                order: raw.count + 1,
+                title: "Pickup Microphonics Tap",
+                triggerMode: "event_notes",
+                durationSec: 25.0,
+                onsetThreshold: 0.0009,
+                slotLabels: s6Slots,
+                badge: s6Badge,
+                prompt: s6Prompt,
+                lesPaulBadge: s6Badge,
+                standardBadge: s6Badge,
+                lesPaulPrompt: s6Prompt,
+                standardPrompt: s6Prompt
+            ))
+            currentPickup = "middle"
+            currentKnobs = "all10"
+
+        case "s7_open_strings":
+            let s7Badge = isSingle
+                ? "\(hw.allKnobs10Label) • Open Strings 6th → 1st"
+                : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • Open Strings 6th → 1st"
+            let prefix = entrySetupPrefix(targetPickup: "bridge")
+            let s7Prompt = "\(prefix)Pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring about 2 seconds until its box checks off."
+            raw.append(StepSpec(
+                id: "s7_open_strings",
+                aliases: ["s7", "4a_open_strings", "4a"],
+                order: raw.count + 1,
+                title: "Open Strings Baseline (6th → 1st)",
+                triggerMode: "event_notes",
+                durationSec: 50.0,
+                onsetThreshold: 0.0042,
+                slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+                badge: s7Badge,
+                prompt: s7Prompt,
+                lesPaulBadge: s7Badge,
+                standardBadge: s7Badge,
+                lesPaulPrompt: s7Prompt,
+                standardPrompt: s7Prompt
+            ))
+            currentPickup = "bridge"
+            currentKnobs = "all10"
+
+        case "s9_fret12_intonation":
+            let s9Badge = isSingle
+                ? "12th Fret (Feather-Light Touch) • Strings 6th → 1st"
+                : "Pickup: \(hw.bridgePosLabel.uppercased()) • 12th Fret (Feather-Light Touch) • Strings 6th → 1st"
+            let prefix = entrySetupPrefix(targetPickup: "bridge")
+            let s9Prompt = "\(prefix)Do not retune. At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
+            raw.append(StepSpec(
+                id: "s9_fret12_intonation",
+                aliases: ["s9", "5b_fret12_all6", "5b"],
+                order: raw.count + 1,
+                title: "12th-Fret Intonation",
+                triggerMode: "event_notes",
+                durationSec: 60.0,
+                onsetThreshold: 0.0042,
+                slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+                badge: s9Badge,
+                prompt: s9Prompt,
+                lesPaulBadge: s9Badge,
+                standardBadge: s9Badge,
+                lesPaulPrompt: s9Prompt,
+                standardPrompt: s9Prompt
+            ))
+            currentPickup = "bridge"
+            currentKnobs = "all10"
+
+        case "s8_nut_postbend":
+            let s8Badge = isSingle
+                ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
+                : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
+            let prefix = entrySetupPrefix(targetPickup: "bridge")
+            let s8Prompt = "\(prefix)Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each string up a full step at Fret 3, release completely, then pluck that open string cleanly for about 2 seconds until its box checks off."
+            raw.append(StepSpec(
+                id: "s8_nut_postbend",
+                aliases: ["s8", "4b_nut_binding_postbend", "4b"],
+                order: raw.count + 1,
+                title: "Nut Slot Pinching (Post-Bend Return)",
+                triggerMode: "event_notes",
+                durationSec: 50.0,
+                onsetThreshold: 0.0038,
+                slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
+                badge: s8Badge,
+                prompt: s8Prompt,
+                lesPaulBadge: s8Badge,
+                standardBadge: s8Badge,
+                lesPaulPrompt: s8Prompt,
+                standardPrompt: s8Prompt
+            ))
+            currentPickup = "bridge"
+            currentKnobs = "all10"
+
+        case "s10_mid_neck_sustain":
+            let s10Badge = isSingle
+                ? "3rd (G) String • Frets 1 → 14"
+                : "Pickup: \(hw.bridgePosLabel.uppercased()) • 3rd (G) String • Frets 1 → 14"
+            let prefix = entrySetupPrefix(targetPickup: "bridge")
+            let s10Prompt = "\(prefix)Seated normally, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring about 2 seconds until its fret box lights green."
+            raw.append(StepSpec(
+                id: "s10_mid_neck_sustain",
+                aliases: ["s10", "6a_g_string_chromatic_1_14", "6a"],
+                order: raw.count + 1,
+                title: "Mid-Neck Sustain & Dead-Spot Sweep (G-String Frets 1 → 14)",
+                triggerMode: "event_notes",
+                durationSec: 75.0,
+                onsetThreshold: 0.0042,
+                slotLabels: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14"],
+                badge: s10Badge,
+                prompt: s10Prompt,
+                lesPaulBadge: s10Badge,
+                standardBadge: s10Badge,
+                lesPaulPrompt: s10Prompt,
+                standardPrompt: s10Prompt
+            ))
+            currentPickup = "bridge"
+            currentKnobs = "all10"
+
+        case "s11_upper_lead_and_stratitis":
+            let has21 = hw.fretCount >= 21
+            let s11Slots = has21
+                ? ["G15", "B15", "B17", "B19", "B21", "E15", "E17", "E19", "E21"]
+                : ["G15", "B15", "B17", "B19", "E15", "E17", "E19"]
+            let fretSeqText = has21 ? "15, 17, 19, and 21" : "15, 17, and 19"
+            let fretBadgeSeq = has21 ? "15, 17, 19, 21" : "15, 17, 19"
+            let s11Badge = isSingle
+                ? "G-15 → B String \(fretBadgeSeq) → High-E \(fretBadgeSeq)"
+                : "Pickup: \(hw.neckPosLabel.uppercased()) • G-15 → B String \(fretBadgeSeq) → High-E \(fretBadgeSeq)"
+            let s11Lead: String
+            if isSingle {
+                if totalSelected > 1 {
+                    s11Lead = currentKnobs == "all10" ? "Final step—" : "Final step—turn \(knobsAt10). "
+                } else {
+                    s11Lead = entrySetupPrefix(targetPickup: "bridge")
+                }
+            } else if totalSelected == 1 {
+                s11Lead = entrySetupPrefix(targetPickup: "neck")
+            } else if currentPickup == "neck" {
+                let knobClause = (currentKnobs == "all10") ? "" : " with \(knobsAt10)"
+                s11Lead = "Final step—keep switch on \(hw.neckPosLabel)\(knobClause). "
+            } else {
+                let neckClause = hw.neckSwitchCmd.prefix(1).lowercased() + hw.neckSwitchCmd.dropFirst()
+                let knobClause = (currentKnobs == "all10") ? "" : " with \(knobsAt10)"
+                s11Lead = "Final step—\(neckClause)\(knobClause). "
+            }
+            let s11Prompt = "\(s11Lead)Play Fret 15 on the G string, then Frets \(fretSeqText) on the B string, then Frets \(fretSeqText) on the High-E string (about 2 seconds each)."
+            raw.append(StepSpec(
+                id: "s11_upper_lead_and_stratitis",
+                aliases: ["s11"],
+                order: raw.count + 1,
+                title: has21 ? "Upper-Fret Lead Sustain (15–21) & Magnetic Pull" : "Upper-Fret Lead Sustain (15–19) & Magnetic Pull",
+                triggerMode: "event_notes",
+                durationSec: 65.0,
+                onsetThreshold: 0.0036,
+                slotLabels: s11Slots,
+                badge: s11Badge,
+                prompt: s11Prompt,
+                lesPaulBadge: s11Badge,
+                standardBadge: s11Badge,
+                lesPaulPrompt: s11Prompt,
+                standardPrompt: s11Prompt
+            ))
+            currentPickup = "neck"
+            currentKnobs = "all10"
+
+        default:
+            break
+        }
+        prevStepId = stepId
     }
 
-    // Step 4: Volume Pot Health & Treble-Bleed Check (all knobs at 10!)
-    let s4Badge = isSingle
-        ? "\(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
-        : "Pickup: \(hw.bleedStepPickupLabel.uppercased()) • \(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
-    let s4SwitchPart = isSingle ? "Confirm \(knobsAreAt10)." : "\(hw.bleedStepSwitchCmd) and confirm \(knobsAreAt10)."
-    let s4Prompt = "\(s4SwitchPart) Strum open strings once, then smoothly roll \(hw.bleedStepVolName) from 10 down to 0 and back up to 10."
-    raw.append(StepSpec(
-        id: "s4_rhythm_pot_and_bleed",
-        aliases: ["s4", "2c_rhythm_vol_sweep", "2c_neck_vol_sweep", "2c"],
-        order: 4,
-        title: noTone ? "Volume Knob Health & Treble-Bleed Check" : "\(isSingle ? "Volume" : hw.bleedStepVolName) & Treble-Bleed Check",
-        triggerMode: "onset",
-        durationSec: 9.5,
-        onsetThreshold: 0.0038,
-        slotLabels: ["Strum @ Full 10", "Sweep Vol 10 → 0 → 10"],
-        badge: s4Badge,
-        prompt: s4Prompt,
-        lesPaulBadge: s4Badge,
-        standardBadge: s4Badge,
-        lesPaulPrompt: s4Prompt,
-        standardPrompt: s4Prompt
-    ))
-
-    // Step 5: Selector Switch Contact Bounce (omitted on 1-pickup guitars!)
-    if !isSingle {
-        let s5Badge = "\(hw.allKnobs10Label) • Soft Open Chord • 5 Selector Flips (\(hw.neckPosLabel) ↔ \(hw.bridgePosLabel))"
-        let s5Prompt = "Keep \(knobsAt10). Strum all open strings softly once, and while they ring, flip the pickup selector between \(hw.neckPosLabel) and \(hw.bridgePosLabel) 5 times."
-        raw.append(StepSpec(
-            id: "s5_toggle_switch",
-            aliases: ["s5", "2a_toggle_switch_drycircuit", "2a"],
-            order: 5,
-            title: "Pickup Selector Contact Health",
-            triggerMode: "onset",
-            durationSec: 10.0,
-            onsetThreshold: 0.0038,
-            slotLabels: ["Flip 1", "Flip 2", "Flip 3", "Flip 4", "Flip 5"],
-            badge: s5Badge,
-            prompt: s5Prompt,
-            lesPaulBadge: s5Badge,
-            standardBadge: s5Badge,
-            lesPaulPrompt: s5Prompt,
-            standardPrompt: s5Prompt
-        ))
-    }
-
-    // Step 6: Pickup Microphonics Tap
-    let s6Badge = isSingle
-        ? "\(hw.allKnobs10Label) • Strings Firmly Muted • 6 Pickup Taps"
-        : "Pickup: \(hw.middlePosLabel.uppercased()) • \(hw.allKnobs10Label) • Strings Firmly Muted • 6 Pickup Taps"
-    let s6Slots = isSingle
-        ? ["Tap 1", "Tap 2", "Tap 3", "Tap 4", "Tap 5", "Tap 6"]
-        : [
-            "\(hw.bridgePosLabel) 1",
-            "\(hw.bridgePosLabel) 2",
-            "\(hw.bridgePosLabel) 3",
-            "\(hw.neckPosLabel) 1",
-            "\(hw.neckPosLabel) 2",
-            "\(hw.neckPosLabel) 3"
-          ]
-    let s6Prompt = isSingle
-        ? "Hold your fretting hand firmly over all 6 strings so they cannot ring, then tap your pickup 6 times lightly with the edge of your pick."
-        : "\(hw.middleSwitchCmd) (\(knobsAt10)). Hold your fretting hand firmly over all 6 strings so they cannot ring, then lightly tap the \(hw.bridgePosLabel) pickup 3 times and \(hw.neckPosLabel) pickup 3 times with your pick."
-    raw.append(StepSpec(
-        id: "s6_cover_microphonics",
-        aliases: ["s6", "3a_microphonics_tap", "3a"],
-        order: 6,
-        title: "Pickup Microphonics Tap",
-        triggerMode: "event_notes",
-        durationSec: 25.0,
-        onsetThreshold: 0.0009,
-        slotLabels: s6Slots,
-        badge: s6Badge,
-        prompt: s6Prompt,
-        lesPaulBadge: s6Badge,
-        standardBadge: s6Badge,
-        lesPaulPrompt: s6Prompt,
-        standardPrompt: s6Prompt
-    ))
-
-    // Step 7: Open Strings Baseline
-    let s7Badge = isSingle
-        ? "\(hw.allKnobs10Label) • Open Strings 6th → 1st"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • Open Strings 6th → 1st"
-    let s7Lead = isSingle ? "With \(knobsAt10), pluck " : "\(hw.bridgeSwitchCmd) (\(knobsAt10)). Pluck "
-    let s7Prompt = "\(s7Lead)each open string from 6th (thickest) down to 1st (thinnest), letting each ring about 2 seconds until its box checks off."
-    raw.append(StepSpec(
-        id: "s7_open_strings",
-        aliases: ["s7", "4a_open_strings", "4a"],
-        order: 7,
-        title: "Open Strings Baseline (6th → 1st)",
-        triggerMode: "event_notes",
-        durationSec: 50.0,
-        onsetThreshold: 0.0042,
-        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
-        badge: s7Badge,
-        prompt: s7Prompt,
-        lesPaulBadge: s7Badge,
-        standardBadge: s7Badge,
-        lesPaulPrompt: s7Prompt,
-        standardPrompt: s7Prompt
-    ))
-
-    // Step 8: 12th-Fret Feather-Touch Intonation (immediately after Open Strings so bends never contaminate open reference!)
-    let s9Badge = isSingle
-        ? "12th Fret (Feather-Light Touch) • Strings 6th → 1st"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • 12th Fret (Feather-Light Touch) • Strings 6th → 1st"
-    let s9Prompt = "Do not retune. At the 12th fret from 6th string down to 1st: fret each string with a feather-light touch right behind the 12th fret wire—just enough pressure for a clean note—and let each ring about 2 seconds."
-    raw.append(StepSpec(
-        id: "s9_fret12_intonation",
-        aliases: ["s9", "5b_fret12_all6", "5b"],
-        order: 8,
-        title: "12th-Fret Intonation",
-        triggerMode: "event_notes",
-        durationSec: 60.0,
-        onsetThreshold: 0.0042,
-        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
-        badge: s9Badge,
-        prompt: s9Prompt,
-        lesPaulBadge: s9Badge,
-        standardBadge: s9Badge,
-        lesPaulPrompt: s9Prompt,
-        standardPrompt: s9Prompt
-    ))
-
-    // Step 9: Nut Slot Pinching (runs AFTER 12th-Fret Intonation so full-step bends don't detune intonation check)
-    let s8Badge = isSingle
-        ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
-    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each string up a full step at Fret 3, release completely, then pluck that open string cleanly for about 2 seconds until its box checks off."
-    raw.append(StepSpec(
-        id: "s8_nut_postbend",
-        aliases: ["s8", "4b_nut_binding_postbend", "4b"],
-        order: 9,
-        title: "Nut Slot Pinching (Post-Bend Return)",
-        triggerMode: "event_notes",
-        durationSec: 50.0,
-        onsetThreshold: 0.0038,
-        slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
-        badge: s8Badge,
-        prompt: s8Prompt,
-        lesPaulBadge: s8Badge,
-        standardBadge: s8Badge,
-        lesPaulPrompt: s8Prompt,
-        standardPrompt: s8Prompt
-    ))
-
-    // Step 10: Mid-Neck Sustain & Dead-Spot Sweep
-    let s10Badge = isSingle
-        ? "3rd (G) String • Frets 1 → 14"
-        : "Pickup: \(hw.bridgePosLabel.uppercased()) • 3rd (G) String • Frets 1 → 14"
-    let s10Prompt = "Seated normally, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring about 2 seconds until its fret box lights green."
-    raw.append(StepSpec(
-        id: "s10_mid_neck_sustain",
-        aliases: ["s10", "6a_g_string_chromatic_1_14", "6a"],
-        order: 10,
-        title: "Mid-Neck Sustain & Dead-Spot Sweep (G-String Frets 1 → 14)",
-        triggerMode: "event_notes",
-        durationSec: 75.0,
-        onsetThreshold: 0.0042,
-        slotLabels: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14"],
-        badge: s10Badge,
-        prompt: s10Prompt,
-        lesPaulBadge: s10Badge,
-        standardBadge: s10Badge,
-        lesPaulPrompt: s10Prompt,
-        standardPrompt: s10Prompt
-    ))
-
-    // Step 11: Upper-Register Lead Sustain & Magnetic Pull (adapts for 20-fret vs 21+ fret guitars!)
-    let has21 = hw.fretCount >= 21
-    let s11Slots = has21
-        ? ["G15", "B15", "B17", "B19", "B21", "E15", "E17", "E19", "E21"]
-        : ["G15", "B15", "B17", "B19", "E15", "E17", "E19"]
-    let fretSeqText = has21 ? "15, 17, 19, and 21" : "15, 17, and 19"
-    let fretBadgeSeq = has21 ? "15, 17, 19, 21" : "15, 17, 19"
-    let s11Badge = isSingle
-        ? "G-15 → B String \(fretBadgeSeq) → High-E \(fretBadgeSeq)"
-        : "Pickup: \(hw.neckPosLabel.uppercased()) • G-15 → B String \(fretBadgeSeq) → High-E \(fretBadgeSeq)"
-    let neckClause = hw.neckSwitchCmd.prefix(1).lowercased() + hw.neckSwitchCmd.dropFirst()
-    let s11Lead = isSingle ? "Final step—" : "Final step—\(neckClause). "
-    let s11Prompt = "\(s11Lead)Play Fret 15 on the G string, then Frets \(fretSeqText) on the B string, then Frets \(fretSeqText) on the High-E string (about 2 seconds each)."
-    raw.append(StepSpec(
-        id: "s11_upper_lead_and_stratitis",
-        aliases: ["s11"],
-        order: 11,
-        title: has21 ? "Upper-Fret Lead Sustain (15–21) & Magnetic Pull" : "Upper-Fret Lead Sustain (15–19) & Magnetic Pull",
-        triggerMode: "event_notes",
-        durationSec: 65.0,
-        onsetThreshold: 0.0036,
-        slotLabels: s11Slots,
-        badge: s11Badge,
-        prompt: s11Prompt,
-        lesPaulBadge: s11Badge,
-        standardBadge: s11Badge,
-        lesPaulPrompt: s11Prompt,
-        standardPrompt: s11Prompt
-    ))
-
-    // Renumber step order 1..N cleanly
-    return raw.enumerated().map { (idx, s) in
-        StepSpec(
-            id: s.id,
-            aliases: s.aliases,
-            order: idx + 1,
-            title: s.title,
-            triggerMode: s.triggerMode,
-            durationSec: s.durationSec,
-            onsetThreshold: s.onsetThreshold,
-            slotLabels: s.slotLabels,
-            badge: s.badge,
-            prompt: s.prompt,
-            lesPaulBadge: s.lesPaulBadge,
-            standardBadge: s.standardBadge,
-            lesPaulPrompt: s.lesPaulPrompt,
-            standardPrompt: s.standardPrompt
-        )
-    }
+    return raw
 }
 
 func loadSessionContext(_ path: String?) -> BenchSessionContext {
@@ -5347,7 +5463,10 @@ case "list-steps":
     if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
     if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
     if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
-    printJSON(StepsCatalogResponse(ok: true, protocolVersion: 2, steps: buildAdaptedSteps(for: ctx)))
+    let subset: [String]? = flags["steps"].map { raw in
+        raw.split(separator: ",").map { String($0) }
+    }
+    printJSON(StepsCatalogResponse(ok: true, protocolVersion: 2, steps: buildAdaptedSteps(for: ctx, stepSubsetIds: subset)))
 
 case "validate-file":
     guard let stepId = flags["step"], let wavPath = flags["wav"] else {

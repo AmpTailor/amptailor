@@ -782,7 +782,10 @@
           throw new Error(prep?.error || 'Could not start step re-test');
         }
         st.runId = runId;
-        st.activeRunSteps = subset;
+        st.activeRunSteps =
+          Array.isArray(prep.adaptedSteps) && prep.adaptedSteps.length
+            ? prep.adaptedSteps
+            : subset;
         st.isPartialRetest = true;
         st.stepIdx = 0;
         st.attempt = 1;
@@ -831,9 +834,15 @@
       if (!isRetry && st.voiceTalkback) {
         st.execPhase = 'speaking';
         render();
+        const totalActive = st.activeRunSteps.length || 1;
+        const spokenLead = st.isPartialRetest
+          ? totalActive === 1
+            ? stepPrompt
+            : `Re-test ${st.stepIdx + 1} of ${totalActive}. ${stepPrompt}`
+          : `Step ${st.stepIdx + 1}. ${stepPrompt}`;
         try {
           await callBenchApi('speak', {
-            text: `Step ${st.stepIdx + 1}. ${stepPrompt}`,
+            text: spokenLead,
             rate: 166,
           });
         } catch {}

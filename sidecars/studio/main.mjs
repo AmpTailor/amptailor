@@ -1962,16 +1962,32 @@ async function handleGuitarDetail(data = {}) {
 async function handleBenchPrepareRetest(data = {}) {
   const guitarId = String(data.guitarId || '').trim();
   const runId = String(data.runId || '').trim();
-  const stepIds = Array.isArray(data.stepIds) ? data.stepIds : [];
+  const stepIds = Array.isArray(data.stepIds)
+    ? data.stepIds.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
   if (!guitarId) throw new Error('guitarId is required for partial re-test');
-  const stepsResp = await execGuitarBenchJson(['list-steps']);
-  const res = prepareGuitarRunPartialRetest(guitarId, runId, stepIds, stepsResp.steps || []);
+  const guitar = readGuitarRecord(guitarId);
+  const baseStepArgs = buildStepArgsForGuitar(guitar);
+  const subsetArgs = stepIds.length ? [...baseStepArgs, '--steps', stepIds.join(',')] : baseStepArgs;
+  const [allStepsResp, subsetStepsResp] = await Promise.all([
+    execGuitarBenchJson(baseStepArgs),
+    execGuitarBenchJson(subsetArgs),
+  ]);
+  const res = prepareGuitarRunPartialRetest(guitarId, runId, stepIds, allStepsResp.steps || []);
+  const adaptedSteps = Array.isArray(subsetStepsResp.steps) ? subsetStepsResp.steps : [];
   appendBenchDiagnostic(
     'retest_prepared',
-    { stepIds: res.stepIds, archivedFiles: res.archivedFiles },
+    {
+      stepIds: res.stepIds,
+      archivedFiles: res.archivedFiles,
+      adaptedPrompts: adaptedSteps.map((s) => ({ id: s.id, prompt: s.prompt })),
+    },
     { guitarId, runId }
   );
-  return res;
+  return {
+    ...res,
+    adaptedSteps,
+  };
 }
 
 async function handleBenchResolveRun(data = {}) {
