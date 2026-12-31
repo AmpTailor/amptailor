@@ -46,26 +46,233 @@ function readJsonOrNull(filePath) {
   }
 }
 
-export function getSafeGuitarDir(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
+export function getSafeGuitarDir(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT, { createRoot = false } = {}) {
   const clean = String(guitarId || '').trim();
   if (!VALID_GUITAR_ID_RE.test(clean) || clean.includes('..')) return null;
   const root = resolvePath(guitarsRoot);
-  mkdirSync(root, { recursive: true });
+  if (createRoot) mkdirSync(root, { recursive: true });
   const target = resolvePath(root, clean);
   if (!target.startsWith(root + sep)) return null;
   return target;
 }
 
-export function getSafeGuitarRunDir(guitarId, runId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
-  const gDir = getSafeGuitarDir(guitarId, guitarsRoot);
+export function getSafeGuitarRunDir(guitarId, runId, guitarsRoot = DEFAULT_GUITARS_ROOT, { createDirs = false } = {}) {
+  const gDir = getSafeGuitarDir(guitarId, guitarsRoot, { createRoot: createDirs });
   if (!gDir) return null;
   const cleanRun = String(runId || '').trim();
   if (!VALID_GUITAR_RUN_ID_RE.test(cleanRun) || cleanRun.includes('..')) return null;
   const runsRoot = resolvePath(gDir, 'runs');
-  mkdirSync(runsRoot, { recursive: true });
+  if (createDirs) mkdirSync(runsRoot, { recursive: true });
   const target = resolvePath(runsRoot, cleanRun);
   if (!target.startsWith(runsRoot + sep)) return null;
   return target;
+}
+
+// ---------------------------------------------------------------------------
+// Built-In Multi-Guitar Hardware Spec Lookup (60+ Models & Families)
+// ---------------------------------------------------------------------------
+
+export const PICKUP_SELECTOR_VALUES = ['3way_lp', '3way_std', '5way_strat', 'single_pickup'];
+export const KNOB_LAYOUT_VALUES = [
+  '2v2t',
+  '1v1t',
+  '1v2t_strat_vintage',
+  '1v2t_strat_modern',
+  '1v0t',
+];
+
+export function formatHardwareTraitsSummary(specs = {}) {
+  const sc = Number(specs.scaleLengthInches || 25.5);
+  const scStr = Math.abs(sc - 24.594) < 0.005 ? '24.594"' : `${Number(sc.toFixed(2))}"`;
+  const selMap = {
+    '3way_lp': 'Rhythm/Treble 3-Way',
+    '3way_std': 'Bridge/Neck 3-Way',
+    '5way_strat': '5-Way Blade',
+    single_pickup: 'Single Pickup',
+  };
+  const knobMap = {
+    '2v2t': '2 Vol, 2 Tone',
+    '1v1t': '1 Vol, 1 Tone',
+    '1v2t_strat_vintage': '1 Vol, 2 Tone (Neck/Mid)',
+    '1v2t_strat_modern': '1 Vol, 2 Tone (Bridge Wired)',
+    '1v0t': '1 Volume Only',
+  };
+  const frets = Number(specs.fretCount || 22);
+  return `${scStr} scale • ${selMap[specs.pickupSelector] || 'Bridge/Neck 3-Way'} • ${knobMap[specs.knobLayout] || '1 Vol, 1 Tone'} • ${frets} frets`;
+}
+
+export function normalizeHardwareTraits(input = {}) {
+  const fallbackLP = input.controlStyle === 'les_paul';
+  const rawSel = String(input.pickupSelector || '').trim().toLowerCase();
+  const pickupSelector = PICKUP_SELECTOR_VALUES.includes(rawSel)
+    ? rawSel
+    : fallbackLP
+      ? '3way_lp'
+      : '3way_std';
+
+  const rawKnobs = String(input.knobLayout || '').trim().toLowerCase();
+  const knobLayout = KNOB_LAYOUT_VALUES.includes(rawKnobs)
+    ? rawKnobs
+    : pickupSelector === '3way_lp'
+      ? '2v2t'
+      : '1v1t';
+
+  const rawScale = Number(input.scaleLengthInches);
+  const scaleLengthInches =
+    Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32
+      ? rawScale
+      : pickupSelector === '3way_lp'
+        ? 24.75
+        : 25.5;
+
+  const rawFrets = parseInt(String(input.fretCount || '22'), 10);
+  const fretCount = [20, 21, 22, 24].includes(rawFrets)
+    ? rawFrets
+    : Number.isFinite(rawFrets) && rawFrets >= 19 && rawFrets <= 27
+      ? rawFrets
+      : 22;
+
+  const controlStyle = pickupSelector === '3way_lp' ? 'les_paul' : 'standard';
+
+  return {
+    scaleLengthInches,
+    pickupSelector,
+    knobLayout,
+    fretCount,
+    controlStyle,
+  };
+}
+
+export function lookupGuitarSpecsByModelName(rawName = '') {
+  const q = String(rawName || '')
+    .toLowerCase()
+    .replace(/['’`]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const finish = (matched, matchedLabel, scaleLengthInches, pickupSelector, knobLayout, fretCount) => {
+    const traits = normalizeHardwareTraits({
+      scaleLengthInches,
+      pickupSelector,
+      knobLayout,
+      fretCount,
+    });
+    return {
+      ok: true,
+      matched,
+      matchedLabel,
+      ...traits,
+      summaryLine: formatHardwareTraitsSummary(traits),
+    };
+  };
+
+  if (!q) {
+    return finish(false, 'Default Electric Guitar', 25.5, '3way_std', '1v1t', 22);
+  }
+
+  // 1. Single-Pickup / 1-Knob Guitars (check before generic LP / Tele / Strat)
+  if (
+    /\b(frankenstrat|frankenstein|baretta|kramer 1984|tom delonge|delonge)\b/.test(q) ||
+    (/\bevh\b/.test(q) && /\b(striped|5150|franken)\b/.test(q))
+  ) {
+    return finish(true, 'Single-Humbucker 1-Volume', 25.5, 'single_pickup', '1v0t', 22);
+  }
+  if (/\b(esquire)\b/.test(q)) {
+    return finish(true, 'Fender Esquire', 25.5, 'single_pickup', '1v1t', 21);
+  }
+  if (
+    /\b(les paul junior|les paul jr|lp junior|lp jr|melody maker)\b/.test(q) &&
+    !/\b(double|2 pickup|special)\b/.test(q)
+  ) {
+    return finish(true, 'Les Paul Junior', 24.75, 'single_pickup', '1v1t', 22);
+  }
+
+  // 2. PRS Family
+  if (/\b(silver sky)\b/.test(q)) {
+    return finish(true, 'PRS Silver Sky', 25.5, '5way_strat', '1v2t_strat_modern', 22);
+  }
+  if (/\b(594|mccarty 594|singlecut 594|sc 594)\b/.test(q)) {
+    return finish(true, 'PRS McCarty 594', 24.594, '3way_lp', '2v2t', 22);
+  }
+  if (/\b(prs)\b/.test(q) && /\b(santana)\b/.test(q)) {
+    return finish(true, 'PRS Santana', 24.5, '3way_std', '1v1t', 24);
+  }
+  if (/\b(custom 24|ce 24|se 24|standard 24|holcomb)\b/.test(q) || (/\bprs\b/.test(q) && /\b24\b/.test(q))) {
+    return finish(true, 'PRS 24-Fret', 25.0, '5way_strat', '1v1t', 24);
+  }
+  if (/\b(custom 22|ce 22|mccarty|dgt|vela|mira|pauls guitar|paul's guitar|prs)\b/.test(q)) {
+    return finish(true, 'PRS 25" Set/Bolt', 25.0, '3way_std', '1v1t', 22);
+  }
+
+  // 3. Gibson / Epiphone / ESP Eclipse 24.75" Dual-Humbucker / P90 Family
+  if (/\b(eclipse|ec-1000|ec1000|ec-256|ec256)\b/.test(q)) {
+    const frets = /\b24\b/.test(q) ? 24 : 22;
+    return finish(true, 'ESP / LTD Eclipse', 24.75, '3way_lp', '2v2t', frets);
+  }
+  if (
+    /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|flying v|explorer|firebird|sheraton|casino|riviera)\b/.test(
+      q
+    )
+  ) {
+    return finish(true, '24.75" 4-Knob Set-Neck', 24.75, '3way_lp', '2v2t', 22);
+  }
+
+  // 4. Fender / Squier Stratocaster Family
+  if (/\b(stratocaster|strat)\b/.test(q)) {
+    const isModernWired =
+      /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss)\b/.test(
+        q
+      );
+    if (isModernWired) {
+      return finish(true, 'Modern-Wired Stratocaster', 25.5, '5way_strat', '1v2t_strat_modern', 22);
+    }
+    const frets = /\b22\b/.test(q) ? 22 : 21;
+    return finish(true, 'Classic Stratocaster (Neck/Mid Tone)', 25.5, '5way_strat', '1v2t_strat_vintage', frets);
+  }
+
+  // 5. Fender / Squier Telecaster Family
+  if (/\b(telecaster|tele|broadcaster|nocaster)\b/.test(q)) {
+    if (/\b(deluxe|custom|72|'72|troublemaker)\b/.test(q)) {
+      return finish(true, 'Telecaster Deluxe / Custom', 25.5, '3way_lp', '2v2t', 21);
+    }
+    if (/\b(nashville)\b/.test(q)) {
+      return finish(true, 'Nashville Telecaster', 25.5, '5way_strat', '1v1t', 22);
+    }
+    const frets = /\b(american pro|am pro|ultra|player|modern|22)\b/.test(q) ? 22 : 21;
+    return finish(true, 'Telecaster', 25.5, '3way_std', '1v1t', frets);
+  }
+
+  // 6. Fender Short-Scale & Offset Family
+  if (/\b(jaguar|mustang|duo-sonic|duo sonic|jag-stang)\b/.test(q)) {
+    return finish(true, '24" Short-Scale Offset', 24.0, '3way_std', '1v1t', 22);
+  }
+  if (/\b(jazzmaster)\b/.test(q)) {
+    const frets = /\b(ultra|pro|player|modern|22)\b/.test(q) ? 22 : 21;
+    return finish(true, 'Fender Jazzmaster', 25.5, '3way_std', '1v1t', frets);
+  }
+
+  // 7. Gretsch & Rickenbacker
+  if (/\b(gretsch|white falcon|duo jet|6120|electromatic|streamliner|penguin)\b/.test(q)) {
+    return finish(true, 'Gretsch 24.6"', 24.6, '3way_std', '1v1t', 22);
+  }
+  if (/\b(rickenbacker|330|360|620)\b/.test(q)) {
+    return finish(true, 'Rickenbacker', 24.75, '3way_std', '2v2t', 24);
+  }
+
+  // 8. Modern / Superstrat / Shred Family
+  if (/\b(ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
+    return finish(true, '22-Fret Modern S-Style', 25.5, '5way_strat', '1v1t', 22);
+  }
+  if (
+    /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|axis|Wolfgang|evh|strandberg|boden)\b/i.test(
+      q
+    )
+  ) {
+    const frets = /\b22\b/.test(q) || /\b(axis|wolfgang|evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
+    return finish(true, 'Modern 25.5" Performance', 25.5, '5way_strat', '1v1t', frets);
+  }
+
+  return finish(false, 'Custom Guitar', 25.5, '3way_std', '1v1t', 22);
 }
 
 function slugifyName(name) {
@@ -717,6 +924,12 @@ export function readGuitarRecord(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const p = getGuitarJsonPath(guitarId, guitarsRoot);
   const rec = readJsonOrNull(p);
   if (!rec || typeof rec !== 'object' || rec.id !== guitarId) return null;
+  const traits = normalizeHardwareTraits(rec);
+  rec.scaleLengthInches = traits.scaleLengthInches;
+  rec.pickupSelector = traits.pickupSelector;
+  rec.knobLayout = traits.knobLayout;
+  rec.fretCount = traits.fretCount;
+  rec.controlStyle = traits.controlStyle;
   if (!Array.isArray(rec.runs)) rec.runs = [];
   if (typeof rec.baselineEpoch !== 'number' || rec.baselineEpoch < 1) rec.baselineEpoch = 1;
   return rec;
@@ -724,12 +937,14 @@ export function readGuitarRecord(guitarId, guitarsRoot = DEFAULT_GUITARS_ROOT) {
 
 function summarizeGuitarForIndex(g) {
   const activeRuns = (g.runs || []).filter((r) => r.status === 'active');
-  const latestMeta = activeRuns.find((r) => r.runId === g.latestRunId) || activeRuns[activeRuns.length - 1] || null;
+  const latestMeta =
+    activeRuns.find((r) => r.runId === g.latestRunId) || activeRuns[activeRuns.length - 1] || null;
+  const traits = normalizeHardwareTraits(g);
   return {
     id: g.id,
     name: g.name,
-    controlStyle: g.controlStyle || 'les_paul',
-    scaleLengthInches: Number(g.scaleLengthInches || 24.75),
+    ...traits,
+    specsSummary: formatHardwareTraitsSummary(traits),
     knownStringSet: g.knownStringSet || 'auto',
     notes: g.notes || '',
     preferredDeviceUid: g.preferredDeviceUid || '',
@@ -747,8 +962,14 @@ function summarizeGuitarForIndex(g) {
   };
 }
 
-export function loadLockerIndex(guitarsRoot = DEFAULT_GUITARS_ROOT) {
+export function loadLockerIndex(guitarsRoot = DEFAULT_GUITARS_ROOT, { persistIfEmpty = false } = {}) {
   const root = resolvePath(guitarsRoot);
+  if (!existsSync(root) && !persistIfEmpty) {
+    return {
+      index: { version: 1, activeGuitarId: '', guitars: [] },
+      records: [],
+    };
+  }
   mkdirSync(root, { recursive: true });
   const idxPath = getIndexFilePath(root);
   const rawIdx = readJsonOrNull(idxPath);
@@ -784,7 +1005,9 @@ export function loadLockerIndex(guitarsRoot = DEFAULT_GUITARS_ROOT) {
     activeGuitarId,
     guitars: summaries,
   };
-  writePrivateJson(idxPath, indexObj);
+  if (records.length > 0 || persistIfEmpty || existsSync(idxPath)) {
+    writePrivateJson(idxPath, indexObj);
+  }
   return { index: indexObj, records };
 }
 
@@ -844,9 +1067,14 @@ function loadEpochScorecardRecords(guitar, guitarsRoot = DEFAULT_GUITARS_ROOT) {
 
 export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const root = resolvePath(guitarsRoot);
+  if (!existsSync(root)) return '';
   const { index, records } = loadLockerIndex(root);
   const mdPath = join(root, 'active_context.md');
   const activeGuitar = records.find((r) => r.id === index.activeGuitarId) || records[0] || null;
+
+  if (!activeGuitar && !existsSync(mdPath)) {
+    return '';
+  }
 
   const lines = [];
   lines.push('# AmpTailor Active Guitar & Latest Bench Context');
@@ -854,11 +1082,7 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
   lines.push(`- **Updated:** \`${new Date().toISOString()}\``);
 
   if (!activeGuitar) {
-    lines.push('- **Active Guitar:** *(No guitar registered in `memory/guitars/` yet)*');
-    lines.push('');
-    lines.push(
-      'Prompt the player to add their guitar or run a 1 MΩ Guitar Bench Check in the right-hand Studio Workbench.'
-    );
+    lines.push('- **Active Guitar:** *(No guitar registered yet)*');
     writePrivateFile(mdPath, lines.join('\n') + '\n');
     return mdPath;
   }
@@ -872,14 +1096,11 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
       ? readJsonOrNull(join(gDir, 'runs', latestRun.runId, 'drift_report.json'))
       : null;
 
-  const ctrlLabel =
-    activeGuitar.controlStyle === 'standard'
-      ? 'Standard (Neck / Bridge)'
-      : 'Les Paul (Rhythm / Treble • 4 Knobs)';
+  const hwSummary = formatHardwareTraitsSummary(activeGuitar);
 
   lines.push(`- **Active Guitar:** **${activeGuitar.name}** (\`${activeGuitar.id}\`)`);
   lines.push(
-    `- **Specs:** \`${Number(activeGuitar.scaleLengthInches || 24.75).toFixed(2)}"\` scale • \`${ctrlLabel}\` • Known Gauge Setting: \`${activeGuitar.knownStringSet || 'auto'}\` • Baseline Epoch: \`#${activeGuitar.baselineEpoch || 1}\``
+    `- **Specs:** \`${hwSummary}\` • Known Gauge Setting: \`${activeGuitar.knownStringSet || 'auto'}\``
   );
   if (activeGuitar.notes) {
     lines.push(`- **Guitar Notes:** ${activeGuitar.notes}`);
@@ -999,20 +1220,27 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
 export function createGuitar(input = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const root = resolvePath(guitarsRoot);
   const name = String(input.name || '').trim() || 'Electric Guitar';
-  const controlStyle = input.controlStyle === 'standard' ? 'standard' : 'les_paul';
-  const rawScale = Number(input.scaleLengthInches);
-  const scaleLengthInches =
-    Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
+  const inferred = lookupGuitarSpecsByModelName(name);
+  const traits = normalizeHardwareTraits({
+    scaleLengthInches: input.scaleLengthInches ?? inferred.scaleLengthInches,
+    pickupSelector: input.pickupSelector ?? inferred.pickupSelector,
+    knobLayout: input.knobLayout ?? inferred.knobLayout,
+    fretCount: input.fretCount ?? inferred.fretCount,
+    controlStyle: input.controlStyle,
+  });
   const rawGauge = String(input.knownStringSet || 'auto').trim().toLowerCase();
   const knownStringSet = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : 'auto';
   const notes = String(input.notes || '').trim().slice(0, 400);
   const preferredDeviceUid = String(input.preferredDeviceUid || '').trim();
-  const preferredChannel = Math.max(1, Math.min(64, parseInt(String(input.preferredChannel || '5'), 10) || 5));
+  const preferredChannel = Math.max(
+    1,
+    Math.min(64, parseInt(String(input.preferredChannel || '5'), 10) || 5)
+  );
 
   const slug = slugifyName(name);
   const suffix = randomBytes(3).toString('hex');
   const id = `gtr_${slug}_${suffix}`;
-  const gDir = getSafeGuitarDir(id, root);
+  const gDir = getSafeGuitarDir(id, root, { createRoot: true });
   if (!gDir) throw new Error('Could not create guitar directory');
   mkdirSync(join(gDir, 'runs'), { recursive: true });
 
@@ -1020,8 +1248,7 @@ export function createGuitar(input = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   const guitar = {
     id,
     name,
-    controlStyle,
-    scaleLengthInches,
+    ...traits,
     knownStringSet,
     notes,
     preferredDeviceUid,
@@ -1034,7 +1261,7 @@ export function createGuitar(input = {}, guitarsRoot = DEFAULT_GUITARS_ROOT) {
   };
   writePrivateJson(join(gDir, 'guitar.json'), guitar);
 
-  const { index } = loadLockerIndex(root);
+  const { index } = loadLockerIndex(root, { persistIfEmpty: true });
   if (input.setActive !== false || !index.activeGuitarId) {
     index.activeGuitarId = id;
     writePrivateJson(getIndexFilePath(root), index);
@@ -1051,15 +1278,15 @@ export function updateGuitar(guitarId, patch = {}, guitarsRoot = DEFAULT_GUITARS
   if (typeof patch.name === 'string' && patch.name.trim()) {
     guitar.name = patch.name.trim().slice(0, 90);
   }
-  if (patch.controlStyle === 'standard' || patch.controlStyle === 'les_paul') {
-    guitar.controlStyle = patch.controlStyle;
-  }
-  if (patch.scaleLengthInches !== undefined) {
-    const sc = Number(patch.scaleLengthInches);
-    if (Number.isFinite(sc) && sc >= 18 && sc <= 32) {
-      guitar.scaleLengthInches = sc;
-    }
-  }
+  const nextTraits = normalizeHardwareTraits({
+    scaleLengthInches: patch.scaleLengthInches ?? guitar.scaleLengthInches,
+    pickupSelector: patch.pickupSelector ?? guitar.pickupSelector,
+    knobLayout: patch.knobLayout ?? guitar.knobLayout,
+    fretCount: patch.fretCount ?? guitar.fretCount,
+    controlStyle: patch.controlStyle ?? guitar.controlStyle,
+  });
+  Object.assign(guitar, nextTraits);
+
   if (patch.knownStringSet !== undefined) {
     const g = String(patch.knownStringSet || 'auto').trim().toLowerCase();
     guitar.knownStringSet = ['008', '009', '010', '011'].includes(g) ? g : 'auto';
@@ -1079,7 +1306,7 @@ export function updateGuitar(guitarId, patch = {}, guitarsRoot = DEFAULT_GUITARS
 
   guitar.updatedAt = new Date().toISOString();
   writePrivateJson(getGuitarJsonPath(guitar.id, root), guitar);
-  loadLockerIndex(root);
+  loadLockerIndex(root, { persistIfEmpty: true });
   syncActiveContextMarkdown(root);
   return getGuitarWorkbenchDetail(guitar.id, root);
 }
@@ -1128,7 +1355,7 @@ export function createGuitarBenchRun(guitarId, options = {}, guitarsRoot = DEFAU
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const rand = randomBytes(2).toString('hex');
   const runId = `run_${String(nextNum).padStart(3, '0')}_${ts}_${rand}`;
-  const runDir = getSafeGuitarRunDir(guitar.id, runId, root);
+  const runDir = getSafeGuitarRunDir(guitar.id, runId, root, { createDirs: true });
   if (!runDir) throw new Error('Could not initialize guitar run directory');
   mkdirSync(runDir, { recursive: true });
 
@@ -1136,6 +1363,9 @@ export function createGuitarBenchRun(guitarId, options = {}, guitarsRoot = DEFAU
     guitarId: guitar.id,
     guitarName: guitar.name,
     controlStyle: guitar.controlStyle || 'les_paul',
+    pickupSelector: guitar.pickupSelector || '3way_lp',
+    knobLayout: guitar.knobLayout || '2v2t',
+    fretCount: Number(guitar.fretCount || 22),
     scaleLengthInches: Number(guitar.scaleLengthInches || 24.75),
     ...(guitar.knownStringSet && guitar.knownStringSet !== 'auto'
       ? { knownStringSet: guitar.knownStringSet }
@@ -1225,7 +1455,7 @@ export function recordScoredGuitarRun(
   const root = resolvePath(guitarsRoot);
   const guitar = readGuitarRecord(guitarId, root);
   if (!guitar) throw new Error('Guitar not found');
-  const runDir = getSafeGuitarRunDir(guitar.id, runId, root);
+  const runDir = getSafeGuitarRunDir(guitar.id, runId, root, { createDirs: true });
   if (!runDir) throw new Error('Invalid run directory');
   mkdirSync(runDir, { recursive: true });
 

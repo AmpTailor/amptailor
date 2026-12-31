@@ -23,6 +23,7 @@ import {
   getSafeGuitarRunDir,
   loadLockerIndex,
   loadSpecificGuitarRun,
+  lookupGuitarSpecsByModelName,
   prepareGuitarRunPartialRetest,
   readGuitarRecord,
   recordScoredGuitarRun,
@@ -1643,10 +1644,21 @@ function resolveBenchRunDirectory(guitarId, runId) {
   return getSafeBenchRunDir(runId);
 }
 
+function buildStepArgsForGuitar(guitar) {
+  if (!guitar) return ['list-steps'];
+  const args = ['list-steps'];
+  if (guitar.controlStyle) args.push('--controls', String(guitar.controlStyle));
+  if (guitar.pickupSelector) args.push('--pickup-selector', String(guitar.pickupSelector));
+  if (guitar.knobLayout) args.push('--knob-layout', String(guitar.knobLayout));
+  if (guitar.fretCount) args.push('--frets', String(guitar.fretCount));
+  return args;
+}
+
 async function handleBenchBootstrap() {
+  const locker = getGuitarWorkbenchDetail();
   const [devResp, stepsResp] = await Promise.all([
     execGuitarBenchJson(['list-devices']),
-    execGuitarBenchJson(['list-steps']),
+    execGuitarBenchJson(buildStepArgsForGuitar(locker.guitar)),
   ]);
   syncActiveContextMarkdown();
   return {
@@ -1656,9 +1668,13 @@ async function handleBenchBootstrap() {
     defaultDeviceUid: devResp.defaultDeviceUid ?? null,
     defaultChannel: devResp.defaultChannel ?? 1,
     steps: stepsResp.steps || [],
-    locker: getGuitarWorkbenchDetail(),
+    locker,
     recentRuns: listSavedBenchRuns(),
   };
+}
+
+async function handleGuitarLookupSpecs(data = {}) {
+  return lookupGuitarSpecsByModelName(data.name || data.model || '');
 }
 
 async function handleGuitarCreate(data = {}) {
@@ -1668,14 +1684,16 @@ async function handleGuitarCreate(data = {}) {
       updateSessionSideData(String(data.conversationId), { guitarId: locker.guitar.id });
     }
   }
-  return { ok: true, locker };
+  const stepsResp = await execGuitarBenchJson(buildStepArgsForGuitar(locker.guitar));
+  return { ok: true, locker, steps: stepsResp.steps || [] };
 }
 
 async function handleGuitarUpdate(data = {}) {
   const guitarId = String(data.guitarId || data.id || '').trim();
   if (!guitarId) throw new Error('guitarId is required');
   const locker = updateGuitar(guitarId, data);
-  return { ok: true, locker };
+  const stepsResp = await execGuitarBenchJson(buildStepArgsForGuitar(locker.guitar));
+  return { ok: true, locker, steps: stepsResp.steps || [] };
 }
 
 async function handleGuitarSelect(data = {}) {
@@ -1687,7 +1705,8 @@ async function handleGuitarSelect(data = {}) {
       updateSessionSideData(String(data.conversationId), { guitarId });
     }
   }
-  return { ok: true, locker };
+  const stepsResp = await execGuitarBenchJson(buildStepArgsForGuitar(locker.guitar));
+  return { ok: true, locker, steps: stepsResp.steps || [] };
 }
 
 async function handleGuitarDetail(data = {}) {
@@ -1789,10 +1808,17 @@ async function handleBenchCaptureStart(data = {}) {
   const attempt = Math.max(1, Math.min(3, parseInt(String(data.attempt || '1'), 10) || 1));
   const deviceId = String(data.deviceId || '').trim();
   const channel = Math.max(1, Math.min(64, parseInt(String(data.channel || '1'), 10) || 1));
-  const controlStyle = data.controlStyle === 'standard' ? 'standard' : 'les_paul';
-  const rawScale = Number(data.scaleLengthInches);
+  const guitarRec = guitarId ? readGuitarRecord(guitarId) : null;
+  const controlStyle =
+    guitarRec?.controlStyle || (data.controlStyle === 'standard' ? 'standard' : 'les_paul');
+  const pickupSelector = guitarRec?.pickupSelector || String(data.pickupSelector || '');
+  const knobLayout = guitarRec?.knobLayout || String(data.knobLayout || '');
+  const fretCount = Number(guitarRec?.fretCount || data.fretCount || 22);
+  const rawScale = Number(guitarRec?.scaleLengthInches ?? data.scaleLengthInches);
   const scale = Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32 ? rawScale : 24.75;
-  const rawGauge = String(data.knownStringSet || 'auto').trim().toLowerCase();
+  const rawGauge = String(guitarRec?.knownStringSet ?? data.knownStringSet ?? 'auto')
+    .trim()
+    .toLowerCase();
   const knownGauge = ['008', '009', '010', '011'].includes(rawGauge) ? rawGauge : '';
 
   stopActiveSpeech();
@@ -1840,6 +1866,9 @@ async function handleBenchCaptureStart(data = {}) {
     '--controls',
     controlStyle,
   ];
+  if (pickupSelector) args.push('--pickup-selector', pickupSelector);
+  if (knobLayout) args.push('--knob-layout', knobLayout);
+  if (Number.isFinite(fretCount) && fretCount >= 19) args.push('--frets', String(fretCount));
   if (knownGauge) {
     args.push('--gauge', knownGauge);
   }
@@ -2010,6 +2039,9 @@ async function handleBenchScore(data = {}) {
   if (cStyle === 'standard' || cStyle === 'les_paul') {
     args.push('--controls', cStyle);
   }
+  if (guitarRec?.pickupSelector) args.push('--pickup-selector', String(guitarRec.pickupSelector));
+  if (guitarRec?.knobLayout) args.push('--knob-layout', String(guitarRec.knobLayout));
+  if (guitarRec?.fretCount) args.push('--frets', String(guitarRec.fretCount));
   if (Number.isFinite(rawScale) && rawScale >= 18 && rawScale <= 32) {
     args.push('--scale', String(rawScale));
   }
@@ -2114,6 +2146,7 @@ if (!standaloneArg) {
   app.api('/api/conversations/update', handleUpdateConversation, 'POST');
   app.api('/api/conversations/guitar', handleBindConversationGuitar, 'POST');
   app.api('/api/conversations/answer', handleAnswerQuestion, 'POST');
+  app.api('/api/guitars/lookup-specs', handleGuitarLookupSpecs, 'POST');
   app.api('/api/guitars/create', handleGuitarCreate, 'POST');
   app.api('/api/guitars/update', handleGuitarUpdate, 'POST');
   app.api('/api/guitars/select', handleGuitarSelect, 'POST');
@@ -2188,6 +2221,7 @@ if (!standaloneArg) {
       'POST /api/conversations/update': handleUpdateConversation,
       'POST /api/conversations/guitar': handleBindConversationGuitar,
       'POST /api/conversations/answer': handleAnswerQuestion,
+      'POST /api/guitars/lookup-specs': handleGuitarLookupSpecs,
       'POST /api/guitars/create': handleGuitarCreate,
       'POST /api/guitars/update': handleGuitarUpdate,
       'POST /api/guitars/select': handleGuitarSelect,

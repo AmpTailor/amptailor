@@ -916,9 +916,6 @@ __BASE_CSS__
 
       <div class="topbar__right">
         <div id="topbar-guitar-slot" class="topbar-guitar-slot"></div>
-        <button id="btn-header-bench" type="button" class="pill-action-btn" title="Toggle Guitar Workbench">
-          Workbench
-        </button>
         <div id="running-pill" class="running-pill hidden">
           <span class="filament-dot filament-dot--pulse"></span>
           <span id="running-pill-text">Working…</span>
@@ -1000,9 +997,9 @@ __BASE_CSS__
           </form>
         </section>
 
-        <section class="stage-column" aria-label="Studio Workspace">
+        <section class="stage-column" aria-label="Guitar">
           <div class="stage-pane">
-            <div id="stage-frame" class="stage-frame">
+            <div id="stage-frame" class="stage-frame stage-frame--bench">
               <span class="stage-corner stage-corner--tl" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
@@ -1016,23 +1013,7 @@ __BASE_CSS__
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 22.5V1.5H22.5" /><path d="M5.5 16.5V5.5H16.5" /><circle cx="5.5" cy="5.5" r="1.6" fill="currentColor" /></svg>
               </span>
 
-              <div id="stage-plaque" class="stage-plaque">
-                <img src="__LOGO_B64__" alt="AmpTailor" width="68" height="68" class="stage-plaque__crest" />
-                <h2 id="stage-title" class="stage-plaque__title hidden"></h2>
-
-                <div class="stage-launch-card">
-                  <span class="stage-launch-card__eyebrow">Universal 1 M&Omega; DI</span>
-                  <h3 class="stage-launch-card__title">Guided Guitar Bench Check</h3>
-                  <p class="stage-launch-card__desc">
-                    Measure neck sustain, dead spots, switch &amp; pot health, hum shielding, string gauge, nut return, and 12th-fret intonation from any 1 M&Omega; guitar input.
-                  </p>
-                  <button id="btn-launch-bench" type="button" class="brass-cta-btn">
-                    <span>Open Guitar Bench Check &rarr;</span>
-                  </button>
-                </div>
-              </div>
-
-              <div id="bench-stage-root" class="bench-root hidden"></div>
+              <div id="bench-stage-root" class="bench-root"></div>
             </div>
           </div>
         </section>
@@ -2008,8 +1989,6 @@ __BENCH_JS__
         $('active-title').textContent = 'New Conversation';
         $('active-title').removeAttribute('title');
         $('active-title').style.cursor = 'default';
-        $('stage-title').textContent = '';
-        $('stage-title').classList.add('hidden');
         $('focus-badge').classList.add('hidden');
         $('btn-rename').classList.add('hidden');
         $('btn-pin').classList.add('hidden');
@@ -2028,8 +2007,6 @@ __BENCH_JS__
       $('active-title').textContent = c.title;
       $('active-title').title = 'Click to rename';
       $('active-title').style.cursor = 'pointer';
-      $('stage-title').textContent = c.title;
-      $('stage-title').classList.remove('hidden');
 
       const fb = $('focus-badge');
       if (waiting) {
@@ -2632,7 +2609,7 @@ __BENCH_JS__
     });
 
     // -----------------------------------------------------------------------
-    // Universal 1 MΩ Guitar Bench Stage Integration (Right-Hand 50% Stage)
+    // Guitar Pane Integration (Right-Hand 50% Stage)
     // -----------------------------------------------------------------------
 
     async function callMcpBenchApi(action, payload = {}) {
@@ -2686,22 +2663,12 @@ __BENCH_JS__
 
     benchStage = window.createGuitarBenchStage({
       stageFrameEl: $('stage-frame'),
-      plaqueEl: $('stage-plaque'),
       rootEl: $('bench-stage-root'),
-      launchBtnEl: $('btn-launch-bench'),
       topbarGuitarSlotEl: $('topbar-guitar-slot'),
       getActiveConversationId: () => state.activeId,
       callBenchApi: callMcpBenchApi,
       onSendScorecardToChat: sendScorecardToMcpChat,
       showToast: toast,
-    });
-
-    $('btn-header-bench').addEventListener('click', () => {
-      if (benchStage.getState().open) {
-        benchStage.closeBenchToOverview();
-      } else {
-        benchStage.openBench();
-      }
     });
 
     app.ontoolresult = (result) => {

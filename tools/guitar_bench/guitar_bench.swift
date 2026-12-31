@@ -72,10 +72,44 @@ struct StepSpec: Codable {
     let durationSec: Double
     let onsetThreshold: Float
     let slotLabels: [String]
+    let badge: String
+    let prompt: String
     let lesPaulBadge: String
     let standardBadge: String
     let lesPaulPrompt: String
     let standardPrompt: String
+
+    init(
+        id: String,
+        aliases: [String],
+        order: Int,
+        title: String,
+        triggerMode: String,
+        durationSec: Double,
+        onsetThreshold: Float,
+        slotLabels: [String],
+        badge: String? = nil,
+        prompt: String? = nil,
+        lesPaulBadge: String,
+        standardBadge: String,
+        lesPaulPrompt: String,
+        standardPrompt: String
+    ) {
+        self.id = id
+        self.aliases = aliases
+        self.order = order
+        self.title = title
+        self.triggerMode = triggerMode
+        self.durationSec = durationSec
+        self.onsetThreshold = onsetThreshold
+        self.slotLabels = slotLabels
+        self.badge = badge ?? lesPaulBadge
+        self.prompt = prompt ?? lesPaulPrompt
+        self.lesPaulBadge = lesPaulBadge
+        self.standardBadge = standardBadge
+        self.lesPaulPrompt = lesPaulPrompt
+        self.standardPrompt = standardPrompt
+    }
 }
 
 let V2_BENCH_STEPS: [StepSpec] = [
@@ -292,13 +326,483 @@ struct QuietStepRef: Codable {
 
 struct BenchSessionContext: Codable {
     var guitarName: String = "Electric Guitar"
-    var controlStyle: String = "les_paul" // "les_paul" | "standard"
+    var controlStyle: String = "les_paul"   // "les_paul" | "standard"
+    var pickupSelector: String? = nil       // "3way_lp" | "3way_std" | "5way_strat" | "single_pickup"
+    var knobLayout: String? = nil           // "2v2t" | "1v1t" | "1v2t_strat_vintage" | "1v2t_strat_modern" | "1v0t"
+    var fretCount: Int? = nil               // 20 | 21 | 22 | 24
     var scaleLengthInches: Double = 24.75
-    var knownStringSet: String? = nil     // nil/"auto" | "009" | "010" | "011"
+    var knownStringSet: String? = nil       // nil/"auto" | "009" | "010" | "011"
     var tuningLabel: String? = nil
     var openStrings: [LockedOpenString]? = nil // length 6, ordered 6th (idx 0) -> 1st (idx 5)
     var step1aRef: QuietStepRef? = nil
     var step1bRef: QuietStepRef? = nil
+}
+
+struct ResolvedGuitarHardware {
+    let pickupSelector: String
+    let knobLayout: String
+    let fretCount: Int
+    let bridgePosLabel: String
+    let neckPosLabel: String
+    let middlePosLabel: String
+    let bridgeSwitchCmd: String
+    let neckSwitchCmd: String
+    let middleSwitchCmd: String
+    let toneStepPickupLabel: String
+    let toneStepSwitchCmd: String
+    let toneKnobName: String
+    let toneStepVolName: String
+    let bleedStepPickupLabel: String
+    let bleedStepSwitchCmd: String
+    let bleedStepVolName: String
+    let allKnobs10Label: String
+}
+
+func resolveGuitarHardware(_ ctx: BenchSessionContext) -> ResolvedGuitarHardware {
+    let isLPFallback = ctx.controlStyle != "standard"
+    let rawSel = (ctx.pickupSelector ?? (isLPFallback ? "3way_lp" : "3way_std")).lowercased()
+    let sel: String
+    if ["3way_lp", "3way_std", "5way_strat", "single_pickup"].contains(rawSel) {
+        sel = rawSel
+    } else {
+        sel = isLPFallback ? "3way_lp" : "3way_std"
+    }
+
+    let rawKnobs = (ctx.knobLayout ?? (sel == "3way_lp" ? "2v2t" : "1v1t")).lowercased()
+    let knobs: String
+    if ["2v2t", "1v1t", "1v2t_strat_vintage", "1v2t_strat_modern", "1v0t"].contains(rawKnobs) {
+        knobs = rawKnobs
+    } else {
+        knobs = (sel == "3way_lp") ? "2v2t" : "1v1t"
+    }
+
+    let rawFrets = ctx.fretCount ?? 22
+    let frets = max(19, min(27, rawFrets))
+
+    let bridgePos: String
+    let neckPos: String
+    let midPos: String
+    let bridgeCmd: String
+    let neckCmd: String
+    let midCmd: String
+
+    switch sel {
+    case "3way_lp":
+        bridgePos = "Treble"
+        neckPos = "Rhythm"
+        midPos = "Middle"
+        bridgeCmd = "Flip switch DOWN to Treble"
+        neckCmd = "Flip switch UP to Rhythm"
+        midCmd = "Set toggle switch to Middle"
+    case "5way_strat":
+        bridgePos = "Bridge (pos 1)"
+        neckPos = "Neck (pos 5)"
+        midPos = "Middle (pos 3)"
+        bridgeCmd = "Select Bridge pickup (position 1)"
+        neckCmd = "Select Neck pickup (position 5)"
+        midCmd = "Select Middle pickup (position 3)"
+    case "single_pickup":
+        bridgePos = "Pickup"
+        neckPos = "Pickup"
+        midPos = "Pickup"
+        bridgeCmd = "On your pickup"
+        neckCmd = "On your pickup"
+        midCmd = "On your pickup"
+    default:
+        bridgePos = "Bridge"
+        neckPos = "Neck"
+        midPos = "Middle"
+        bridgeCmd = "Select Bridge pickup"
+        neckCmd = "Select Neck pickup"
+        midCmd = "Select Middle position"
+    }
+
+    let all10: String
+    switch knobs {
+    case "2v2t": all10 = "All 4 Knobs: 10"
+    case "1v2t_strat_vintage", "1v2t_strat_modern": all10 = "All 3 Knobs: 10"
+    case "1v0t": all10 = "Volume: 10"
+    default: all10 = "Volume & Tone: 10"
+    }
+
+    // Classic vintage Strat has NO tone knob on Bridge — run Tone-0 steps on Neck pickup + Neck Tone, then Bridge on Step 4!
+    let tonePic: String
+    let toneCmd: String
+    let toneKnob: String
+    let toneVol: String
+    let bleedPic: String
+    let bleedCmd: String
+    let bleedVol: String
+
+    switch knobs {
+    case "2v2t":
+        let bShort = (sel == "3way_lp") ? "Treble" : "Bridge"
+        let nShort = (sel == "3way_lp") ? "Rhythm" : "Neck"
+        tonePic = bridgePos
+        toneCmd = bridgeCmd
+        toneKnob = "\(bShort) Tone"
+        toneVol = "\(bShort) Volume"
+        bleedPic = neckPos
+        bleedCmd = neckCmd
+        bleedVol = "\(nShort) Volume"
+    case "1v2t_strat_vintage":
+        tonePic = neckPos
+        toneCmd = neckCmd
+        toneKnob = "Neck Tone"
+        toneVol = "Master Volume"
+        bleedPic = bridgePos
+        bleedCmd = bridgeCmd
+        bleedVol = "Master Volume"
+    case "1v2t_strat_modern":
+        tonePic = bridgePos
+        toneCmd = bridgeCmd
+        toneKnob = "Bridge Tone"
+        toneVol = "Master Volume"
+        bleedPic = neckPos
+        bleedCmd = neckCmd
+        bleedVol = "Master Volume"
+    case "1v0t":
+        tonePic = bridgePos
+        toneCmd = bridgeCmd
+        toneKnob = "Tone"
+        toneVol = "Volume knob"
+        bleedPic = (sel == "single_pickup") ? bridgePos : neckPos
+        bleedCmd = (sel == "single_pickup") ? bridgeCmd : neckCmd
+        bleedVol = "Volume knob"
+    default: // "1v1t"
+        tonePic = bridgePos
+        toneCmd = bridgeCmd
+        toneKnob = "Tone knob"
+        toneVol = "Volume knob"
+        bleedPic = (sel == "single_pickup") ? bridgePos : neckPos
+        bleedCmd = (sel == "single_pickup") ? bridgeCmd : neckCmd
+        bleedVol = "Volume knob"
+    }
+
+    return ResolvedGuitarHardware(
+        pickupSelector: sel,
+        knobLayout: knobs,
+        fretCount: frets,
+        bridgePosLabel: bridgePos,
+        neckPosLabel: neckPos,
+        middlePosLabel: midPos,
+        bridgeSwitchCmd: bridgeCmd,
+        neckSwitchCmd: neckCmd,
+        middleSwitchCmd: midCmd,
+        toneStepPickupLabel: tonePic,
+        toneStepSwitchCmd: toneCmd,
+        toneKnobName: toneKnob,
+        toneStepVolName: toneVol,
+        bleedStepPickupLabel: bleedPic,
+        bleedStepSwitchCmd: bleedCmd,
+        bleedStepVolName: bleedVol,
+        allKnobs10Label: all10
+    )
+}
+
+func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
+    let hw = resolveGuitarHardware(ctx)
+    let isSingle = hw.pickupSelector == "single_pickup"
+    let noTone = hw.knobLayout == "1v0t"
+    var raw: [StepSpec] = []
+
+    // Step 1: Hum Shielding & Ground-Wire Safety
+    let s1Badge = isSingle
+        ? "\(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • 3.5s Hands Off → 4.0s Palm on Strings"
+    let s1Lead = isSingle ? "Turn \(hw.allKnobs10Label.lowercased())." : "\(hw.bridgeSwitchCmd) with \(hw.allKnobs10Label.lowercased())."
+    let s1Prompt = "\(s1Lead) Start with both hands off the guitar—when the banner flips at 3.5s, rest your palm flat across all 6 strings."
+    raw.append(StepSpec(
+        id: "s1_shielding_safety",
+        aliases: ["s1"],
+        order: 1,
+        title: "Hum Shielding & Ground-Wire Safety",
+        triggerMode: "fixed",
+        durationSec: 7.5,
+        onsetThreshold: 0.0,
+        slotLabels: ["Hands Off (0–3.5s)", "Palm on Strings (3.8–7.5s)"],
+        badge: s1Badge,
+        prompt: s1Prompt,
+        lesPaulBadge: s1Badge,
+        standardBadge: s1Badge,
+        lesPaulPrompt: s1Prompt,
+        standardPrompt: s1Prompt
+    ))
+
+    // Step 2: Muted Pick-Scrape Pickup Resonance
+    if noTone {
+        let s2Badge = isSingle
+            ? "Volume: 10 • Strings Muted • 4 Brisk Pick Scrapes"
+            : "Pickup: \(hw.bridgePosLabel.uppercased()) • Volume: 10 • Strings Muted • 4 Pick Scrapes"
+        let s2Prompt = "Hold your fretting hand flat across all 6 strings so they cannot ring, and brush your pick briskly across the muted strings 4 times with Volume at 10."
+        raw.append(StepSpec(
+            id: "s2_pickup_scrape_t10_t0",
+            aliases: ["s2"],
+            order: 2,
+            title: "Muted Pick-Scrape Pickup Resonance",
+            triggerMode: "onset",
+            durationSec: 6.5,
+            onsetThreshold: 0.0032,
+            slotLabels: ["Scrape 1", "Scrape 2", "Scrape 3", "Scrape 4"],
+            badge: s2Badge,
+            prompt: s2Prompt,
+            lesPaulBadge: s2Badge,
+            standardBadge: s2Badge,
+            lesPaulPrompt: s2Prompt,
+            standardPrompt: s2Prompt
+        ))
+    } else {
+        let switchPrefix = (hw.knobLayout == "1v2t_strat_vintage") ? "\(hw.toneStepSwitchCmd) and hold " : "Hold "
+        let s2Badge = isSingle
+            ? "Left-Hand Mute • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
+            : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • Mute Strings • 4 Scrapes @ \(hw.toneKnobName) 10 → Roll to 0 → 4 Scrapes"
+        let s2Prompt = "\(switchPrefix)your fretting hand flat across all 6 strings so they cannot ring: brush your pick briskly across the muted strings 4 times with \(hw.toneKnobName) at 10, then roll \(hw.toneKnobName) to 0 and brush 4 more times."
+        raw.append(StepSpec(
+            id: "s2_pickup_scrape_t10_t0",
+            aliases: ["s2"],
+            order: 2,
+            title: "Muted Pick-Scrape Pickup Resonance",
+            triggerMode: "onset",
+            durationSec: 11.0,
+            onsetThreshold: 0.0032,
+            slotLabels: ["4 Scrapes @ Tone 10", "Roll \(hw.toneKnobName) → 0", "4 Scrapes @ Tone 0"],
+            badge: s2Badge,
+            prompt: s2Prompt,
+            lesPaulBadge: s2Badge,
+            standardBadge: s2Badge,
+            lesPaulPrompt: s2Prompt,
+            standardPrompt: s2Prompt
+        ))
+
+        // Step 3: '50s vs. Modern Wiring & Volume Pot Health (starts with Tone = 0 from Step 2!)
+        let s3Badge = isSingle
+            ? "KEEP \(hw.toneKnobName) at 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
+            : "Pickup: \(hw.toneStepPickupLabel.uppercased()) • KEEP \(hw.toneKnobName) at 0 • Strum → Roll \(hw.toneStepVolName) 10 → 0 → Both to 10"
+        let s3Prompt = "Keep \(hw.toneKnobName) at 0! Strum open strings once and roll \(hw.toneStepVolName) smoothly from 10 down to 0, then turn BOTH \(hw.toneStepVolName) and \(hw.toneKnobName) back up to 10."
+        raw.append(StepSpec(
+            id: "s3_treble_wiring_and_pot",
+            aliases: ["s3"],
+            order: 3,
+            title: "Control Wiring & Volume Sweep (Tone at 0)",
+            triggerMode: "onset",
+            durationSec: 11.0,
+            onsetThreshold: 0.0035,
+            slotLabels: ["Strum @ Tone 0", "Roll Vol 10 → 0", "Turn Vol & Tone → 10"],
+            badge: s3Badge,
+            prompt: s3Prompt,
+            lesPaulBadge: s3Badge,
+            standardBadge: s3Badge,
+            lesPaulPrompt: s3Prompt,
+            standardPrompt: s3Prompt
+        ))
+    }
+
+    // Step 4: Volume Pot Health & Treble-Bleed Check (all knobs at 10!)
+    let s4Badge = isSingle
+        ? "\(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
+        : "Pickup: \(hw.bleedStepPickupLabel.uppercased()) • \(hw.allKnobs10Label) • Strum → Sweep \(hw.bleedStepVolName) 10 → 0 → 10"
+    let s4SwitchPart = isSingle ? "Confirm \(hw.allKnobs10Label.lowercased())." : "\(hw.bleedStepSwitchCmd) and confirm \(hw.allKnobs10Label.lowercased())."
+    let s4Prompt = "\(s4SwitchPart) Strum open strings once, then smoothly roll \(hw.bleedStepVolName) from 10 down to 0 and back up to 10."
+    raw.append(StepSpec(
+        id: "s4_rhythm_pot_and_bleed",
+        aliases: ["s4", "2c_rhythm_vol_sweep", "2c_neck_vol_sweep", "2c"],
+        order: 4,
+        title: noTone ? "Volume Knob Health & Treble-Bleed Check" : "\(isSingle ? "Volume" : hw.bleedStepVolName) & Treble-Bleed Check",
+        triggerMode: "onset",
+        durationSec: 9.5,
+        onsetThreshold: 0.0038,
+        slotLabels: ["Strum @ Full 10", "Sweep Vol 10 → 0 → 10"],
+        badge: s4Badge,
+        prompt: s4Prompt,
+        lesPaulBadge: s4Badge,
+        standardBadge: s4Badge,
+        lesPaulPrompt: s4Prompt,
+        standardPrompt: s4Prompt
+    ))
+
+    // Step 5: Selector Switch Contact Bounce (omitted on 1-pickup guitars!)
+    if !isSingle {
+        let s5Badge = "\(hw.allKnobs10Label) • Soft Open Chord • 5 Selector Flips (\(hw.neckPosLabel) ↔ \(hw.bridgePosLabel))"
+        let s5Prompt = "Keep \(hw.allKnobs10Label.lowercased()). Strum all open strings softly once, and while they ring, flip the pickup selector between \(hw.neckPosLabel) and \(hw.bridgePosLabel) 5 times."
+        raw.append(StepSpec(
+            id: "s5_toggle_switch",
+            aliases: ["s5", "2a_toggle_switch_drycircuit", "2a"],
+            order: 5,
+            title: "Pickup Selector Contact Health",
+            triggerMode: "onset",
+            durationSec: 10.0,
+            onsetThreshold: 0.0038,
+            slotLabels: ["Flip 1", "Flip 2", "Flip 3", "Flip 4", "Flip 5"],
+            badge: s5Badge,
+            prompt: s5Prompt,
+            lesPaulBadge: s5Badge,
+            standardBadge: s5Badge,
+            lesPaulPrompt: s5Prompt,
+            standardPrompt: s5Prompt
+        ))
+    }
+
+    // Step 6: Pickup Microphonics Tap
+    let s6Badge = isSingle
+        ? "\(hw.allKnobs10Label) • Strings Firmly Muted • 6 Pickup Taps"
+        : "Pickup: \(hw.middlePosLabel.uppercased()) • \(hw.allKnobs10Label) • Strings Firmly Muted"
+    let s6Slots = isSingle ? ["6 Pickup Taps"] : ["\(hw.bridgePosLabel) Taps (×3)", "\(hw.neckPosLabel) Taps (×3)"]
+    let s6Prompt = isSingle
+        ? "Hold your fretting hand firmly over all 6 strings so they cannot ring, then tap your pickup 6 times lightly with the edge of your pick."
+        : "\(hw.middleSwitchCmd) (\(hw.allKnobs10Label.lowercased())). Hold your fretting hand firmly over all 6 strings so they cannot ring, then lightly tap the \(hw.bridgePosLabel) pickup 3 times and \(hw.neckPosLabel) pickup 3 times with your pick."
+    raw.append(StepSpec(
+        id: "s6_cover_microphonics",
+        aliases: ["s6", "3a_microphonics_tap", "3a"],
+        order: 6,
+        title: "Pickup Microphonics Tap",
+        triggerMode: "fixed",
+        durationSec: 8.5,
+        onsetThreshold: 0.0,
+        slotLabels: s6Slots,
+        badge: s6Badge,
+        prompt: s6Prompt,
+        lesPaulBadge: s6Badge,
+        standardBadge: s6Badge,
+        lesPaulPrompt: s6Prompt,
+        standardPrompt: s6Prompt
+    ))
+
+    // Step 7: Open Strings Baseline
+    let s7Badge = isSingle
+        ? "\(hw.allKnobs10Label) • Open Strings 6th → 1st"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • \(hw.allKnobs10Label) • Open Strings 6th → 1st"
+    let s7Lead = isSingle ? "With \(hw.allKnobs10Label.lowercased()), pluck " : "\(hw.bridgeSwitchCmd) (\(hw.allKnobs10Label.lowercased())). Pluck "
+    let s7Prompt = "\(s7Lead)each open string from 6th (thickest) down to 1st (thinnest), letting each ring ~2 seconds until its box checks off."
+    raw.append(StepSpec(
+        id: "s7_open_strings",
+        aliases: ["s7", "4a_open_strings", "4a"],
+        order: 7,
+        title: "Open Strings Baseline (6th → 1st)",
+        triggerMode: "event_notes",
+        durationSec: 50.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+        badge: s7Badge,
+        prompt: s7Prompt,
+        lesPaulBadge: s7Badge,
+        standardBadge: s7Badge,
+        lesPaulPrompt: s7Prompt,
+        standardPrompt: s7Prompt
+    ))
+
+    // Step 8: Nut Slot Pinching
+    let s8Badge = isSingle
+        ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
+    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3 and release, then pluck open D, open G, and open B cleanly for 2 seconds each."
+    raw.append(StepSpec(
+        id: "s8_nut_postbend",
+        aliases: ["s8", "4b_nut_binding_postbend", "4b"],
+        order: 8,
+        title: "Nut Slot Pinching (Post-Bend Return)",
+        triggerMode: "event_notes",
+        durationSec: 50.0,
+        onsetThreshold: 0.0038,
+        slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
+        badge: s8Badge,
+        prompt: s8Prompt,
+        lesPaulBadge: s8Badge,
+        standardBadge: s8Badge,
+        lesPaulPrompt: s8Prompt,
+        standardPrompt: s8Prompt
+    ))
+
+    // Step 9: 12th-Fret Harmonic & Feather-Touch Intonation
+    let s9Badge = isSingle
+        ? "Fret 12 (Harmonic + Light Touch) • Strings 6th → 1st"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • Fret 12 (Harmonic + Light Touch) • Strings 6th → 1st"
+    let s9Prompt = "On strings 6 down to 1 at the 12th fret: optionally chime the 12th-fret harmonic first, then play 1 or 2 feather-light fretted touches right behind the 12th fret wire (~2 seconds each)."
+    raw.append(StepSpec(
+        id: "s9_fret12_intonation",
+        aliases: ["s9", "5b_fret12_all6", "5b"],
+        order: 9,
+        title: "12th-Fret Intonation",
+        triggerMode: "event_notes",
+        durationSec: 60.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["6th", "5th", "4th", "3rd", "2nd", "1st"],
+        badge: s9Badge,
+        prompt: s9Prompt,
+        lesPaulBadge: s9Badge,
+        standardBadge: s9Badge,
+        lesPaulPrompt: s9Prompt,
+        standardPrompt: s9Prompt
+    ))
+
+    // Step 10: Mid-Neck Sustain & Dead-Spot Sweep
+    let s10Badge = isSingle
+        ? "3rd (G) String • Frets 1 → 14"
+        : "Pickup: \(hw.bridgePosLabel.uppercased()) • 3rd (G) String • Frets 1 → 14"
+    let s10Prompt = "Seated normally, play Frets 1 through 14 one by one on the plain 3rd (G) string, letting each note ring ~2 seconds until its fret box lights green."
+    raw.append(StepSpec(
+        id: "s10_mid_neck_sustain",
+        aliases: ["s10", "6a_g_string_chromatic_1_14", "6a"],
+        order: 10,
+        title: "Mid-Neck Sustain & Dead-Spot Sweep (G-String Frets 1 → 14)",
+        triggerMode: "event_notes",
+        durationSec: 75.0,
+        onsetThreshold: 0.0042,
+        slotLabels: ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14"],
+        badge: s10Badge,
+        prompt: s10Prompt,
+        lesPaulBadge: s10Badge,
+        standardBadge: s10Badge,
+        lesPaulPrompt: s10Prompt,
+        standardPrompt: s10Prompt
+    ))
+
+    // Step 11: Upper-Register Lead Sustain & Magnetic Pull (adapts for 20-fret vs 21+ fret guitars!)
+    let has21 = hw.fretCount >= 21
+    let s11Slots = has21
+        ? ["G15", "B15", "B17", "B19", "B21", "E15", "E17", "E19", "E21"]
+        : ["G15", "B15", "B17", "B19", "E15", "E17", "E19"]
+    let fretSeqText = has21 ? "15, 17, 19, and 21" : "15, 17, and 19"
+    let s11Badge = isSingle
+        ? "G-15 → B String \(has21 ? "15, 17, 19, 21" : "15, 17, 19") → High-E \(has21 ? "15, 17, 19, 21" : "15, 17, 19")"
+        : "Pickup: \(hw.neckPosLabel.uppercased()) • G-15 → B String \(has21 ? "15..21" : "15..19") → High-E \(has21 ? "15..21" : "15..19")"
+    let s11Lead = isSingle ? "Final step—" : "Final step—\(hw.neckSwitchCmd.lowercased()). "
+    let s11Prompt = "\(s11Lead)Play Fret 15 on the G string, then Frets \(fretSeqText) on the B string, then Frets \(fretSeqText) on the High-E string (~2 seconds each)."
+    raw.append(StepSpec(
+        id: "s11_upper_lead_and_stratitis",
+        aliases: ["s11"],
+        order: 11,
+        title: has21 ? "Upper-Fret Lead Sustain (15–21) & Magnetic Pull" : "Upper-Fret Lead Sustain (15–19) & Magnetic Pull",
+        triggerMode: "event_notes",
+        durationSec: 65.0,
+        onsetThreshold: 0.0036,
+        slotLabels: s11Slots,
+        badge: s11Badge,
+        prompt: s11Prompt,
+        lesPaulBadge: s11Badge,
+        standardBadge: s11Badge,
+        lesPaulPrompt: s11Prompt,
+        standardPrompt: s11Prompt
+    ))
+
+    // Renumber step order 1..N cleanly
+    return raw.enumerated().map { (idx, s) in
+        StepSpec(
+            id: s.id,
+            aliases: s.aliases,
+            order: idx + 1,
+            title: s.title,
+            triggerMode: s.triggerMode,
+            durationSec: s.durationSec,
+            onsetThreshold: s.onsetThreshold,
+            slotLabels: s.slotLabels,
+            badge: s.badge,
+            prompt: s.prompt,
+            lesPaulBadge: s.lesPaulBadge,
+            standardBadge: s.standardBadge,
+            lesPaulPrompt: s.lesPaulPrompt,
+            standardPrompt: s.standardPrompt
+        )
+    }
 }
 
 func loadSessionContext(_ path: String?) -> BenchSessionContext {
@@ -812,6 +1316,21 @@ let UPPER_LEAD_TARGET_DEFS: [(slot: Int, label: String, stringIdx: Int, fret: In
     (8, "E21", 5, 21)
 ]
 
+func upperLeadDefs(for fretCount: Int) -> [(slot: Int, label: String, stringIdx: Int, fret: Int)] {
+    if fretCount >= 21 {
+        return UPPER_LEAD_TARGET_DEFS
+    }
+    return [
+        (0, "G15", 3, 15),
+        (1, "B15", 4, 15),
+        (2, "B17", 4, 17),
+        (3, "B19", 4, 19),
+        (4, "E15", 5, 15),
+        (5, "E17", 5, 17),
+        (6, "E19", 5, 19)
+    ]
+}
+
 func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionContext) -> (checkedSlots: [Int], readyToAutoFinish: Bool) {
     let totalSec = Double(x.count) / TARGET_SR
     guard totalSec >= 1.45 else { return ([], false) }
@@ -920,13 +1439,14 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
         return (checked, checked.count == 14)
 
     case "s11_upper_lead_and_stratitis":
+        let targetDefs = upperLeadDefs(for: context.fretCount ?? 22)
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 310.0, maxFreq: 1350.0)
             .filter { (totalSec - $0.onsetSec) >= 1.65 && $0.rmsDb > -68.0 }
         var checkedSet = Set<Int>()
         for n in notes {
             var bestSlot = -1
             var bestDist = 0.66
-            for def in UPPER_LEAD_TARGET_DEFS {
+            for def in targetDefs {
                 let targetF = openRefs[def.stringIdx].f1 * pow(2.0, Double(def.fret) / 12.0)
                 let semiErr = abs(12.0 * log2(n.f1 / targetF))
                 if semiErr <= bestDist {
@@ -937,7 +1457,7 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
             if bestSlot >= 0 { checkedSet.insert(bestSlot) }
         }
         let checked = checkedSet.sorted()
-        return (checked, checked.count == UPPER_LEAD_TARGET_DEFS.count)
+        return (checked, checked.count == targetDefs.count)
 
     default:
         return ([], false)
@@ -2350,9 +2870,9 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
     let canonical = spec.id
     let x = loadWavFloat32(wavPath)
     let scaleLenM = max(18.0, min(32.0, context.scaleLengthInches)) * 0.0254
-    let isLP = context.controlStyle != "standard"
-    let rhythmLbl = isLP ? "Rhythm" : "Neck"
-    let trebleLbl = isLP ? "Treble" : "Bridge"
+    let hw = resolveGuitarHardware(context)
+    let rhythmLbl = hw.neckPosLabel
+    let trebleLbl = hw.bridgePosLabel
 
     guard x.count >= Int(0.8 * TARGET_SR) else {
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0, errorCode: "NO_AUDIO", retryPrompt: "No guitar signal arrived—check your audio interface and DI input channel.", metricsPreview: [:], summaryText: "Audio clip empty or too short", capturedNotes: [])
@@ -2451,6 +2971,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
 
     // ------------------------------------------------------------------------
     // v2 Step 2: Dual Tone=10 / Tone=0 Muted Pick-Scrape Resonance Ratio
+    // (or Single-Tone Muted Scrape on 1-Volume / No-Tone guitars!)
     // ------------------------------------------------------------------------
     case "s2_pickup_scrape_t10_t0":
         let ds = analyzeDualTonePickScrape(x)
@@ -2465,6 +2986,13 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         if ds.medianDecaySec >= 0.38 && ds.totalScrapes >= 2 {
             return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 20.0, errorCode: "STRINGS_NOT_MUTED", retryPrompt: "Open strings rang out—hold all 4 fretting fingers flat across the strings so each pick brush dies out immediately.", metricsPreview: preview, summaryText: "Strings rang during muted pick scrape", capturedNotes: [])
         }
+        if hw.knobLayout == "1v0t" {
+            if ds.totalScrapes < 3 || ds.peakRmsDb < -56.0 {
+                return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(ds.totalScrapes) * 12.0, errorCode: "TOO_FEW_SCRAPES", retryPrompt: "Only caught \(ds.totalScrapes) muted scrapes—brush your pick briskly across all 6 muted strings 4 times with Volume at 10.", metricsPreview: preview, summaryText: "Insufficient muted scrapes", capturedNotes: [])
+            }
+            let qScore = roundTo(115.0 + Double(min(8, ds.totalScrapes)) * 5.0, 2)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "Loaded f0 %.2f kHz", ds.loadedF0Hz / 1000.0), capturedNotes: [])
+        }
         if ds.t10ScrapeCount >= 3 && ds.t0ScrapeCount < 3 {
             return StepValidationResult(
                 ok: true,
@@ -2473,7 +3001,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 valid: false,
                 qualityScore: 45.0,
                 errorCode: "MISSING_TONE0_SCRAPES",
-                retryPrompt: "Caught the Tone-10 scrapes—remember to roll \(trebleLbl) Tone down to 0 for the second 4 scrapes.",
+                retryPrompt: "Caught the Tone-10 scrapes—remember to roll \(hw.toneKnobName) down to 0 for the second 4 scrapes.",
                 metricsPreview: preview,
                 summaryText: "Captured \(ds.t10ScrapeCount) Tone-10 scrapes, \(ds.t0ScrapeCount) Tone-0 scrapes",
                 capturedNotes: []
@@ -2487,7 +3015,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 valid: false,
                 qualityScore: 45.0,
                 errorCode: "MISSING_TONE10_SCRAPES",
-                retryPrompt: "Tone started at 0—turn \(trebleLbl) Tone up to 10 for the first 4 muted scrapes, then roll Tone to 0 for 4 more.",
+                retryPrompt: "Tone started at 0—turn \(hw.toneKnobName) up to 10 for the first 4 muted scrapes, then roll it to 0 for 4 more.",
                 metricsPreview: preview,
                 summaryText: "Tone=10 scrapes missing at start",
                 capturedNotes: []
@@ -2534,7 +3062,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             "wiperCrackleDbFS": roundTo(pot.mutedWiperCrackleDbFS, 1)
         ]
         if pot.startPeakDb < -66.0 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 5.0, errorCode: "NO_CHORD_AT_START", retryPrompt: "Didn't catch the initial chord—keep \(trebleLbl) Tone at 0, strum open strings with Volume at 10, roll Volume to 0, then turn both knobs to 10.", metricsPreview: preview, summaryText: "No chord detected at start", capturedNotes: [])
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 5.0, errorCode: "NO_CHORD_AT_START", retryPrompt: "Didn't catch the initial chord—keep \(hw.toneKnobName) at 0, strum open strings with \(hw.toneStepVolName) at 10, roll to 0, then turn both to 10.", metricsPreview: preview, summaryText: "No chord detected at start", capturedNotes: [])
         }
         if !pot.tone0StartValid {
             return StepValidationResult(
@@ -2544,7 +3072,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 valid: false,
                 qualityScore: 30.0,
                 errorCode: "TONE_NOT_AT_ZERO",
-                retryPrompt: "Keep \(trebleLbl) Tone at 0 at the start of this sweep so we can test '50s vs. Modern wiring.",
+                retryPrompt: "Keep \(hw.toneKnobName) at 0 at the start of this sweep so we can test '50s vs. Modern wiring.",
                 metricsPreview: preview,
                 summaryText: String(format: "Tone knob was not at 0 (start tilt %.1f dB)", pot.startTiltDb),
                 capturedNotes: []
@@ -2558,7 +3086,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 valid: false,
                 qualityScore: 40.0,
                 errorCode: "NO_VOLUME_SHUTOFF",
-                retryPrompt: "The guitar didn't mute at 0—make sure you're rolling the \(trebleLbl) Volume knob all the way down to 0.",
+                retryPrompt: "The guitar didn't mute at 0—make sure you're rolling \(hw.toneStepVolName) all the way down to 0.",
                 metricsPreview: preview,
                 summaryText: "Incomplete Volume=0 shutoff",
                 capturedNotes: []
@@ -2572,7 +3100,7 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
                 valid: false,
                 qualityScore: 55.0,
                 errorCode: "NO_RETURN_TO_10",
-                retryPrompt: "Remember to turn BOTH \(trebleLbl) Volume and \(trebleLbl) Tone back up to 10 right after hitting 0.",
+                retryPrompt: "Remember to turn BOTH \(hw.toneStepVolName) and \(hw.toneKnobName) back up to 10 right after hitting 0.",
                 metricsPreview: preview,
                 summaryText: "Volume did not return to 10 after shutoff",
                 capturedNotes: []
@@ -2991,17 +3519,19 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "6/6 Fret-12 strings • Mean intonation %+.1f cents", meanCents), capturedNotes: verified)
 
     // ------------------------------------------------------------------------
-    // v2 Step 11: Upper-Register Lead Sustain (Frets 15-21) & Neck Magnetic Pull
+    // v2 Step 11: Upper-Register Lead Sustain (Frets 15-21 or 15-19) & Magnetic Pull
     // ------------------------------------------------------------------------
     case "s11_upper_lead_and_stratitis":
         let openRefs = context.openStrings ?? defaultOpenStrings()
+        let targetDefs = upperLeadDefs(for: hw.fretCount)
+        let has21 = hw.fretCount >= 21
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.78, minFreq: 310.0, maxFreq: 1350.0)
 
         var bySlot: [Int: CapturedNote] = [:]
         for var n in notes where n.rmsDb > -68.0 {
             var bestSlot = -1
             var bestDist = 0.66
-            for def in UPPER_LEAD_TARGET_DEFS {
+            for def in targetDefs {
                 let targetF = openRefs[def.stringIdx].f1 * pow(2.0, Double(def.fret) / 12.0)
                 let semiErr = abs(12.0 * log2(n.f1 / targetF))
                 if semiErr <= bestDist {
@@ -3019,29 +3549,35 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
         }
 
-        let verified = UPPER_LEAD_TARGET_DEFS.compactMap { bySlot[$0.slot] }
-        let stratSlots = [0, 1, 5].compactMap { bySlot[$0] } // G15, B15, E15
-        let upperLeadSlots = [2, 3, 4, 6, 7, 8].compactMap { bySlot[$0] } // B17..21, E17..21
-        let missedLabels = UPPER_LEAD_TARGET_DEFS.filter { bySlot[$0.slot] == nil }.map { $0.label }
+        let verified = targetDefs.compactMap { bySlot[$0.slot] }
+        let stratSlotIndices = has21 ? [0, 1, 5] : [0, 1, 4]
+        let upperLeadSlotIndices = has21 ? [2, 3, 4, 6, 7, 8] : [2, 3, 5, 6]
+        let stratSlots = stratSlotIndices.compactMap { bySlot[$0] }
+        let upperLeadSlots = upperLeadSlotIndices.compactMap { bySlot[$0] }
+        let missedLabels = targetDefs.filter { bySlot[$0.slot] == nil }.map { $0.label }
 
         let medLeadT60 = medianVal(upperLeadSlots.map { $0.t60Energy })
         let medPolSplit = medianVal(stratSlots.map { $0.polBeatHz })
+        let expectedTotal = targetDefs.count
+        let minTotal = has21 ? 7 : 5
+        let minUpper = has21 ? 4 : 3
         let preview: [String: Double] = [
             "notesCaptured": Double(verified.count),
-            "expectedNotes": 9.0,
+            "expectedNotes": Double(expectedTotal),
             "upperLeadHangT20Sec": roundTo(medLeadT60 / 3.0, 2),
             "upperLeadT60Sec": roundTo(medLeadT60, 2),
             "medianPolBeatHz": roundTo(medPolSplit, 2)
         ]
 
-        if verified.count < 7 || stratSlots.count < 2 || upperLeadSlots.count < 4 {
+        if verified.count < minTotal || stratSlots.count < 2 || upperLeadSlots.count < minUpper {
             let missedStr = missedLabels.joined(separator: ", ")
-            let prompt = "Captured \(verified.count) of 9 upper-fret notes (missed \(missedStr))—on \(rhythmLbl) pickup, play G-15, B-15/17/19/21, and High-E 15/17/19/21 (~2 seconds each)."
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 14.0, errorCode: "INCOMPLETE_UPPER_LEAD", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/9 upper-register notes", capturedNotes: verified)
+            let fretList = has21 ? "15/17/19/21" : "15/17/19"
+            let prompt = "Captured \(verified.count) of \(expectedTotal) upper-fret notes (missed \(missedStr))—play G-15, B-\(fretList), and High-E \(fretList) (~2 seconds each)."
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 14.0, errorCode: "INCOMPLETE_UPPER_LEAD", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/\(expectedTotal) upper-register notes", capturedNotes: verified)
         }
 
         let qScore = roundTo(115.0 + Double(verified.count) * 10.0 + medLeadT60 * 3.0, 2)
-        let summary = String(format: "%d/9 lead notes • Hang %.2f s (%.2f s T60) • Beat split %.2f Hz", verified.count, medLeadT60 / 3.0, medLeadT60, medPolSplit)
+        let summary = String(format: "%d/%d lead notes • Hang %.2f s (%.2f s T60) • Beat split %.2f Hz", verified.count, expectedTotal, medLeadT60 / 3.0, medLeadT60, medPolSplit)
         return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: verified)
 
     // Legacy 5C: Fret 15 Neck Magnetic Pull (3 notes: G15, B15, E15)
@@ -3325,7 +3861,18 @@ func clampPct(_ v: Double) -> Double {
     return roundTo(max(4.0, min(96.0, v)), 1)
 }
 
-func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: String, guitarName: String?, controlStyle: String?, scaleInches: Double?, knownGauge: String?) -> SessionScorecard {
+func scoreBenchSession(
+    sessionDir: String?,
+    attemptDirsArg: [String],
+    outDir: String,
+    guitarName: String?,
+    controlStyle: String?,
+    pickupSelector: String? = nil,
+    knobLayout: String? = nil,
+    fretCount: Int? = nil,
+    scaleInches: Double?,
+    knownGauge: String?
+) -> SessionScorecard {
     let fm = FileManager.default
     var attemptDirs = attemptDirsArg
     if attemptDirs.isEmpty, let sDir = sessionDir {
@@ -3346,12 +3893,16 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     var ctx = loadSessionContext(sessionDir != nil ? "\(sessionDir!)/context.json" : nil)
     if let gn = guitarName, !gn.isEmpty { ctx.guitarName = gn }
     if let cs = controlStyle, !cs.isEmpty { ctx.controlStyle = cs }
+    if let ps = pickupSelector, !ps.isEmpty { ctx.pickupSelector = ps }
+    if let kl = knobLayout, !kl.isEmpty { ctx.knobLayout = kl }
+    if let fc = fretCount, fc >= 19 { ctx.fretCount = fc }
     if let sc = scaleInches, sc > 18.0 { ctx.scaleLengthInches = sc }
     if let kg = knownGauge, !kg.isEmpty { ctx.knownStringSet = kg }
+    let hw = resolveGuitarHardware(ctx)
+    let has21Frets = hw.fretCount >= 21
     let scaleLenM = ctx.scaleLengthInches * 0.0254
-    let isLP = ctx.controlStyle != "standard"
-    let rhythmLbl = isLP ? "Rhythm" : "Neck"
-    let trebleLbl = isLP ? "Treble" : "Bridge"
+    let rhythmLbl = hw.bleedStepPickupLabel
+    let trebleLbl = hw.toneStepPickupLabel
 
     var resolutionsByStep: [String: StepResolutionSummary] = [:]
 
@@ -3606,7 +4157,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
 
     let mergedS9  = resolveMergedNotesStep("s9_fret12_intonation", totalSlots: 6, minSlotsForScorecard: 5, preferLowerPitch: true)
     let mergedS10 = resolveMergedNotesStep("s10_mid_neck_sustain", totalSlots: 14, minSlotsForScorecard: 10)
-    let mergedS11 = resolveMergedNotesStep("s11_upper_lead_and_stratitis", totalSlots: 9, minSlotsForScorecard: 6, optional: true)
+    let mergedS11 = resolveMergedNotesStep("s11_upper_lead_and_stratitis", totalSlots: has21Frets ? 9 : 7, minSlotsForScorecard: has21Frets ? 6 : 5, optional: true)
 
     let merged5A  = resolveMergedNotesStep("5a_fret1_all6", totalSlots: 6, minSlotsForScorecard: 4, optional: true)
     let merged5C  = !mergedS11.recorded ? resolveMergedNotesStep("5c_fret15_neck_stratitis", totalSlots: 3, minSlotsForScorecard: 2, optional: true) : (notesBySlot: [Int: CapturedNote](), valid: false, recorded: false)
@@ -3734,12 +4285,14 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
         ))
     }
 
-    // 3. Upgrade #1: Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)
-    let upperLeadNotes = [2, 3, 4, 6, 7, 8].compactMap { mergedS11.notesBySlot[$0] } // B17..21, E17..21
+    // 3. Upgrade #1: Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21 or 15–19)
+    let upperSlotIdxs = has21Frets ? [2, 3, 4, 6, 7, 8] : [2, 3, 5, 6]
+    let fret19SlotIdxs = has21Frets ? [3, 7] : [3, 6]
+    let upperLeadNotes = upperSlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
     if mergedS11.valid && upperLeadNotes.count >= 3 {
         let medLeadT60 = medianVal(upperLeadNotes.map { $0.t60Energy })
         let medLeadT20 = medLeadT60 / 3.0
-        let fret19Notes = [3, 7].compactMap { mergedS11.notesBySlot[$0] } // B19, E19
+        let fret19Notes = fret19SlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
         let fret19T60 = fret19Notes.isEmpty ? medLeadT60 : medianVal(fret19Notes.map { $0.t60Energy })
         let fret19T20 = fret19T60 / 3.0
 
@@ -3826,7 +4379,7 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             number: 4,
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
-            title: "Toggle Switch Health",
+            title: "Pickup Selector Health",
             measuredValue: String(format: "%.2f ms Contact Bounce (%d Dropouts)", sw.medianActiveChatterMs, sw.severeDropouts),
             status: status,
             typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter or dropouts",
@@ -3835,19 +4388,34 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
             sweetSpotEndPct: 96.0,
             explanation: "Measures how fast the metal blades inside your pickup selector switch make solid electrical contact during a soft ringing chord, where voltage is too low (< 80 mV) to burn through tarnish. Settling under 2 ms with zero dropouts proves clean, springy contacts, whereas an oxidized switch betrays itself with 10+ ms of ragged static or sudden volume cuts."
         ))
+    } else if hw.pickupSelector == "single_pickup" {
+        scalars.switchDropouts = 0
+        metrics.append(ScorecardMetric(
+            number: 4,
+            id: "toggle_switch_health",
+            group: "Electronics & Contact Health",
+            title: "Pickup Selector Health",
+            measuredValue: "Single-Pickup Guitar (No Selector Switch)",
+            status: "Healthy",
+            typicalRangeLabel: "Direct single-pickup harness — no selector contacts in signal path",
+            barPercent: 90.0,
+            sweetSpotStartPct: 65.0,
+            sweetSpotEndPct: 96.0,
+            explanation: "Your guitar routes its single pickup straight to the volume control with no selector switch blades in the signal path, eliminating switch contact bounce and tarnish dropouts completely."
+        ))
     } else {
         metrics.append(ScorecardMetric(
             number: 4,
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
-            title: "Toggle Switch Health",
+            title: "Pickup Selector Health",
             measuredValue: "Inconclusive",
             status: "Inconclusive",
             typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter",
             barPercent: 50,
             sweetSpotStartPct: 65,
             sweetSpotEndPct: 96,
-            explanation: "Toggle switch step (Step 5) did not pass validation across attempts."
+            explanation: "Pickup selector step did not pass validation across attempts."
         ))
     }
 
@@ -4056,22 +4624,40 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     if let b2 = bestS2 {
         let ds = analyzeDualTonePickScrape(loadWavFloat32(b2.path))
         scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
-        scalars.womanToneTrebleHz = roundTo(ds.womanToneHz, 1)
-        let status = (ds.loadedF0Hz >= 1400 && ds.womanToneHz >= 170 && ds.womanToneHz <= 660) ? "Healthy" : "Attention"
-        let pct = clampPct((ds.womanToneHz - 140.0) / (560.0 - 140.0) * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 8,
-            id: "tone_zero_woman_tone",
-            group: "Electronics & Contact Health",
-            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
-            measuredValue: String(format: "%.2f kHz Loaded f0 / %.0f Hz Woman-Tone Peak (%@)", ds.loadedF0Hz / 1000.0, ds.womanToneHz, trebleLbl),
-            status: status,
-            typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz",
-            barPercent: pct,
-            sweetSpotStartPct: 22.0,
-            sweetSpotEndPct: 78.0,
-            explanation: "Dividing the muted pick-scrape spectrum at Tone = 10 by Tone = 0 cancels out pick friction and isolates both the pickup's loaded treble resonance (f0) and the warm Tone-0 'Woman Tone' capacitor peak at +75 dB above any interface noise floor or store lighting EMI."
-        ))
+        if hw.knobLayout == "1v0t" {
+            let status = ds.loadedF0Hz >= 1400 ? "Healthy" : "Attention"
+            let pct = clampPct((ds.loadedF0Hz - 1400.0) / (4600.0 - 1400.0) * 100.0)
+            metrics.append(ScorecardMetric(
+                number: 8,
+                id: "tone_zero_woman_tone",
+                group: "Electronics & Contact Health",
+                title: "Loaded Pickup Resonance",
+                measuredValue: String(format: "%.2f kHz Loaded f0 (No Tone Knob)", ds.loadedF0Hz / 1000.0),
+                status: status,
+                typicalRangeLabel: "Loaded 1 MΩ humbucker f0: 2.0–3.5 kHz • Single-coil f0: 3.0–5.0 kHz",
+                barPercent: pct,
+                sweetSpotStartPct: 22.0,
+                sweetSpotEndPct: 86.0,
+                explanation: "Measures the pickup's loaded treble resonant peak (f0) directly from broadband muted pick scrapes—with no tone pot or capacitor loading down the coil, more high-frequency resonance passes straight to your amplifier."
+            ))
+        } else {
+            scalars.womanToneTrebleHz = roundTo(ds.womanToneHz, 1)
+            let status = (ds.loadedF0Hz >= 1400 && ds.womanToneHz >= 170 && ds.womanToneHz <= 660) ? "Healthy" : "Attention"
+            let pct = clampPct((ds.womanToneHz - 140.0) / (560.0 - 140.0) * 100.0)
+            metrics.append(ScorecardMetric(
+                number: 8,
+                id: "tone_zero_woman_tone",
+                group: "Electronics & Contact Health",
+                title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
+                measuredValue: String(format: "%.2f kHz Loaded f0 / %.0f Hz Woman-Tone Peak (%@)", ds.loadedF0Hz / 1000.0, ds.womanToneHz, trebleLbl),
+                status: status,
+                typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz",
+                barPercent: pct,
+                sweetSpotStartPct: 22.0,
+                sweetSpotEndPct: 78.0,
+                explanation: "Dividing the muted pick-scrape spectrum at Tone = 10 by Tone = 0 cancels out pick friction and isolates both the pickup's loaded treble resonance (f0) and the warm Tone-0 'Woman Tone' capacitor peak at +75 dB above any interface noise floor or store lighting EMI."
+            ))
+        }
     } else if (best1A != nil && best1C != nil) || (best1D != nil && best1E != nil) {
         var parts: [String] = []
         var peaks: [Double] = []
@@ -4256,7 +4842,8 @@ func scoreBenchSession(sessionDir: String?, attemptDirsArg: [String], outDir: St
     }
 
     // 12. Neck-Pickup Magnetic Pull ("Stratitis" Check) — from s11 [G15, B15, E15] or legacy 5C
-    let stratNotesS11 = [0, 1, 5].compactMap { mergedS11.notesBySlot[$0] }
+    let stratSlotIdxs = has21Frets ? [0, 1, 5] : [0, 1, 4]
+    let stratNotesS11 = stratSlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
     let stratNotes: [CapturedNote] = stratNotesS11.count >= 2 ? stratNotesS11 : (merged5C.valid ? Array(merged5C.notesBySlot.values) : [])
     if stratNotes.count >= 2 {
         let medBeat = medianVal(stratNotes.map { $0.polBeatHz })
@@ -4421,7 +5008,19 @@ func speakIfEnabled(_ text: String, enabled: Bool, rate: Int = 165, postWaitMs: 
     usleep(postWaitMs * 1000)
 }
 
-func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int?, scaleInches: Double, guitarName: String, controlStyle: String, knownGauge: String?, voiceOn: Bool) -> Int32 {
+func runInteractiveCli(
+    sessionDir: String,
+    deviceQuery: String?,
+    channelArg: Int?,
+    scaleInches: Double,
+    guitarName: String,
+    controlStyle: String,
+    pickupSelector: String?,
+    knobLayout: String?,
+    fretCount: Int?,
+    knownGauge: String?,
+    voiceOn: Bool
+) -> Int32 {
     guard let dev = resolveAudioDevice(deviceQuery) else {
         fputs("ERROR: No CoreAudio input device found.\n", stderr)
         return 1
@@ -4431,17 +5030,21 @@ func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int
     var ctx = loadSessionContext(ctxPath)
     ctx.guitarName = guitarName
     ctx.controlStyle = controlStyle
+    if let ps = pickupSelector { ctx.pickupSelector = ps }
+    if let kl = knobLayout { ctx.knobLayout = kl }
+    if let fc = fretCount { ctx.fretCount = fc }
     ctx.scaleLengthInches = scaleInches
     ctx.knownStringSet = knownGauge
     saveSessionContext(ctx, to: ctxPath)
 
-    speakIfEnabled("Starting Universal 1 Megohm Guitar Bench Check v2 on \(dev.name), channel \(ch). 11 steps.", enabled: voiceOn, postWaitMs: 600)
+    let activeSteps = buildAdaptedSteps(for: ctx)
+    speakIfEnabled("Starting Guitar Bench Check on \(dev.name), channel \(ch). \(activeSteps.count) steps.", enabled: voiceOn, postWaitMs: 600)
 
-    for spec in V2_BENCH_STEPS {
-        let prompt = (controlStyle == "standard") ? spec.standardPrompt : spec.lesPaulPrompt
+    for spec in activeSteps {
+        let prompt = spec.prompt
         for tryNum in 1...3 {
             if tryNum == 1 {
-                speakIfEnabled("Step \(spec.order) of \(V2_BENCH_STEPS.count): \(spec.title). \(prompt)", enabled: voiceOn, postWaitMs: spec.triggerMode == "fixed" ? 2000 : 350)
+                speakIfEnabled("Step \(spec.order) of \(activeSteps.count): \(spec.title). \(prompt)", enabled: voiceOn, postWaitMs: spec.triggerMode == "fixed" ? 2000 : 350)
             }
             if spec.triggerMode == "fixed" {
                 speakIfEnabled("3, 2, 1, recording.", enabled: voiceOn, rate: 172, postWaitMs: 250)
@@ -4467,7 +5070,18 @@ func runInteractiveCli(sessionDir: String, deviceQuery: String?, channelArg: Int
         }
     }
 
-    let card = scoreBenchSession(sessionDir: sessionDir, attemptDirsArg: [], outDir: sessionDir, guitarName: guitarName, controlStyle: controlStyle, scaleInches: scaleInches, knownGauge: knownGauge)
+    let card = scoreBenchSession(
+        sessionDir: sessionDir,
+        attemptDirsArg: [],
+        outDir: sessionDir,
+        guitarName: guitarName,
+        controlStyle: controlStyle,
+        pickupSelector: pickupSelector,
+        knobLayout: knobLayout,
+        fretCount: fretCount,
+        scaleInches: scaleInches,
+        knownGauge: knownGauge
+    )
     speakIfEnabled("Bench check complete. \(card.healthyCount) of \(card.metrics.count) metrics healthy.", enabled: voiceOn, postWaitMs: 100)
     printJSON(card)
     return 0
@@ -4526,7 +5140,12 @@ case "list-devices":
     printJSON(enumerateCoreAudioInputDevices())
 
 case "list-steps":
-    printJSON(StepsCatalogResponse(ok: true, protocolVersion: 2, steps: V2_BENCH_STEPS))
+    var ctx = BenchSessionContext()
+    if let cs = flags["controls"] { ctx.controlStyle = cs }
+    if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
+    if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
+    if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
+    printJSON(StepsCatalogResponse(ok: true, protocolVersion: 2, steps: buildAdaptedSteps(for: ctx)))
 
 case "validate-file":
     guard let stepId = flags["step"], let wavPath = flags["wav"] else {
@@ -4537,6 +5156,9 @@ case "validate-file":
     var ctx = loadSessionContext(ctxPath)
     if let scStr = flags["scale"], let sc = Double(scStr) { ctx.scaleLengthInches = sc }
     if let cs = flags["controls"] { ctx.controlStyle = cs }
+    if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
+    if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
+    if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
     if let kg = flags["gauge"] { ctx.knownStringSet = kg }
     let res = validateStepWav(stepId: stepId, wavPath: wavPath, context: &ctx)
     saveSessionContext(ctx, to: ctxPath)
@@ -4547,7 +5169,7 @@ case "capture-and-validate":
         print("{\"ok\":false,\"error\":\"Usage: guitar_bench capture-and-validate --device <id> --channel <ch> --step <stepId> --out <wavPath> [--context <jsonPath>]\"}")
         exit(1)
     }
-    guard let spec = resolveStepSpec(stepId) else {
+    guard let baseSpec = resolveStepSpec(stepId) else {
         print("{\"ok\":false,\"error\":\"Unknown stepId '\(stepId)'\"}")
         exit(1)
     }
@@ -4562,7 +5184,12 @@ case "capture-and-validate":
     var ctx = loadSessionContext(ctxPath)
     if let scStr = flags["scale"], let sc = Double(scStr) { ctx.scaleLengthInches = sc }
     if let cs = flags["controls"] { ctx.controlStyle = cs }
+    if let ps = flags["pickup-selector"] { ctx.pickupSelector = ps }
+    if let kl = flags["knob-layout"] { ctx.knobLayout = kl }
+    if let fcStr = flags["frets"], let fc = Int(fcStr) { ctx.fretCount = fc }
     if let kg = flags["gauge"] { ctx.knownStringSet = kg }
+    let adaptedSpecs = buildAdaptedSteps(for: ctx)
+    let spec = adaptedSpecs.first(where: { $0.id == baseSpec.id }) ?? baseSpec
 
     do {
         try captureStepAudio(device: dev, channel: ch, spec: spec, outPath: outPath, context: ctx, durationOverride: durOverride, maxWaitSec: maxWait, emitTelemetry: flags["quiet"] != "true")
@@ -4585,12 +5212,16 @@ case "score-session":
     }
     let outDir = flags["out"] ?? dirArg ?? attemptList.last!
     let scale = flags["scale"] != nil ? Double(flags["scale"]!) : nil
+    let frets = flags["frets"] != nil ? Int(flags["frets"]!) : nil
     let card = scoreBenchSession(
         sessionDir: dirArg,
         attemptDirsArg: attemptList,
         outDir: outDir,
         guitarName: flags["name"],
         controlStyle: flags["controls"],
+        pickupSelector: flags["pickup-selector"],
+        knobLayout: flags["knob-layout"],
+        fretCount: frets,
         scaleInches: scale,
         knownGauge: flags["gauge"]
     )
@@ -4603,8 +5234,9 @@ case "run-cli", "--cli":
     let scale = Double(flags["scale"] ?? "") ?? 24.75
     let gName = flags["name"] ?? "Studio Bench Guitar"
     let cStyle = flags["controls"] ?? "les_paul"
+    let frets = flags["frets"] != nil ? Int(flags["frets"]!) : nil
     let voice = (flags["voice"] ?? "on").lowercased() != "off"
-    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, knownGauge: flags["gauge"], voiceOn: voice))
+    exit(runInteractiveCli(sessionDir: sDir, deviceQuery: flags["device"], channelArg: Int(flags["channel"] ?? ""), scaleInches: scale, guitarName: gName, controlStyle: cStyle, pickupSelector: flags["pickup-selector"], knobLayout: flags["knob-layout"], fretCount: frets, knownGauge: flags["gauge"], voiceOn: voice))
 
 default:
     print("""

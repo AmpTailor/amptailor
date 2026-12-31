@@ -350,8 +350,6 @@
     const c = state.activeConv;
     if (!c) {
       $('active-session-bar').classList.add('hidden');
-      $('stage-bound-title').textContent = '';
-      $('stage-bound-title').classList.add('hidden');
       return;
     }
 
@@ -362,8 +360,6 @@
       ? 'filament-dot filament-dot--pulse'
       : 'filament-dot filament-dot--pinned';
     $('active-conv-title').textContent = c.title;
-    $('stage-bound-title').textContent = c.title;
-    $('stage-bound-title').classList.remove('hidden');
 
     const focusPill = $('active-focus-pill');
     if (c.waitingForAnswer) {
@@ -451,6 +447,9 @@
     if (action === 'bootstrap') {
       url = '/api/bench/bootstrap';
       method = 'GET';
+    } else if (action === 'lookup_specs') {
+      url = '/api/guitars/lookup-specs';
+      method = 'POST';
     } else if (action === 'create_guitar') {
       url = '/api/guitars/create';
       method = 'POST';
@@ -547,7 +546,7 @@
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Failed to send scorecard');
       openNativeChatSplit(targetId);
-      showToast('Sent 13-Metric Scorecard to chat');
+      showToast('Sent to chat');
       setTimeout(() => refreshActiveMetadata({ force: true }), 500);
     } catch (err) {
       showToast(`Could not send scorecard: ${err.message}`);
@@ -558,25 +557,12 @@
   if (typeof window.createGuitarBenchStage === 'function') {
     benchStage = window.createGuitarBenchStage({
       stageFrameEl: $('stage-frame'),
-      plaqueEl: $('stage-plaque'),
       rootEl: $('bench-stage-root'),
-      launchBtnEl: $('btn-launch-bench'),
       topbarGuitarSlotEl: $('topbar-guitar-slot'),
       getActiveConversationId: () => state.activeId,
       callBenchApi: callSidecarBenchApi,
       onSendScorecardToChat: sendScorecardToConversation,
       showToast,
-    });
-  }
-
-  const hdrBenchBtn = $('btn-header-bench');
-  if (hdrBenchBtn && benchStage) {
-    hdrBenchBtn.addEventListener('click', () => {
-      if (benchStage.getState().open) {
-        benchStage.closeBenchToOverview();
-      } else {
-        benchStage.openBench();
-      }
     });
   }
 

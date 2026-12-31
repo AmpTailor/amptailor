@@ -638,7 +638,7 @@ html, body {
 }
 
 /* ==========================================================================
-   UNIVERSAL 1 MΩ GUITAR BENCH CHECK — RIGHT-HAND STAGE WORKBENCH UI
+   GUITAR PANE & GUIDED BENCH CHECK UI
    ========================================================================== */
 
 .stage-frame--bench {
@@ -1446,7 +1446,7 @@ html, body {
 }
 
 /* ==========================================================================
-   v0.3.0 Guitar-Centric Bench Locker, Drift Resolution & Variance Matrix
+   Guitar Selector, Changes Banner & Repeatability Table
    ========================================================================== */
 
 .topbar-guitar-slot {
@@ -1822,7 +1822,7 @@ html, body {
   gap: 8px;
 }
 
-.bench-epoch-bar {
+.bench-note-bar {
   padding: 10px 13px;
   border-radius: 9px;
   background: rgba(196, 154, 69, 0.14);
@@ -1937,13 +1937,105 @@ html, body {
 /* Inline Add-Guitar Overlay Card */
 .bench-modal-card {
   border-radius: 12px;
-  background: linear-gradient(180deg, #2D1E14 0%, #1C130D 100%);
-  border: 1.5px solid var(--brass-bright);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
-  padding: 16px;
+  background: linear-gradient(180deg, #281B12 0%, #1B120C 100%);
+  border: 1px solid rgba(223, 186, 107, 0.46);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  max-width: 540px;
+  width: 100%;
+  margin: 10px auto;
 }
+
+/* Compact Single-Row Audio Bar & Settings Drawer */
+.bench-audio-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(16, 11, 7, 0.68);
+  border: 1px solid rgba(196, 154, 69, 0.24);
+  font-size: 12px;
+}
+
+.bench-audio-strip__lbl {
+  font-family: var(--font-stamp);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cream-faint-dark);
+  margin-right: 2px;
+}
+
+.bench-audio-strip .bench-select {
+  padding: 5px 8px;
+  font-size: 12px;
+  width: auto;
+  min-width: 130px;
+  flex: 1;
+}
+
+.bench-spec-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(18, 12, 8, 0.56);
+  border: 1px solid rgba(196, 154, 69, 0.22);
+  font-size: 12px;
+  color: var(--cream-muted-dark);
+}
+
+.bench-spec-line--matched {
+  border-color: rgba(74, 222, 128, 0.36);
+  color: #DCFCE7;
+}
+
+.bench-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--brass-bright);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bench-link-btn:hover {
+  color: var(--paper-sheet);
+}
+
+.bench-settings-drawer {
+  margin: 0 14px 4px;
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: rgba(24, 16, 11, 0.94);
+  border: 1px solid rgba(223, 186, 107, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.bench-score-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  font-size: 12px;
+  color: var(--cream-muted-dark);
+}
+
 
 

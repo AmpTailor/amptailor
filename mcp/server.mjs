@@ -276,6 +276,7 @@ const TOOLS = [
           type: 'string',
           enum: [
             'bootstrap',
+            'lookup_specs',
             'create_guitar',
             'update_guitar',
             'select_guitar',
@@ -439,6 +440,8 @@ async function handleToolCall(name, args = {}) {
     let data;
     if (act === 'bootstrap') {
       data = await callSidecar('GET', '/api/bench/bootstrap');
+    } else if (act === 'lookup_specs') {
+      data = await callSidecar('POST', '/api/guitars/lookup-specs', p);
     } else if (act === 'create_guitar') {
       data = await callSidecar('POST', '/api/guitars/create', p);
     } else if (act === 'update_guitar') {

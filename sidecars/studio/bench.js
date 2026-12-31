@@ -1,6 +1,5 @@
 /**
- * AmpTailor Studio — Guitar-Centric Bench Locker, Live Event-Driven 1 MΩ Engine,
- * Targeted Partial Re-Test, and Run-to-Run Variance vs. Drift Workbench (v0.3.0)
+ * AmpTailor Studio — Guitar Pane & Live Guided Bench Check Controller
  */
 
 (function () {
@@ -49,12 +48,156 @@
     } catch {}
   }
 
+  // -------------------------------------------------------------------------
+  // Instant Client-Side Guitar Model Spec Resolver (Mirrors Backend Lookup)
+  // -------------------------------------------------------------------------
+
+  function formatSpecsLine(specs = {}) {
+    const sc = Number(specs.scaleLengthInches || 25.5);
+    const scStr = Math.abs(sc - 24.594) < 0.005 ? '24.594"' : `${Number(sc.toFixed(2))}"`;
+    const selMap = {
+      '3way_lp': 'Rhythm/Treble 3-Way',
+      '3way_std': 'Bridge/Neck 3-Way',
+      '5way_strat': '5-Way Blade',
+      single_pickup: 'Single Pickup',
+    };
+    const knobMap = {
+      '2v2t': '2 Vol, 2 Tone',
+      '1v1t': '1 Vol, 1 Tone',
+      '1v2t_strat_vintage': '1 Vol, 2 Tone (Neck/Mid)',
+      '1v2t_strat_modern': '1 Vol, 2 Tone (Bridge Wired)',
+      '1v0t': '1 Volume Only',
+    };
+    const frets = Number(specs.fretCount || 22);
+    return `${scStr} scale • ${selMap[specs.pickupSelector] || 'Bridge/Neck 3-Way'} • ${knobMap[specs.knobLayout] || '1 Vol, 1 Tone'} • ${frets} frets`;
+  }
+
+  function lookupGuitarSpecsClient(rawName = '') {
+    const q = String(rawName || '')
+      .toLowerCase()
+      .replace(/['’`]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const finish = (matched, scaleLengthInches, pickupSelector, knobLayout, fretCount) => {
+      const specs = { scaleLengthInches, pickupSelector, knobLayout, fretCount };
+      return {
+        matched,
+        ...specs,
+        summaryLine: formatSpecsLine(specs),
+      };
+    };
+
+    if (!q) return finish(false, 25.5, '3way_std', '1v1t', 22);
+
+    if (
+      /\b(frankenstrat|frankenstein|baretta|kramer 1984|tom delonge|delonge)\b/.test(q) ||
+      (/\bevh\b/.test(q) && /\b(striped|5150|franken)\b/.test(q))
+    ) {
+      return finish(true, 25.5, 'single_pickup', '1v0t', 22);
+    }
+    if (/\b(esquire)\b/.test(q)) {
+      return finish(true, 25.5, 'single_pickup', '1v1t', 21);
+    }
+    if (
+      /\b(les paul junior|les paul jr|lp junior|lp jr|melody maker)\b/.test(q) &&
+      !/\b(double|2 pickup|special)\b/.test(q)
+    ) {
+      return finish(true, 24.75, 'single_pickup', '1v1t', 22);
+    }
+
+    if (/\b(silver sky)\b/.test(q)) {
+      return finish(true, 25.5, '5way_strat', '1v2t_strat_modern', 22);
+    }
+    if (/\b(594|mccarty 594|singlecut 594|sc 594)\b/.test(q)) {
+      return finish(true, 24.594, '3way_lp', '2v2t', 22);
+    }
+    if (/\b(prs)\b/.test(q) && /\b(santana)\b/.test(q)) {
+      return finish(true, 24.5, '3way_std', '1v1t', 24);
+    }
+    if (
+      /\b(custom 24|ce 24|se 24|standard 24|holcomb)\b/.test(q) ||
+      (/\bprs\b/.test(q) && /\b24\b/.test(q))
+    ) {
+      return finish(true, 25.0, '5way_strat', '1v1t', 24);
+    }
+    if (/\b(custom 22|ce 22|mccarty|dgt|vela|mira|pauls guitar|paul's guitar|prs)\b/.test(q)) {
+      return finish(true, 25.0, '3way_std', '1v1t', 22);
+    }
+
+    if (/\b(eclipse|ec-1000|ec1000|ec-256|ec256)\b/.test(q)) {
+      return finish(true, 24.75, '3way_lp', '2v2t', /\b24\b/.test(q) ? 24 : 22);
+    }
+    if (
+      /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|flying v|explorer|firebird|sheraton|casino|riviera)\b/.test(
+        q
+      )
+    ) {
+      return finish(true, 24.75, '3way_lp', '2v2t', 22);
+    }
+
+    if (/\b(stratocaster|strat)\b/.test(q)) {
+      const isModernWired =
+        /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss)\b/.test(
+          q
+        );
+      if (isModernWired) {
+        return finish(true, 25.5, '5way_strat', '1v2t_strat_modern', 22);
+      }
+      return finish(true, 25.5, '5way_strat', '1v2t_strat_vintage', /\b22\b/.test(q) ? 22 : 21);
+    }
+
+    if (/\b(telecaster|tele|broadcaster|nocaster)\b/.test(q)) {
+      if (/\b(deluxe|custom|72|'72|troublemaker)\b/.test(q)) {
+        return finish(true, 25.5, '3way_lp', '2v2t', 21);
+      }
+      if (/\b(nashville)\b/.test(q)) {
+        return finish(true, 25.5, '5way_strat', '1v1t', 22);
+      }
+      const frets = /\b(american pro|am pro|ultra|player|modern|22)\b/.test(q) ? 22 : 21;
+      return finish(true, 25.5, '3way_std', '1v1t', frets);
+    }
+
+    if (/\b(jaguar|mustang|duo-sonic|duo sonic|jag-stang)\b/.test(q)) {
+      return finish(true, 24.0, '3way_std', '1v1t', 22);
+    }
+    if (/\b(jazzmaster)\b/.test(q)) {
+      const frets = /\b(ultra|pro|player|modern|22)\b/.test(q) ? 22 : 21;
+      return finish(true, 25.5, '3way_std', '1v1t', frets);
+    }
+
+    if (/\b(gretsch|white falcon|duo jet|6120|electromatic|streamliner|penguin)\b/.test(q)) {
+      return finish(true, 24.6, '3way_std', '1v1t', 22);
+    }
+    if (/\b(rickenbacker|330|360|620)\b/.test(q)) {
+      return finish(true, 24.75, '3way_std', '2v2t', 24);
+    }
+
+    if (/\b(ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
+      return finish(true, 25.5, '5way_strat', '1v1t', 22);
+    }
+    if (
+      /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|axis|wolfgang|evh|strandberg|boden)\b/.test(
+        q
+      )
+    ) {
+      const frets = /\b22\b/.test(q) || /\b(axis|wolfgang|evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
+      return finish(true, 25.5, '5way_strat', '1v1t', frets);
+    }
+
+    return finish(false, 25.5, '3way_std', '1v1t', 22);
+  }
+
+  function cleanChannelDisplay(lbl) {
+    return String(lbl || '').replace(/1\s*M[Ω\u03A9]\s*/gi, '').replace(/\s+/g, ' ').trim();
+  }
+
   function formatScorecardForChat(sc, runMeta, guitar) {
     const gName = guitar?.name || sc.guitarName || 'my guitar';
     const runTag = runMeta?.runNumber ? ` (Run #${runMeta.runNumber})` : '';
     const lines = [];
     lines.push(
-      `Here is my latest **1 MΩ Guitar Bench Check Scorecard${runTag}** for **${gName}** (\`${Number(sc.scaleLengthInches || 24.75).toFixed(2)}"\` scale, \`${sc.detectedTuning || 'Standard'}\`, \`${sc.detectedStringSet || 'detected set'}\` — **${sc.healthyCount} Healthy**, **${sc.attentionCount} Attention**, **${sc.inconclusiveCount} Inconclusive**):`
+      `Here is my latest **Guitar Bench Check Scorecard${runTag}** for **${gName}** (\`${Number(sc.scaleLengthInches || 25.5).toFixed(2)}"\` scale, \`${sc.detectedTuning || 'Standard'}\`, \`${sc.detectedStringSet || 'detected set'}\` — **${sc.healthyCount} of ${sc.metrics?.length || 13} healthy**):`
     );
     lines.push('');
     for (const grp of [
@@ -70,7 +213,7 @@
       lines.push('');
     }
     lines.push(
-      'Walk me through what stands out on this guitar—any setup tweaks worth doing, and how we should tailor my amp/modeler input and EQ around this latest baseline.'
+      'Walk me through what stands out on this guitar—any setup tweaks worth doing, and how we should tailor my amp and preset settings around these measurements.'
     );
     return lines.join('\n');
   }
@@ -81,31 +224,23 @@
     const curNum = latestRun?.runNumber || 2;
     const lines = [];
     lines.push(
-      `I just ran **Bench Check Run #${curNum}** on **${gName}**, and it flagged **${driftReport?.driftItems?.length || 1} meaningful difference(s)** compared to **Run #${prevNum}**:`
+      `I just ran **Run #${curNum}** on **${gName}**, and it detected changes compared to **Run #${prevNum}**:`
     );
     lines.push('');
     for (const item of driftReport?.driftItems || []) {
-      lines.push(
-        `- **${item.title}** (\`${item.deltaDisplay}\` • Preset Impact: **${item.presetImpactLabel}**)`
-      );
-      lines.push(`  - Run #${prevNum}: \`${item.prevDisplay}\` → Run #${curNum}: \`${item.newDisplay}\``);
-      lines.push(`  - *Likely guitar change:* ${item.likelyChange}`);
-      lines.push(`  - *Possible measurement slip:* ${item.possibleSlip}`);
+      const tag = item.presetImpact === 'setup_only' ? 'Setup Only' : 'Affects Presets';
+      lines.push(`- **${item.title}** (*${tag}*): \`${item.prevDisplay}\` → \`${item.newDisplay}\``);
     }
     lines.push('');
     lines.push(
-      'Help me figure out whether this looks like a measurement slip (where I should re-test just the flagged step) or a real physical change on the guitar—and if it is real, whether we should re-tailor my presets around this new Run #' +
-        curNum +
-        ' baseline.'
+      `Help me tell whether this looks like a slip during the test (so I should re-test that step) or a real change on the guitar—and whether my presets need any adjustment.`
     );
     return lines.join('\n');
   }
 
   function createGuitarBenchStage({
     stageFrameEl,
-    plaqueEl,
     rootEl,
-    launchBtnEl,
     topbarGuitarSlotEl,
     getActiveConversationId,
     callBenchApi,
@@ -113,32 +248,36 @@
     showToast,
   }) {
     const st = {
-      open: false,
-      view: 'workbench', // 'workbench' | 'running'
-      tab: 'scorecard', // 'scorecard' | 'variance' | 'setup'
+      open: true,
+      view: 'guitar', // 'guitar' | 'running'
+      tab: 'scorecard', // 'scorecard' | 'history'
+      settingsOpen: false,
       loading: false,
       scoring: false,
 
       // Topbar Guitar Picker & Add-Guitar Form
       guitarMenuOpen: false,
       showAddGuitarForm: false,
+      addCustomizeOpen: false,
       addDraft: {
         name: '',
-        controlStyle: 'les_paul',
-        scaleMode: '24.75',
-        customScaleInches: '25.00',
-        knownStringSet: 'auto',
-        notes: '',
+        matched: false,
+        userCustomized: false,
+        scaleMode: '25.5',
+        customScaleInches: '25.50',
+        pickupSelector: '3way_std',
+        knobLayout: '1v1t',
+        fretCount: 22,
       },
 
-      // Guitar Locker State
+      // Guitar State
       activeGuitarId: '',
       guitars: [],
       activeGuitar: null,
       latestRun: null,
       latestScorecard: null,
       latestDriftReport: null,
-      varianceMatrix: { baselineEpoch: 1, runCount: 0, columns: [], rows: [] },
+      varianceMatrix: { runCount: 0, columns: [], rows: [] },
 
       // Optional historical run viewer
       viewingHistoricalRunId: '',
@@ -146,37 +285,37 @@
       viewingScorecard: null,
       viewingDriftReport: null,
 
-      // Drift confirmation inline input
+      // Guitar-changed note box
       showConfirmChangeBox: false,
       confirmChangeNote: '',
 
-      // Edit-Guitar Draft (Tab 3)
+      // Edit-Guitar Draft (inside Settings drawer)
       editDraftGuitarId: '',
       editDraft: {
         name: '',
-        controlStyle: 'les_paul',
-        scaleMode: '24.75',
-        customScaleInches: '25.00',
+        scaleMode: '25.5',
+        customScaleInches: '25.50',
+        pickupSelector: '3way_std',
+        knobLayout: '1v1t',
+        fretCount: 22,
         knownStringSet: 'auto',
         notes: '',
       },
 
-      // CoreAudio Hardware & Voice Talkback
+      // CoreAudio Hardware & Voice Guide
       devices: [],
       selectedDeviceId: '',
       selectedChannel: 1,
       voiceTalkback: true,
 
-      // Steps & Guided Execution State (full 11-step OR partial re-test subset)
+      // Steps & Guided Execution State
       steps: [],
       activeRunSteps: [],
       isPartialRetest: false,
       runId: '',
-      provisionalRunNumber: 1,
       stepIdx: 0,
       attempt: 1,
       paused: false,
-      completedStepsCount: 0,
 
       // Live Telemetry State
       execPhase: 'idle',
@@ -194,9 +333,8 @@
       lastResult: null,
       errorText: '',
 
-      // Scorecard expansion state
-      expandedMetrics: { 1: true, 3: true },
-      expandAll: false,
+      // Scorecard expansion state (click any card to expand/collapse)
+      expandedMetrics: {},
     };
 
     let statusPollTimer = 0;
@@ -219,17 +357,21 @@
     }
 
     function scaleToDraftFields(scaleInches) {
-      const n = Number(scaleInches || 24.75);
-      if (Math.abs(n - 24.75) < 0.02) return { scaleMode: '24.75', customScaleInches: '24.75' };
-      if (Math.abs(n - 25.5) < 0.02) return { scaleMode: '25.5', customScaleInches: '25.50' };
-      return { scaleMode: 'custom', customScaleInches: n.toFixed(2) };
+      const n = Number(scaleInches || 25.5);
+      if (Math.abs(n - 24.75) < 0.015) return { scaleMode: '24.75', customScaleInches: '24.75' };
+      if (Math.abs(n - 25.5) < 0.015) return { scaleMode: '25.5', customScaleInches: '25.50' };
+      if (Math.abs(n - 25.0) < 0.015) return { scaleMode: '25.0', customScaleInches: '25.00' };
+      if (Math.abs(n - 24.0) < 0.015) return { scaleMode: '24.0', customScaleInches: '24.00' };
+      return { scaleMode: 'custom', customScaleInches: String(Number(n.toFixed(3))) };
     }
 
     function draftToScaleInches(draft) {
       if (draft.scaleMode === '24.75') return 24.75;
       if (draft.scaleMode === '25.5') return 25.5;
+      if (draft.scaleMode === '25.0') return 25.0;
+      if (draft.scaleMode === '24.0') return 24.0;
       const parsed = parseFloat(draft.customScaleInches);
-      return Number.isFinite(parsed) && parsed >= 18 && parsed <= 32 ? parsed : 25.0;
+      return Number.isFinite(parsed) && parsed >= 18 && parsed <= 32 ? parsed : 25.5;
     }
 
     function syncEditDraftFromGuitar(g) {
@@ -238,9 +380,11 @@
       st.editDraftGuitarId = g.id;
       st.editDraft = {
         name: g.name || '',
-        controlStyle: g.controlStyle === 'standard' ? 'standard' : 'les_paul',
         scaleMode: scFields.scaleMode,
         customScaleInches: scFields.customScaleInches,
+        pickupSelector: g.pickupSelector || (g.controlStyle === 'les_paul' ? '3way_lp' : '3way_std'),
+        knobLayout: g.knobLayout || (g.controlStyle === 'les_paul' ? '2v2t' : '1v1t'),
+        fretCount: Number(g.fretCount || 22),
         knownStringSet: g.knownStringSet || 'auto',
         notes: g.notes || '',
       };
@@ -254,12 +398,7 @@
       st.latestRun = locker.latestRun || null;
       st.latestScorecard = locker.latestScorecard || null;
       st.latestDriftReport = locker.latestDriftReport || null;
-      st.varianceMatrix = locker.varianceMatrix || {
-        baselineEpoch: 1,
-        runCount: 0,
-        columns: [],
-        rows: [],
-      };
+      st.varianceMatrix = locker.varianceMatrix || { runCount: 0, columns: [], rows: [] };
 
       if (resetHistorical) {
         st.viewingHistoricalRunId = '';
@@ -274,13 +413,10 @@
         syncEditDraftFromGuitar(st.activeGuitar);
       }
 
-      // Sync preferred audio device / channel for this guitar when available
       if (st.activeGuitar && st.devices.length) {
         if (st.activeGuitar.preferredDeviceUid) {
           const prefDev = st.devices.find((d) => d.uid === st.activeGuitar.preferredDeviceUid);
-          if (prefDev) {
-            st.selectedDeviceId = String(prefDev.id);
-          }
+          if (prefDev) st.selectedDeviceId = String(prefDev.id);
         }
         const curDev = getSelectedDevice();
         if (
@@ -310,25 +446,13 @@
       return st.activeRunSteps[st.stepIdx] || null;
     }
 
-    function activeControlStyle() {
-      return st.activeGuitar?.controlStyle === 'standard' ? 'standard' : 'les_paul';
-    }
-
-    function activeScaleInches() {
-      return Number(st.activeGuitar?.scaleLengthInches || 24.75);
-    }
-
-    function activeKnownGauge() {
-      return st.activeGuitar?.knownStringSet || 'auto';
-    }
-
-    async function bootstrapBench({ silent = false } = {}) {
+    async function bootstrapBench({ silent = true } = {}) {
       st.loading = true;
       render();
       try {
         const data = await callBenchApi('bootstrap', {});
         if (!data || data.ok === false) {
-          throw new Error(data?.error || 'Could not bootstrap bench engine');
+          throw new Error(data?.error || 'Could not load audio devices');
         }
         st.devices = Array.isArray(data.devices) ? data.devices : [];
         st.steps = Array.isArray(data.steps) ? data.steps : st.steps;
@@ -344,10 +468,10 @@
         }
 
         if (data.locker) {
-          applyLockerPayload(data.locker);
+          applyLockerPayload(data.locker, { resetHistorical: false });
         }
       } catch (err) {
-        if (!silent) notify(`Bench engine: ${err.message}`);
+        if (!silent) notify(`Audio setup: ${err.message}`);
       } finally {
         st.loading = false;
         renderTopbarGuitarPicker();
@@ -358,31 +482,15 @@
     function openBench({ tab = '' } = {}) {
       st.open = true;
       if (tab) st.tab = tab;
-      stageFrameEl.classList.add('stage-frame--bench');
-      if (plaqueEl) plaqueEl.classList.add('hidden');
+      if (stageFrameEl) stageFrameEl.classList.add('stage-frame--bench');
       rootEl.classList.remove('hidden');
-      if (!st.steps.length && !st.loading) {
+      if (!st.devices.length && !st.loading) {
         bootstrapBench({ silent: true });
       } else {
         render();
       }
     }
 
-    async function closeBenchToOverview() {
-      seqToken++;
-      clearTimers();
-      if (st.execPhase === 'capturing' || st.execPhase === 'speaking') {
-        try {
-          await callBenchApi('capture_cancel', {});
-        } catch {}
-      }
-      st.open = false;
-      stageFrameEl.classList.remove('stage-frame--bench');
-      rootEl.classList.add('hidden');
-      if (plaqueEl) plaqueEl.classList.remove('hidden');
-    }
-
-    // Synchronize active guitar when user selects/loads a conversation
     async function syncForConversation(conv) {
       if (!conv || !conv.id) return;
       const convGuitarId = conv.guitarId || conv.sideData?.guitarId || '';
@@ -396,6 +504,7 @@
             guitarId: convGuitarId,
             conversationId: conv.id,
           });
+          if (res?.steps) st.steps = res.steps;
           if (res?.locker) {
             applyLockerPayload(res.locker);
             render();
@@ -410,15 +519,33 @@
     }
 
     // -----------------------------------------------------------------------
-    // Guitar Locker CRUD & Selection
+    // Guitar Creation, Selection & Editing
     // -----------------------------------------------------------------------
+
+    function applyAutoLookupToAddDraft(rawName) {
+      st.addDraft.name = rawName;
+      if (st.addDraft.userCustomized) return;
+      const res = lookupGuitarSpecsClient(rawName);
+      const scFields = scaleToDraftFields(res.scaleLengthInches);
+      st.addDraft.matched = res.matched;
+      st.addDraft.scaleMode = scFields.scaleMode;
+      st.addDraft.customScaleInches = scFields.customScaleInches;
+      st.addDraft.pickupSelector = res.pickupSelector;
+      st.addDraft.knobLayout = res.knobLayout;
+      st.addDraft.fretCount = res.fretCount;
+      if (rawName.trim().length >= 3 && !res.matched) {
+        st.addCustomizeOpen = true;
+      } else if (res.matched) {
+        st.addCustomizeOpen = false;
+      }
+    }
 
     async function handleSelectGuitar(guitarId) {
       st.guitarMenuOpen = false;
       renderTopbarGuitarPicker();
       if (!guitarId) return;
       if (st.view === 'running') {
-        notify('Finish or pause the active bench capture before switching guitars.');
+        notify('Exit or finish the current check before switching guitars.');
         return;
       }
       st.loading = true;
@@ -431,13 +558,13 @@
           ...(convId ? { conversationId: convId } : {}),
         });
         if (!res || res.ok === false) throw new Error(res?.error || 'Could not select guitar');
+        if (Array.isArray(res.steps)) st.steps = res.steps;
         applyLockerPayload(res.locker);
         syncEditDraftFromGuitar(st.activeGuitar);
         st.showAddGuitarForm = false;
-        if (!st.open) openBench();
-        notify(`Active guitar: ${st.activeGuitar?.name || 'Selected'}`);
+        st.settingsOpen = false;
       } catch (err) {
-        notify(`Switch guitar failed: ${err.message}`);
+        notify(`Could not switch guitar: ${err.message}`);
       } finally {
         st.loading = false;
         render();
@@ -447,7 +574,9 @@
     async function handleCreateNewGuitar() {
       const name = st.addDraft.name.trim();
       if (!name) {
-        notify('Enter a name for your guitar.');
+        notify('Enter your guitar make & model.');
+        const inp = rootEl.querySelector('#bench-add-name');
+        if (inp) inp.focus();
         return;
       }
       st.loading = true;
@@ -458,25 +587,30 @@
           typeof getActiveConversationId === 'function' ? getActiveConversationId() || '' : '';
         const res = await callBenchApi('create_guitar', {
           name,
-          controlStyle: st.addDraft.controlStyle,
           scaleLengthInches: draftToScaleInches(st.addDraft),
-          knownStringSet: st.addDraft.knownStringSet,
-          notes: st.addDraft.notes.trim(),
+          pickupSelector: st.addDraft.pickupSelector,
+          knobLayout: st.addDraft.knobLayout,
+          fretCount: st.addDraft.fretCount,
           preferredDeviceUid: curDev?.uid || '',
           preferredChannel: st.selectedChannel || 5,
           ...(convId ? { conversationId: convId } : {}),
         });
-        if (!res || res.ok === false) throw new Error(res?.error || 'Could not create guitar');
+        if (!res || res.ok === false) throw new Error(res?.error || 'Could not add guitar');
+        if (Array.isArray(res.steps)) st.steps = res.steps;
         applyLockerPayload(res.locker);
         syncEditDraftFromGuitar(st.activeGuitar);
         st.showAddGuitarForm = false;
+        st.addCustomizeOpen = false;
+        st.settingsOpen = false;
         st.addDraft = {
           name: '',
-          controlStyle: 'les_paul',
-          scaleMode: '24.75',
-          customScaleInches: '25.00',
-          knownStringSet: 'auto',
-          notes: '',
+          matched: false,
+          userCustomized: false,
+          scaleMode: '25.5',
+          customScaleInches: '25.50',
+          pickupSelector: '3way_std',
+          knobLayout: '1v1t',
+          fretCount: 22,
         };
         st.tab = 'scorecard';
         notify(`Added ${st.activeGuitar?.name}`);
@@ -502,17 +636,21 @@
         const res = await callBenchApi('update_guitar', {
           guitarId: st.activeGuitarId,
           name,
-          controlStyle: st.editDraft.controlStyle,
           scaleLengthInches: draftToScaleInches(st.editDraft),
+          pickupSelector: st.editDraft.pickupSelector,
+          knobLayout: st.editDraft.knobLayout,
+          fretCount: st.editDraft.fretCount,
           knownStringSet: st.editDraft.knownStringSet,
           notes: st.editDraft.notes.trim(),
           preferredDeviceUid: curDev?.uid || '',
           preferredChannel: st.selectedChannel,
         });
         if (!res || res.ok === false) throw new Error(res?.error || 'Update failed');
+        if (Array.isArray(res.steps)) st.steps = res.steps;
         applyLockerPayload(res.locker, { resetHistorical: false });
         syncEditDraftFromGuitar(st.activeGuitar);
-        notify('Saved guitar profile & audio routing');
+        st.settingsOpen = false;
+        notify('Saved guitar settings');
       } catch (err) {
         notify(`Update failed: ${err.message}`);
       } finally {
@@ -522,15 +660,13 @@
     }
 
     // -----------------------------------------------------------------------
-    // Guided Bench Run & Targeted Partial Step Re-Test
+    // Guided Bench Run & Targeted Step Re-Test
     // -----------------------------------------------------------------------
 
     async function startNewBenchRun() {
-      if (!st.steps.length) {
-        await bootstrapBench({ silent: false });
-      }
+      await bootstrapBench({ silent: true });
       if (!st.devices.length) {
-        notify('No CoreAudio input device detected.');
+        notify('No audio interface detected. Connect your guitar interface and try again.');
         return;
       }
       if (!st.activeGuitarId) {
@@ -548,18 +684,17 @@
           preferredChannel: st.selectedChannel,
         });
         if (!res || res.ok === false || !res.runId) {
-          throw new Error(res?.error || 'Could not start guitar bench run');
+          throw new Error(res?.error || 'Could not start bench run');
         }
         st.runId = res.runId;
-        st.provisionalRunNumber = res.provisionalRunNumber || 1;
         st.activeRunSteps = [...st.steps];
         st.isPartialRetest = false;
         st.stepIdx = 0;
         st.attempt = 1;
-        st.completedStepsCount = 0;
         st.paused = false;
         st.lastResult = null;
         st.errorText = '';
+        st.settingsOpen = false;
         st.view = 'running';
         st.loading = false;
         render();
@@ -567,7 +702,7 @@
       } catch (err) {
         st.loading = false;
         render();
-        notify(`Could not start bench check: ${err.message}`);
+        notify(`Could not start check: ${err.message}`);
       }
     }
 
@@ -578,7 +713,7 @@
       }
       const subset = st.steps.filter((s) => stepIds.includes(s.id));
       if (!subset.length) {
-        notify('Could not resolve steps for partial re-test.');
+        notify('Could not locate step to re-test.');
         return;
       }
       st.loading = true;
@@ -590,17 +725,17 @@
           stepIds: subset.map((s) => s.id),
         });
         if (!prep || prep.ok === false) {
-          throw new Error(prep?.error || 'Failed preparing partial re-test');
+          throw new Error(prep?.error || 'Could not start step re-test');
         }
         st.runId = runId;
         st.activeRunSteps = subset;
         st.isPartialRetest = true;
         st.stepIdx = 0;
         st.attempt = 1;
-        st.completedStepsCount = 0;
         st.paused = false;
         st.lastResult = null;
         st.errorText = '';
+        st.settingsOpen = false;
         st.view = 'running';
         st.loading = false;
         render();
@@ -608,7 +743,7 @@
       } catch (err) {
         st.loading = false;
         render();
-        notify(`Partial re-test failed: ${err.message}`);
+        notify(`Re-test failed: ${err.message}`);
       }
     }
 
@@ -634,15 +769,14 @@
       st.liveElapsedSec = 0;
       st.liveTargetSec = spec.durationSec || 6.0;
 
-      const cStyle = activeControlStyle();
+      const stepPrompt = spec.prompt || spec.standardPrompt || spec.lesPaulPrompt || '';
 
       if (!isRetry && st.voiceTalkback) {
         st.execPhase = 'speaking';
         render();
-        const promptText = cStyle === 'standard' ? spec.standardPrompt : spec.lesPaulPrompt;
         try {
           await callBenchApi('speak', {
-            text: `Step ${spec.order}. ${promptText}`,
+            text: `Step ${st.stepIdx + 1}. ${stepPrompt}`,
             rate: 166,
           });
         } catch {}
@@ -681,6 +815,7 @@
 
       let captureId = '';
       try {
+        const g = st.activeGuitar;
         const startRes = await callBenchApi('capture_start', {
           guitarId: st.activeGuitarId,
           runId: st.runId,
@@ -688,12 +823,15 @@
           attempt: st.attempt,
           deviceId: st.selectedDeviceId,
           channel: st.selectedChannel,
-          controlStyle: cStyle,
-          scaleLengthInches: activeScaleInches(),
-          knownStringSet: activeKnownGauge(),
+          controlStyle: g?.controlStyle || 'standard',
+          pickupSelector: g?.pickupSelector || '3way_std',
+          knobLayout: g?.knobLayout || '1v1t',
+          fretCount: g?.fretCount || 22,
+          scaleLengthInches: Number(g?.scaleLengthInches || 25.5),
+          knownStringSet: g?.knownStringSet || 'auto',
         });
         if (!startRes || startRes.ok === false) {
-          throw new Error(startRes?.error || 'Failed to start CoreAudio capture');
+          throw new Error(startRes?.error || 'Could not start audio capture');
         }
         captureId = startRes.captureId || '';
       } catch (err) {
@@ -750,14 +888,14 @@
 
           if (cap.phase === 'error' || !cap.result) {
             st.execPhase = 'error';
-            st.errorText = cap.error || 'Audio capture encountered an error.';
+            st.errorText = cap.error || 'Audio capture encountered an issue.';
             render();
             return;
           }
 
           await handleStepValidationVerdict(cap.result, myToken);
         } catch (err) {
-          console.error('Bench telemetry poll error:', err);
+          console.error('Telemetry poll error:', err);
         }
       }, 140);
     }
@@ -775,7 +913,6 @@
       if (myToken !== seqToken) return;
       st.finishingEarly = false;
       st.lastResult = result;
-      st.completedStepsCount = Math.max(st.completedStepsCount, st.stepIdx + 1);
 
       if (result.valid) {
         const spec = currentStepSpec();
@@ -790,7 +927,7 @@
         setTimeout(() => {
           if (myToken !== seqToken || st.paused) return;
           advanceToNextStep();
-        }, 1350);
+        }, 1250);
         return;
       }
 
@@ -831,14 +968,14 @@
         render();
         if (st.voiceTalkback) {
           callBenchApi('speak', {
-            text: 'Three tries recorded. Moving on.',
+            text: 'Moving to the next step.',
             rate: 170,
           }).catch(() => {});
         }
         setTimeout(() => {
           if (myToken !== seqToken || st.paused) return;
           advanceToNextStep();
-        }, 1900);
+        }, 1800);
       }
     }
 
@@ -883,29 +1020,6 @@
       runCurrentStepAttempt({ isRetry: false });
     }
 
-    async function skipCurrentStep() {
-      seqToken++;
-      clearTimers();
-      try {
-        await callBenchApi('capture_cancel', {});
-      } catch {}
-      advanceToNextStep();
-    }
-
-    async function goPrevStep() {
-      if (st.stepIdx <= 0) return;
-      seqToken++;
-      clearTimers();
-      try {
-        await callBenchApi('capture_cancel', {});
-      } catch {}
-      st.stepIdx -= 1;
-      st.attempt = 1;
-      st.lastResult = null;
-      st.paused = false;
-      runCurrentStepAttempt({ isRetry: false });
-    }
-
     async function finishAndScoreSession() {
       seqToken++;
       clearTimers();
@@ -917,16 +1031,20 @@
       st.scoring = true;
       render();
       try {
+        const g = st.activeGuitar;
         const res = await callBenchApi('score', {
           guitarId: st.activeGuitarId,
           runId: st.runId,
-          guitarName: st.activeGuitar?.name || 'Electric Guitar',
-          controlStyle: activeControlStyle(),
-          scaleLengthInches: activeScaleInches(),
-          knownStringSet: activeKnownGauge(),
+          guitarName: g?.name || 'Electric Guitar',
+          controlStyle: g?.controlStyle || 'standard',
+          pickupSelector: g?.pickupSelector || '3way_std',
+          knobLayout: g?.knobLayout || '1v1t',
+          fretCount: g?.fretCount || 22,
+          scaleLengthInches: Number(g?.scaleLengthInches || 25.5),
+          knownStringSet: g?.knownStringSet || 'auto',
         });
         if (!res || res.ok === false || !res.scorecard) {
-          throw new Error(res?.error || 'Could not score bench session');
+          throw new Error(res?.error || 'Could not score bench check');
         }
         if (res.locker) {
           applyLockerPayload(res.locker);
@@ -934,13 +1052,8 @@
           st.latestScorecard = res.scorecard;
         }
         st.isPartialRetest = false;
-        st.view = 'workbench';
+        st.view = 'guitar';
         st.tab = 'scorecard';
-        if (st.latestDriftReport?.hasMeaningfulDrift) {
-          notify('Run scored — review meaningful differences detected vs. previous baseline');
-        } else {
-          notify(`Run #${st.latestRun?.runNumber || 1} scored and saved to guitar baseline`);
-        }
       } catch (err) {
         notify(`Scoring failed: ${err.message}`);
       } finally {
@@ -960,19 +1073,17 @@
           resolutionAction,
           changeNote,
         });
-        if (!res || res.ok === false) throw new Error(res?.error || 'Could not update run status');
+        if (!res || res.ok === false) throw new Error(res?.error || 'Could not update run');
         applyLockerPayload(res.locker);
         if (resolutionAction === 'discard') {
-          notify('Run discarded — previous active baseline restored');
+          notify('Run discarded');
         } else if (resolutionAction === 'confirm_change') {
-          notify(`Confirmed new guitar baseline (Epoch #${st.activeGuitar?.baselineEpoch || 2})`);
+          notify('Saved guitar change');
         } else if (resolutionAction === 'restore') {
           notify('Run restored');
-        } else {
-          notify('Run marked as consistent variance');
         }
       } catch (err) {
-        notify(`Action failed: ${err.message}`);
+        notify(`Update failed: ${err.message}`);
       } finally {
         st.loading = false;
         render();
@@ -998,7 +1109,7 @@
           runId,
         });
         if (!res || res.ok === false || !res.scorecard) {
-          throw new Error(res?.error || 'Could not load run scorecard');
+          throw new Error(res?.error || 'Could not load run');
         }
         st.viewingHistoricalRunId = runId;
         st.viewingRunMeta = res.runMeta || null;
@@ -1015,20 +1126,30 @@
     }
 
     function autoExpandAttentionMetrics(sc) {
-      const next = { 1: true, 3: true };
+      const next = {};
       for (const m of sc?.metrics || []) {
         if (m.status === 'Attention') next[m.number] = true;
       }
       st.expandedMetrics = next;
-      st.expandAll = false;
     }
 
     // -----------------------------------------------------------------------
-    // Topbar Guitar Selector Pill & Popover
+    // Topbar Guitar Selector
     // -----------------------------------------------------------------------
 
     function renderTopbarGuitarPicker() {
       if (!topbarGuitarSlotEl) return;
+
+      if (!st.guitars.length && !st.activeGuitar) {
+        topbarGuitarSlotEl.innerHTML = `
+          <button type="button" class="guitar-picker-btn" data-gp-focus-add="1">
+            <span class="guitar-picker-btn__dot guitar-picker-btn__dot--empty"></span>
+            <span>+ Add Guitar</span>
+          </button>
+        `;
+        return;
+      }
+
       const gSummary =
         st.guitars.find((g) => g.id === st.activeGuitarId) ||
         (st.activeGuitar
@@ -1043,33 +1164,26 @@
             }
           : null);
 
-      const btnTitle = gSummary ? gSummary.name : 'Add Guitar';
-      const runBadge = gSummary
-        ? gSummary.latestRunNumber > 0
-          ? gSummary.pendingDriftReview
-            ? `Run #${gSummary.latestRunNumber} • Review`
-            : `Run #${gSummary.latestRunNumber}`
-          : '0 Runs'
-        : 'Setup';
-      const dotCls = !gSummary || !gSummary.latestRunNumber
+      const dotCls = !gSummary?.latestRunNumber
         ? 'guitar-picker-btn__dot guitar-picker-btn__dot--empty'
         : gSummary.pendingDriftReview
           ? 'guitar-picker-btn__dot guitar-picker-btn__dot--drift'
           : 'guitar-picker-btn__dot';
 
+      const runPillHtml =
+        gSummary && gSummary.latestRunNumber > 0
+          ? `<span class="guitar-picker-btn__run">Run #${gSummary.latestRunNumber}</span>`
+          : '';
+
       const itemsHtml = st.guitars
         .map((g) => {
           const isAct = g.id === st.activeGuitarId;
-          const cShort = g.controlStyle === 'standard' ? 'Standard' : 'Les Paul 4-Knob';
-          const runTxt =
-            g.latestRunNumber > 0
-              ? `Latest: Run #${g.latestRunNumber}${g.pendingDriftReview ? ' (Drift Review)' : ''}`
-              : 'No runs yet';
+          const runTxt = g.latestRunNumber > 0 ? `Run #${g.latestRunNumber}` : 'Not measured yet';
           return `
             <button type="button" class="guitar-picker-item ${isAct ? 'active' : ''}" data-gp-select="${esc(g.id)}">
               <div>
                 <div class="guitar-picker-item__name">${esc(g.name)}</div>
-                <div class="guitar-picker-item__meta">${Number(g.scaleLengthInches || 24.75).toFixed(2)}&Prime; &bull; ${cShort} &bull; ${runTxt}</div>
+                <div class="guitar-picker-item__meta">${Number(g.scaleLengthInches || 25.5).toFixed(2)}&Prime; &bull; ${runTxt}</div>
               </div>
               <span style="color:var(--brass-bright);font-weight:700;">${isAct ? '&#10003;' : ''}</span>
             </button>
@@ -1078,23 +1192,19 @@
         .join('');
 
       topbarGuitarSlotEl.innerHTML = `
-        <button type="button" class="guitar-picker-btn" data-gp-toggle="1" title="Active Guitar (Always uses latest Bench Check run)">
+        <button type="button" class="guitar-picker-btn" data-gp-toggle="1">
           <span class="${dotCls}"></span>
-          <span>${esc(btnTitle)}</span>
-          <span class="guitar-picker-btn__run">${esc(runBadge)}</span>
+          <span>${esc(gSummary?.name || 'Select Guitar')}</span>
+          ${runPillHtml}
           <span style="font-size:10px;color:var(--cream-faint-dark);">&#9662;</span>
         </button>
         ${
           st.guitarMenuOpen
             ? `
               <div class="guitar-picker-menu" role="menu">
-                <div class="guitar-picker-menu__hdr">
-                  <span>Guitar Locker (memory/)</span>
-                  <span>${st.guitars.length}</span>
-                </div>
-                ${itemsHtml || `<div style="padding:8px;font-size:12px;color:var(--cream-faint-dark);">No guitars registered yet.</div>`}
+                ${itemsHtml}
                 <button type="button" class="guitar-picker-add-btn" data-gp-add="1">
-                  + Add New Guitar…
+                  + Add Guitar…
                 </button>
               </div>
             `
@@ -1106,8 +1216,15 @@
     if (topbarGuitarSlotEl) {
       topbarGuitarSlotEl.addEventListener('click', (e) => {
         e.stopPropagation();
-        const tog = e.target.closest('[data-gp-toggle]');
-        if (tog) {
+        if (e.target.closest('[data-gp-focus-add]')) {
+          st.showAddGuitarForm = true;
+          st.view = 'guitar';
+          render();
+          const inp = rootEl.querySelector('#bench-add-name');
+          if (inp) inp.focus();
+          return;
+        }
+        if (e.target.closest('[data-gp-toggle]')) {
           st.guitarMenuOpen = !st.guitarMenuOpen;
           renderTopbarGuitarPicker();
           return;
@@ -1117,16 +1234,15 @@
           handleSelectGuitar(sel.getAttribute('data-gp-select'));
           return;
         }
-        const addBtn = e.target.closest('[data-gp-add]');
-        if (addBtn) {
+        if (e.target.closest('[data-gp-add]')) {
           st.guitarMenuOpen = false;
           st.showAddGuitarForm = true;
+          st.settingsOpen = false;
+          st.view = 'guitar';
           renderTopbarGuitarPicker();
-          if (!st.open) openBench({ tab: 'scorecard' });
-          else {
-            st.view = 'workbench';
-            render();
-          }
+          render();
+          const inp = rootEl.querySelector('#bench-add-name');
+          if (inp) inp.focus();
         }
       });
 
@@ -1143,31 +1259,31 @@
     // -----------------------------------------------------------------------
 
     function buildPhaseStatusLabel(spec) {
-      if (st.scoring) return 'Computing Best-of-3 Scorecard & Drift Analysis…';
-      if (st.finishingEarly) return 'Validating captured notes (< 150 ms)…';
+      if (st.scoring) return 'Building scorecard…';
+      if (st.finishingEarly) return 'Checking captured notes…';
       if (st.paused || st.execPhase === 'paused') return 'Paused — click Resume when ready';
-      if (st.execPhase === 'speaking') return 'Speaking step guidance…';
-      if (st.execPhase === 'countdown') return `Get ready — recording in ${st.countdownSec}…`;
+      if (st.execPhase === 'speaking') return 'Voice guide…';
+      if (st.execPhase === 'countdown') return `Starting in ${st.countdownSec}…`;
       if (st.execPhase === 'capturing') {
         if (
           (spec?.triggerMode === 'onset' || spec?.triggerMode === 'event_notes') &&
           !st.liveTriggered
         ) {
-          return 'Waiting for your first pluck…';
+          return 'Waiting for first note…';
         }
         if (spec?.triggerMode === 'event_notes') {
           const doneCnt = st.liveCheckedSlots.length;
           const totCnt = Array.isArray(spec.slotLabels) ? spec.slotLabels.length : 0;
-          return `Listening (${doneCnt}/${totCnt} checked) • ${st.liveElapsedSec.toFixed(1)}s — no rush`;
+          return `Listening — ${doneCnt} of ${totCnt} checked`;
         }
-        return `Recording 48 kHz Float32 DI • ${st.liveElapsedSec.toFixed(1)}s / ${st.liveTargetSec.toFixed(1)}s`;
+        return `Listening • ${st.liveElapsedSec.toFixed(1)}s / ${st.liveTargetSec.toFixed(1)}s`;
       }
-      if (st.execPhase === 'passed') return 'Physics check passed (< 150 ms)';
+      if (st.execPhase === 'passed') return 'Step complete';
       if (st.execPhase === 'retry_wait') {
-        return `Adjust controls — Attempt ${st.attempt + 1} of 3 starts in ${st.retryCountdownSec}s…`;
+        return `Try ${st.attempt + 1} of 3 starts in ${st.retryCountdownSec}s…`;
       }
-      if (st.execPhase === 'retry_exhausted') return '3 attempts logged — advancing…';
-      if (st.execPhase === 'error') return 'Audio capture error';
+      if (st.execPhase === 'retry_exhausted') return 'Advancing to next step…';
+      if (st.execPhase === 'error') return 'Audio input issue';
       return 'Ready';
     }
 
@@ -1197,7 +1313,6 @@
     function renderMeterAndBannerOnly() {
       const spec = currentStepSpec();
       const phaseEl = rootEl.querySelector('#bench-phase-lbl');
-      const dbEl = rootEl.querySelector('#bench-db-lbl');
       const vuEl = rootEl.querySelector('#bench-vu-fill');
       const tmEl = rootEl.querySelector('#bench-timer-fill');
       const retryCdEl = rootEl.querySelector('#bench-retry-cd');
@@ -1207,10 +1322,6 @@
       const finishBtnEl = rootEl.querySelector('#bench-finish-early-btn');
 
       if (phaseEl) phaseEl.textContent = buildPhaseStatusLabel(spec);
-      if (dbEl) {
-        dbEl.textContent =
-          st.liveRmsDb <= -115 ? 'Floor < -115 dBFS' : `${st.liveRmsDb.toFixed(1)} dBFS`;
-      }
       if (vuEl) vuEl.style.width = `${dbToMeterPct(st.liveRmsDb).toFixed(1)}%`;
       if (tmEl) {
         const pct =
@@ -1230,14 +1341,14 @@
         slotsGridEl.innerHTML = renderSlotsPillsInnerHtml(spec);
       }
       if (slotsCountEl && spec && Array.isArray(spec.slotLabels)) {
-        slotsCountEl.textContent = `${st.liveCheckedSlots.length}/${spec.slotLabels.length} checked`;
+        slotsCountEl.textContent = `${st.liveCheckedSlots.length} of ${spec.slotLabels.length}`;
       }
       if (s1CueEl && spec?.id === 's1_shielding_safety') {
         const isTouch = st.liveSubPhase === 'touch_strings';
         s1CueEl.className = isTouch ? 'bench-s1-cue bench-s1-cue--touch' : 'bench-s1-cue';
         s1CueEl.textContent = isTouch
           ? 'NOW REST PALM FLAT ON ALL 6 STRINGS'
-          : 'KEEP BOTH HANDS COMPLETELY OFF THE GUITAR (0 – 3.5s)';
+          : 'KEEP BOTH HANDS OFF THE GUITAR (0 – 3.5s)';
       }
       if (finishBtnEl) {
         const showFinish =
@@ -1246,22 +1357,22 @@
           (spec?.triggerMode === 'event_notes' || spec?.triggerMode === 'onset');
         finishBtnEl.classList.toggle('hidden', !showFinish);
         finishBtnEl.disabled = st.finishingEarly;
-        finishBtnEl.textContent = st.finishingEarly ? 'Checking…' : 'Done / Check Step \u2713';
+        finishBtnEl.textContent = st.finishingEarly ? 'Checking…' : 'Done \u2713';
       }
     }
 
     // -----------------------------------------------------------------------
-    // Renderers: Add Guitar Modal, Audio Selector, Scorecard, Variance, Setup
+    // Compact Single-Line Audio Strip & Spec Selectors
     // -----------------------------------------------------------------------
 
-    function renderAudioQuickBar() {
+    function renderCompactAudioStripHtml() {
       const curDev = getSelectedDevice();
       const maxCh = curDev ? Math.max(1, curDev.inputChannels || 1) : 2;
       const chOptions = [];
       for (let ch = 1; ch <= maxCh; ch++) {
         const isSug = curDev && ch === curDev.suggestedChannel;
         const lbl = isSug
-          ? curDev.suggestedChannelLabel || `Channel ${ch} (Suggested DI)`
+          ? cleanChannelDisplay(curDev.suggestedChannelLabel) || `Channel ${ch} (Guitar DI)`
           : `Channel ${ch}`;
         chOptions.push(
           `<option value="${ch}" ${ch === st.selectedChannel ? 'selected' : ''}>${esc(lbl)}</option>`
@@ -1272,164 +1383,273 @@
         ? st.devices
             .map(
               (d) =>
-                `<option value="${esc(d.id)}" ${String(d.id) === String(st.selectedDeviceId) ? 'selected' : ''}>${esc(d.name)} (${Math.round((d.sampleRate || 48000) / 1000)} kHz • ${d.inputChannels} in)</option>`
+                `<option value="${esc(d.id)}" ${String(d.id) === String(st.selectedDeviceId) ? 'selected' : ''}>${esc(d.name)}</option>`
             )
             .join('')
-        : `<option value="">${st.loading ? 'Scanning CoreAudio…' : 'No input interfaces found'}</option>`;
+        : `<option value="">${st.loading ? 'Scanning audio inputs…' : 'No audio input found'}</option>`;
 
       const builtInWarn =
         curDev && curDev.isBuiltInMic
-          ? `<div class="bench-warn-note">Selected device looks like a built-in/virtual microphone. Select your <code>1 M&Omega;</code> guitar interface (e.g. FM9 Channel 5 or Hi-Z Channel 1) for true pickup &amp; pot measurements.</div>`
+          ? `<div class="bench-warn-note" style="margin-top:6px;">Selected input looks like a microphone. Choose your guitar interface input for accurate pickup &amp; control measurements.</div>`
           : '';
 
       return `
-        <div class="bench-panel">
-          <div class="bench-field-grid">
-            <div class="bench-field">
-              <label class="bench-label" for="bench-dev-sel">
-                <span>1 M&Omega; Audio Interface</span>
-                <button type="button" class="mini-act-btn" data-bench-act="refresh-devices">&#8635; Rescan</button>
-              </label>
-              <select id="bench-dev-sel" class="bench-select" ${st.loading ? 'disabled' : ''}>
-                ${devOptions}
-              </select>
-            </div>
-            <div class="bench-field">
-              <label class="bench-label" for="bench-ch-sel">
-                <span>DI Input Channel</span>
-                <button type="button" class="mini-act-btn" data-bench-act="toggle-voice-quick">
-                  Voice Talkback: ${st.voiceTalkback ? 'On' : 'Off'}
-                </button>
-              </label>
-              <select id="bench-ch-sel" class="bench-select" ${st.loading ? 'disabled' : ''}>
-                ${chOptions.join('')}
-              </select>
-            </div>
+        <div>
+          <div class="bench-audio-strip">
+            <span class="bench-audio-strip__lbl">Input</span>
+            <select id="bench-dev-sel" class="bench-select" aria-label="Audio interface" ${st.loading ? 'disabled' : ''}>
+              ${devOptions}
+            </select>
+            <select id="bench-ch-sel" class="bench-select" aria-label="Input channel" ${st.loading ? 'disabled' : ''}>
+              ${chOptions.join('')}
+            </select>
+            <button type="button" class="pill-action-btn ${st.voiceTalkback ? 'pill-action-btn--gold' : ''}" data-bench-act="toggle-voice-quick">
+              ${st.voiceTalkback ? '\uD83D\uDD0A Voice Guide' : '\uD83D\uDD07 Silent'}
+            </button>
           </div>
           ${builtInWarn}
         </div>
       `;
     }
 
-    function renderAddGuitarFormCard() {
-      const d = st.addDraft;
+    function renderHardwareSelectorsHtml(prefix, draft) {
       return `
-        <div class="bench-modal-card">
-          <div class="bench-controls-row" style="padding-top:0;">
-            <div>
-              <span class="bench-stamp-badge">Private memory/guitars/</span>
-              <h3 style="margin:5px 0 0;font-family:var(--font-display);font-size:17px;color:var(--paper-sheet);">Add Guitar to Workbench</h3>
+        <div style="display:flex;flex-direction:column;gap:10px;padding-top:4px;">
+          <div class="bench-field">
+            <span class="bench-label">Scale Length</span>
+            <div class="bench-seg">
+              <button type="button" class="bench-seg-btn ${draft.scaleMode === '24.75' ? 'active' : ''}" data-bench-act="${prefix}-set-scale" data-val="24.75">24.75&Prime;</button>
+              <button type="button" class="bench-seg-btn ${draft.scaleMode === '25.5' ? 'active' : ''}" data-bench-act="${prefix}-set-scale" data-val="25.5">25.5&Prime;</button>
+              <button type="button" class="bench-seg-btn ${draft.scaleMode === '25.0' ? 'active' : ''}" data-bench-act="${prefix}-set-scale" data-val="25.0">25.0&Prime;</button>
+              <button type="button" class="bench-seg-btn ${draft.scaleMode === '24.0' ? 'active' : ''}" data-bench-act="${prefix}-set-scale" data-val="24.0">24.0&Prime;</button>
+              <button type="button" class="bench-seg-btn ${draft.scaleMode === 'custom' ? 'active' : ''}" data-bench-act="${prefix}-set-scale" data-val="custom">Custom</button>
             </div>
             ${
-              st.activeGuitar
-                ? `<button type="button" class="pill-action-btn" data-bench-act="cancel-add-guitar">Cancel</button>`
+              draft.scaleMode === 'custom'
+                ? `<input id="bench-${prefix}-custom-scale" type="number" step="0.01" min="20" max="30" class="bench-input" value="${esc(draft.customScaleInches)}" placeholder="Inches (e.g. 24.594)" style="margin-top:5px;" />`
                 : ''
             }
           </div>
 
           <div class="bench-field">
-            <label class="bench-label" for="bench-add-name"><span>Guitar Name</span></label>
-            <input id="bench-add-name" type="text" class="bench-input" maxlength="80" value="${esc(d.name)}" placeholder="e.g. Sunburst Single-Cut, '62 Strat…" autocomplete="off" />
-          </div>
-
-          <div class="bench-field">
-            <span class="bench-label">Control Layout</span>
-            <div class="bench-seg">
-              <button type="button" class="bench-seg-btn ${d.controlStyle === 'les_paul' ? 'active' : ''}" data-bench-act="add-set-controls" data-val="les_paul">
-                Les Paul (Rhythm / Treble &bull; 4 Knobs)
-              </button>
-              <button type="button" class="bench-seg-btn ${d.controlStyle === 'standard' ? 'active' : ''}" data-bench-act="add-set-controls" data-val="standard">
-                Standard (Neck / Bridge)
-              </button>
+            <span class="bench-label">Pickup Switch</span>
+            <div class="bench-seg" style="flex-wrap:wrap;">
+              <button type="button" class="bench-seg-btn ${draft.pickupSelector === '3way_lp' ? 'active' : ''}" data-bench-act="${prefix}-set-sel" data-val="3way_lp">Rhythm / Treble</button>
+              <button type="button" class="bench-seg-btn ${draft.pickupSelector === '3way_std' ? 'active' : ''}" data-bench-act="${prefix}-set-sel" data-val="3way_std">Bridge / Neck 3-Way</button>
+              <button type="button" class="bench-seg-btn ${draft.pickupSelector === '5way_strat' ? 'active' : ''}" data-bench-act="${prefix}-set-sel" data-val="5way_strat">5-Way Blade</button>
+              <button type="button" class="bench-seg-btn ${draft.pickupSelector === 'single_pickup' ? 'active' : ''}" data-bench-act="${prefix}-set-sel" data-val="single_pickup">Single Pickup</button>
             </div>
           </div>
 
-          <div class="bench-field-grid">
-            <div class="bench-field">
-              <span class="bench-label">Scale Length</span>
-              <div class="bench-seg">
-                <button type="button" class="bench-seg-btn ${d.scaleMode === '24.75' ? 'active' : ''}" data-bench-act="add-set-scale" data-val="24.75">24.75&Prime;</button>
-                <button type="button" class="bench-seg-btn ${d.scaleMode === '25.5' ? 'active' : ''}" data-bench-act="add-set-scale" data-val="25.5">25.5&Prime;</button>
-                <button type="button" class="bench-seg-btn ${d.scaleMode === 'custom' ? 'active' : ''}" data-bench-act="add-set-scale" data-val="custom">Custom</button>
+          <div class="bench-field">
+            <span class="bench-label">Controls</span>
+            <div class="bench-seg" style="flex-wrap:wrap;">
+              <button type="button" class="bench-seg-btn ${draft.knobLayout === '2v2t' ? 'active' : ''}" data-bench-act="${prefix}-set-knobs" data-val="2v2t">2 Vol, 2 Tone</button>
+              <button type="button" class="bench-seg-btn ${draft.knobLayout === '1v1t' ? 'active' : ''}" data-bench-act="${prefix}-set-knobs" data-val="1v1t">1 Vol, 1 Tone</button>
+              <button type="button" class="bench-seg-btn ${draft.knobLayout === '1v2t_strat_vintage' ? 'active' : ''}" data-bench-act="${prefix}-set-knobs" data-val="1v2t_strat_vintage">Strat (Neck/Mid Tone)</button>
+              <button type="button" class="bench-seg-btn ${draft.knobLayout === '1v2t_strat_modern' ? 'active' : ''}" data-bench-act="${prefix}-set-knobs" data-val="1v2t_strat_modern">Strat (Bridge Tone)</button>
+              <button type="button" class="bench-seg-btn ${draft.knobLayout === '1v0t' ? 'active' : ''}" data-bench-act="${prefix}-set-knobs" data-val="1v0t">1 Vol Only</button>
+            </div>
+          </div>
+
+          <div class="bench-field">
+            <span class="bench-label">Frets</span>
+            <div class="bench-seg">
+              <button type="button" class="bench-seg-btn ${Number(draft.fretCount) === 20 ? 'active' : ''}" data-bench-act="${prefix}-set-frets" data-val="20">20</button>
+              <button type="button" class="bench-seg-btn ${Number(draft.fretCount) === 21 ? 'active' : ''}" data-bench-act="${prefix}-set-frets" data-val="21">21</button>
+              <button type="button" class="bench-seg-btn ${Number(draft.fretCount) === 22 ? 'active' : ''}" data-bench-act="${prefix}-set-frets" data-val="22">22</button>
+              <button type="button" class="bench-seg-btn ${Number(draft.fretCount) === 24 ? 'active' : ''}" data-bench-act="${prefix}-set-frets" data-val="24">24</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildAddSpecBarInnerHtml() {
+      const d = st.addDraft;
+      const summary = formatSpecsLine({
+        scaleLengthInches: draftToScaleInches(d),
+        pickupSelector: d.pickupSelector,
+        knobLayout: d.knobLayout,
+        fretCount: d.fretCount,
+      });
+      const prefix = !d.name.trim()
+        ? 'Specs:'
+        : d.userCustomized
+          ? 'Custom specs:'
+          : d.matched
+            ? 'Auto-filled from model:'
+            : 'Default specs:';
+      return `
+        <span>${esc(prefix)} <strong>${esc(summary)}</strong></span>
+        <button type="button" class="bench-link-btn" data-bench-act="toggle-add-customize">
+          ${st.addCustomizeOpen ? 'Hide' : 'Customize'}
+        </button>
+      `;
+    }
+
+    function updateAddGuitarPreviewInPlace() {
+      const barEl = rootEl.querySelector('#bench-add-spec-bar');
+      const wrapEl = rootEl.querySelector('#bench-add-customizer-wrap');
+      if (barEl) {
+        barEl.className =
+          st.addDraft.matched && !st.addDraft.userCustomized
+            ? 'bench-spec-line bench-spec-line--matched'
+            : 'bench-spec-line';
+        barEl.innerHTML = buildAddSpecBarInnerHtml();
+      }
+      if (wrapEl) {
+        wrapEl.innerHTML = st.addCustomizeOpen ? renderHardwareSelectorsHtml('add', st.addDraft) : '';
+      }
+    }
+
+    function renderAddGuitarView() {
+      const d = st.addDraft;
+      const specBarCls =
+        d.matched && !d.userCustomized
+          ? 'bench-spec-line bench-spec-line--matched'
+          : 'bench-spec-line';
+
+      return `
+        <div class="bench-scroll">
+          <div class="bench-modal-card">
+            <div class="bench-controls-row" style="padding-top:0;">
+              <div>
+                <h3 style="margin:0;font-family:var(--font-display);font-size:20px;color:var(--paper-sheet);">
+                  Add Your Guitar
+                </h3>
+                <div style="font-size:12.5px;color:var(--cream-muted-dark);margin-top:3px;">
+                  Enter your make &amp; model—AmpTailor adapts every test step to your guitar's controls.
+                </div>
               </div>
               ${
-                d.scaleMode === 'custom'
-                  ? `<input id="bench-add-custom-scale" type="number" step="0.05" min="20" max="30" class="bench-input" value="${esc(d.customScaleInches)}" style="margin-top:5px;" />`
+                st.activeGuitar
+                  ? `<button type="button" class="pill-action-btn" data-bench-act="cancel-add-guitar">Cancel</button>`
                   : ''
               }
             </div>
 
             <div class="bench-field">
-              <span class="bench-label">String Gauge</span>
-              <div class="bench-seg">
-                <button type="button" class="bench-seg-btn ${d.knownStringSet === 'auto' ? 'active' : ''}" data-bench-act="add-set-gauge" data-val="auto">Auto</button>
-                <button type="button" class="bench-seg-btn ${d.knownStringSet === '009' ? 'active' : ''}" data-bench-act="add-set-gauge" data-val="009">.009</button>
-                <button type="button" class="bench-seg-btn ${d.knownStringSet === '010' ? 'active' : ''}" data-bench-act="add-set-gauge" data-val="010">.010</button>
-                <button type="button" class="bench-seg-btn ${d.knownStringSet === '011' ? 'active' : ''}" data-bench-act="add-set-gauge" data-val="011">.011</button>
-              </div>
+              <label class="bench-label" for="bench-add-name"><span>Guitar Make &amp; Model</span></label>
+              <input
+                id="bench-add-name"
+                type="text"
+                class="bench-input"
+                maxlength="80"
+                value="${esc(d.name)}"
+                placeholder="e.g. Epiphone Slash Les Paul, Fender Stratocaster, PRS Custom 24"
+                autocomplete="off"
+              />
             </div>
-          </div>
 
-          <div class="bench-field">
-            <label class="bench-label" for="bench-add-notes"><span>Notes (Optional)</span></label>
-            <input id="bench-add-notes" type="text" class="bench-input" maxlength="240" value="${esc(d.notes)}" placeholder="Pickups, wiring, setup notes…" autocomplete="off" />
-          </div>
+            <div id="bench-add-spec-bar" class="${specBarCls}">
+              ${buildAddSpecBarInnerHtml()}
+            </div>
 
-          <button type="button" class="brass-cta-btn" data-bench-act="submit-add-guitar" ${st.loading ? 'disabled' : ''}>
-            <span>Save Guitar &amp; Open Workbench &rarr;</span>
-          </button>
+            <div id="bench-add-customizer-wrap">
+              ${st.addCustomizeOpen ? renderHardwareSelectorsHtml('add', d) : ''}
+            </div>
+
+            <button type="button" class="brass-cta-btn" data-bench-act="submit-add-guitar" ${st.loading ? 'disabled' : ''}>
+              <span>Add Guitar</span>
+            </button>
+          </div>
         </div>
       `;
     }
 
-    function renderDriftBannerHtml(runMeta, driftReport) {
+    function renderSettingsDrawerHtml() {
+      if (!st.settingsOpen || !st.activeGuitar) return '';
+      const d = st.editDraft;
+      return `
+        <div class="bench-settings-drawer">
+          <div class="bench-controls-row" style="padding-top:0;">
+            <span class="bench-label">Audio Input &amp; Guitar Settings</span>
+            <div class="bench-controls-group">
+              <button type="button" class="pill-action-btn" data-bench-act="open-add-guitar">
+                + Add Another Guitar…
+              </button>
+              <button type="button" class="pill-action-btn" data-bench-act="toggle-settings">
+                Close
+              </button>
+            </div>
+          </div>
+
+          ${renderCompactAudioStripHtml()}
+
+          <div class="bench-field-grid">
+            <div class="bench-field">
+              <label class="bench-label" for="bench-edit-name"><span>Guitar Make &amp; Model</span></label>
+              <input id="bench-edit-name" type="text" class="bench-input" maxlength="80" value="${esc(d.name)}" autocomplete="off" />
+            </div>
+            <div class="bench-field">
+              <span class="bench-label">Known String Gauge</span>
+              <div class="bench-seg">
+                <button type="button" class="bench-seg-btn ${d.knownStringSet === 'auto' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="auto">Auto</button>
+                <button type="button" class="bench-seg-btn ${d.knownStringSet === '009' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="009">.009</button>
+                <button type="button" class="bench-seg-btn ${d.knownStringSet === '010' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="010">.010</button>
+                <button type="button" class="bench-seg-btn ${d.knownStringSet === '011' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="011">.011</button>
+              </div>
+            </div>
+          </div>
+
+          ${renderHardwareSelectorsHtml('edit', d)}
+
+          <div class="bench-field">
+            <label class="bench-label" for="bench-edit-notes"><span>Notes (Optional)</span></label>
+            <input id="bench-edit-notes" type="text" class="bench-input" maxlength="240" value="${esc(d.notes)}" placeholder="Pickups, setup, or string notes…" autocomplete="off" />
+          </div>
+
+          <div class="bench-controls-row" style="padding-top:2px;">
+            <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="save-guitar-profile" ${st.loading ? 'disabled' : ''}>
+              Save Settings
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderChangesBannerHtml(runMeta, driftReport) {
       if (!runMeta || !driftReport) return '';
-      const prevNum = driftReport.comparedAgainstRunNumber;
+      const prevNum = driftReport.comparedAgainstRunNumber || Math.max(1, (runMeta.runNumber || 2) - 1);
 
       if (driftReport.hasMeaningfulDrift && runMeta.resolution === 'needs_review') {
         const flagged = Array.isArray(driftReport.flaggedStepIds) ? driftReport.flaggedStepIds : [];
         const itemsHtml = (driftReport.driftItems || [])
-          .map(
-            (item) => `
+          .map((item) => {
+            const isSetup = item.presetImpact === 'setup_only';
+            const tagCls = isSetup
+              ? 'bench-impact-pill bench-impact-pill--setup_only'
+              : 'bench-impact-pill bench-impact-pill--medium';
+            const tagText = isSetup ? 'Setup Only' : 'Affects Presets';
+            return `
               <div class="bench-drift-item">
                 <div class="bench-drift-item__top">
                   <span class="bench-drift-item__title">${esc(item.title)}</span>
-                  <span class="bench-impact-pill bench-impact-pill--${esc(item.presetImpact || 'setup_only')}">
-                    ${esc(item.presetImpactLabel || item.presetImpact)}
-                  </span>
+                  <span class="${tagCls}">${tagText}</span>
                 </div>
                 <div class="bench-drift-item__vals">
-                  Run #${prevNum || '?'}: ${esc(item.prevDisplay)} &rarr; Run #${runMeta.runNumber}: ${esc(item.newDisplay)} (${esc(item.deltaDisplay)})
-                </div>
-                <div class="bench-drift-item__diag">
-                  <strong>Likely guitar change:</strong> ${esc(item.likelyChange)}<br/>
-                  <strong>Possible test slip:</strong> ${esc(item.possibleSlip)}
+                  Run #${prevNum}: ${esc(item.prevDisplay)} &rarr; Run #${runMeta.runNumber}: ${esc(item.newDisplay)}
                 </div>
               </div>
-            `
-          )
+            `;
+          })
           .join('');
 
         const confirmBoxHtml = st.showConfirmChangeBox
           ? `
             <div class="bench-confirm-box">
-              <label class="bench-label" for="bench-confirm-note">
-                <span>Log what changed on ${esc(st.activeGuitar?.name || 'this guitar')} (starts new variance baseline Epoch #${(st.activeGuitar?.baselineEpoch || 1) + 1}):</span>
-              </label>
               <input
                 id="bench-confirm-note"
                 type="text"
                 class="bench-input"
-                maxlength="220"
+                maxlength="200"
                 value="${esc(st.confirmChangeNote)}"
-                placeholder="e.g. Restrung with .010s, switched to '50s wiring, adjusted bridge saddles…"
+                placeholder="What changed? (e.g. fresh strings, '50s wiring, adjusted saddles)"
               />
               <div class="bench-controls-group">
                 <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="submit-confirm-change" data-run-id="${esc(runMeta.runId)}">
-                  Confirm Guitar Change &amp; Set Baseline
-                </button>
-                <button type="button" class="pill-action-btn" data-bench-act="keep-same-epoch" data-run-id="${esc(runMeta.runId)}">
-                  No Hardware Change (Keep in Current Variance Epoch)
+                  Save
                 </button>
                 <button type="button" class="pill-action-btn" data-bench-act="toggle-confirm-box">
                   Cancel
@@ -1441,13 +1661,11 @@
 
         return `
           <div class="bench-drift-card">
-            <div class="bench-drift-card__hdr">
-              <div>
-                <h4 class="bench-drift-card__title">&#9888; Meaningful Differences Detected vs. Run #${prevNum || runMeta.runNumber - 1}</h4>
-                <p class="bench-drift-card__lead">
-                  These shifts exceed normal run-to-run measurement variance. Was this a process slip during the check, or did you modify/service the guitar?
-                </p>
-              </div>
+            <div>
+              <h4 class="bench-drift-card__title">Changes Detected Since Run #${prevNum}</h4>
+              <p class="bench-drift-card__lead">
+                Did something change on the guitar, or was there a slip during the test?
+              </p>
             </div>
 
             <div class="bench-drift-list">${itemsHtml}</div>
@@ -1456,48 +1674,27 @@
 
             <div class="bench-drift-actions">
               <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="discuss-drift-chat">
-                Discuss With AmpTailor in Chat &rarr;
+                Ask AmpTailor
               </button>
               ${
                 flagged.length > 0
                   ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="retest-flagged" data-run-id="${esc(runMeta.runId)}">
-                      Re-Test Only Flagged Step${flagged.length > 1 ? 's' : ''} (${flagged.length})
+                      Re-Test Step (${flagged.length})
                     </button>`
                   : ''
               }
               <button type="button" class="pill-action-btn" data-bench-act="toggle-confirm-box">
-                Confirm Guitar Change…
-              </button>
-              <button type="button" class="pill-action-btn" data-bench-act="discard-run" data-run-id="${esc(runMeta.runId)}">
-                Measurement Slip — Discard Run
+                Guitar Changed
               </button>
             </div>
           </div>
         `;
       }
 
-      if (!driftReport.hasMeaningfulDrift && prevNum) {
+      if (runMeta.resolution === 'change_confirmed' && runMeta.changeNote) {
         return `
-          <div class="bench-variance-bar">
-            <span>&#10003; <strong>Variance Confirmed vs. Run #${prevNum}:</strong> All 13 metrics fall within physical repeatability budgets.</span>
-            <button type="button" class="pill-action-btn" data-bench-act="switch-tab" data-tab="variance">
-              View CV% Table &rarr;
-            </button>
-          </div>
-        `;
-      }
-
-      if (runMeta.resolution === 'change_confirmed') {
-        return `
-          <div class="bench-epoch-bar">
-            <span>&#9733; <strong>Confirmed Baseline (Epoch #${runMeta.epoch || 1}):</strong> ${esc(runMeta.changeNote || 'Hardware / setup update')}</span>
-            ${
-              runMeta.hasPresetImpactDrift
-                ? `<button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="send-to-chat">
-                    Re-Tailor Tone Around New Baseline &rarr;
-                  </button>`
-                : ''
-            }
+          <div class="bench-note-bar">
+            <span><strong>Guitar update:</strong> ${esc(runMeta.changeNote)}</span>
           </div>
         `;
       }
@@ -1505,11 +1702,29 @@
       return '';
     }
 
-    function renderScorecardTabHtml() {
-      if (st.showAddGuitarForm || !st.activeGuitar) {
-        return `<div class="bench-scroll">${renderAddGuitarFormCard()}</div>`;
-      }
+    function renderZeroRunsBodyHtml() {
+      const stepCnt = st.steps.length || 11;
+      return `
+        <div class="bench-scroll">
+          <div class="bench-panel" style="padding:18px;gap:14px;">
+            ${renderCompactAudioStripHtml()}
+            <div style="font-size:13px;line-height:1.54;color:var(--cream-muted-dark);">
+              Guided ~2-minute check (${stepCnt} steps) measuring neck sustain, dead spots, controls, pickup resonance, string gauge, nut return, and intonation.
+            </div>
+            <button
+              type="button"
+              class="brass-cta-btn"
+              data-bench-act="begin-run"
+              ${st.loading || !st.devices.length ? 'disabled' : ''}
+            >
+              <span>${st.loading ? 'Preparing…' : 'Run Bench Check (~2 min)'}</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
 
+    function renderScorecardTabHtml() {
       const isHistorical =
         Boolean(st.viewingHistoricalRunId) &&
         st.viewingHistoricalRunId !== (st.latestRun?.runId || '');
@@ -1518,34 +1733,7 @@
       const driftRep = isHistorical ? st.viewingDriftReport : st.latestDriftReport;
 
       if (!sc) {
-        const ctrlText =
-          st.activeGuitar.controlStyle === 'standard'
-            ? 'Standard (Neck / Bridge)'
-            : 'Les Paul (Rhythm / Treble • 4 Knobs)';
-        return `
-          <div class="bench-scroll">
-            ${renderAudioQuickBar()}
-            <div class="bench-panel" style="padding:20px 18px;text-align:center;align-items:center;">
-              <span class="bench-stamp-badge">Ready for Baseline Run #1</span>
-              <h3 style="margin:6px 0 4px;font-family:var(--font-display);font-size:20px;color:var(--paper-sheet);">
-                ${esc(st.activeGuitar.name)}
-              </h3>
-              <p style="margin:0 0 12px;font-size:12.5px;line-height:1.54;color:var(--cream-muted-dark);max-width:460px;">
-                ${Number(st.activeGuitar.scaleLengthInches || 24.75).toFixed(2)}&Prime; Scale &bull; ${ctrlText}.
-                Run the consolidated 11-step event-driven <code>1 M&Omega;</code> Bench Check (~2 min) to lock this guitar's 13-metric electrical &amp; acoustic baseline.
-              </p>
-              <button
-                type="button"
-                class="brass-cta-btn"
-                style="max-width:390px;"
-                data-bench-act="begin-run"
-                ${st.loading || !st.devices.length ? 'disabled' : ''}
-              >
-                <span>${st.loading ? 'Preparing Bench Engine…' : 'Start Run #1 Bench Check (11 Steps • ~2 min) \u2192'}</span>
-              </button>
-            </div>
-          </div>
-        `;
+        return renderZeroRunsBodyHtml();
       }
 
       const groups = [
@@ -1561,12 +1749,12 @@
           const cards = items
             .map((m) => {
               const statusKey = String(m.status || 'Inconclusive').toLowerCase();
-              const badgeCls =
-                statusKey === 'healthy'
-                  ? 'bench-badge--healthy'
-                  : statusKey === 'attention'
-                    ? 'bench-badge--attention'
-                    : 'bench-badge--inconclusive';
+              const statusBadgeHtml =
+                statusKey === 'attention'
+                  ? `<span class="bench-badge bench-badge--attention">Attention</span>`
+                  : statusKey === 'inconclusive'
+                    ? `<span class="bench-badge bench-badge--inconclusive">Inconclusive</span>`
+                    : '';
               const pinCls =
                 statusKey === 'healthy'
                   ? 'bench-range-pin--healthy'
@@ -1579,7 +1767,7 @@
                 Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct || 90) - sweetLeft)
               );
               const pinPos = Math.max(3, Math.min(97, Number(m.barPercent || 50)));
-              const isOpen = Boolean(st.expandAll || st.expandedMetrics[m.number]);
+              const isOpen = Boolean(st.expandedMetrics[m.number]);
 
               return `
                 <div class="bench-metric-card" data-bench-act="toggle-metric" data-metric-num="${m.number}">
@@ -1587,7 +1775,7 @@
                     <span class="bench-metric-card__name">
                       <span class="bench-metric-card__num">${m.number}.</span>${esc(m.title)}
                     </span>
-                    <span class="bench-badge ${badgeCls}">${esc(m.status)}</span>
+                    ${statusBadgeHtml}
                   </div>
                   <div class="bench-metric-card__val">${esc(m.measuredValue)}</div>
                   <div class="bench-range-wrap">
@@ -1597,7 +1785,6 @@
                     </div>
                     <div class="bench-range-caption">
                       <span>${esc(m.typicalRangeLabel)}</span>
-                      <span class="bench-range-toggle">${isOpen ? 'Hide \u25B4' : 'Details \u25BE'}</span>
                     </div>
                   </div>
                   ${isOpen ? `<p class="bench-metric-explain">${esc(m.explanation)}</p>` : ''}
@@ -1616,57 +1803,30 @@
         .join('');
 
       const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 13;
-      const historicalBanner = isHistorical
+      const topNoticeHtml = isHistorical
         ? `
-          <div class="bench-epoch-bar">
-            <span>Inspecting Historical <strong>Run #${runMeta?.runNumber || '?'}</strong> (${esc(runMeta?.status === 'discarded' ? 'Discarded' : fmtShortDate(runMeta?.createdAt))})</span>
+          <div class="bench-note-bar">
+            <span>Viewing <strong>Run #${runMeta?.runNumber || '?'}</strong> (${esc(runMeta?.status === 'discarded' ? 'Discarded' : fmtShortDate(runMeta?.createdAt))})</span>
             <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="back-to-latest">
-              &larr; Return to Latest Baseline (Run #${st.latestRun?.runNumber || 1})
+              &larr; Back to Run #${st.latestRun?.runNumber || 1}
             </button>
           </div>
         `
-        : renderDriftBannerHtml(runMeta, driftRep);
+        : renderChangesBannerHtml(runMeta, driftRep);
+
+      const healthSummary = `${sc.healthyCount ?? 0} of ${totalCount} healthy${
+        (sc.attentionCount ?? 0) > 0 ? ` • ${sc.attentionCount} need attention` : ''
+      }`;
 
       return `
         <div class="bench-scroll">
-          ${historicalBanner}
+          ${topNoticeHtml}
 
-          <div class="bench-score-hero">
-            <div class="bench-score-hero__top">
-              <div>
-                <h3 class="bench-score-hero__title">
-                  Run #${runMeta?.runNumber || 1} &mdash; ${esc(st.activeGuitar.name)}
-                </h3>
-                <div class="bench-score-hero__specs">
-                  ${Number(sc.scaleLengthInches || 24.75).toFixed(2)}&Prime; Scale &bull; ${esc(sc.detectedTuning || 'Standard')} &bull; ${esc(sc.detectedStringSet || 'Measured Set')}
-                  ${runMeta?.createdAt ? ` &bull; ${esc(fmtShortDate(runMeta.createdAt))}` : ''}
-                </div>
-              </div>
-              <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="send-to-chat">
-                Send Scorecard to Chat &rarr;
-              </button>
-            </div>
-
-            <div class="bench-controls-row" style="padding-top:0;">
-              <div class="bench-summary-pills">
-                <span class="bench-badge bench-badge--healthy">${sc.healthyCount ?? 0}/${totalCount} Healthy</span>
-                ${
-                  (sc.attentionCount ?? 0) > 0
-                    ? `<span class="bench-badge bench-badge--attention">${sc.attentionCount} Attention</span>`
-                    : ''
-                }
-                ${
-                  (sc.inconclusiveCount ?? 0) > 0
-                    ? `<span class="bench-badge bench-badge--inconclusive">${sc.inconclusiveCount} Inconclusive</span>`
-                    : ''
-                }
-              </div>
-              <div class="bench-controls-group">
-                <button type="button" class="pill-action-btn" data-bench-act="toggle-expand-all">
-                  ${st.expandAll ? 'Compact Notes' : 'Expand All Notes'}
-                </button>
-              </div>
-            </div>
+          <div class="bench-score-subbar">
+            <span><strong>${esc(healthSummary)}</strong> &bull; Used automatically by AmpTailor for tones &amp; presets</span>
+            <button type="button" class="pill-action-btn" data-bench-act="send-to-chat">
+              Send to Chat
+            </button>
           </div>
 
           ${groupsHtml}
@@ -1674,32 +1834,22 @@
       `;
     }
 
-    function renderVarianceTabHtml() {
-      if (!st.activeGuitar) {
-        return `<div class="bench-scroll">${renderAddGuitarFormCard()}</div>`;
-      }
-
-      const vm = st.varianceMatrix || { baselineEpoch: 1, runCount: 0, columns: [], rows: [] };
+    function renderHistoryTabHtml() {
+      const vm = st.varianceMatrix || { runCount: 0, columns: [], rows: [] };
       const cols = Array.isArray(vm.columns) ? vm.columns : [];
       const rows = Array.isArray(vm.rows) ? vm.rows : [];
-      const allRuns = [...(st.activeGuitar.runs || [])].sort(
+      const allRuns = [...(st.activeGuitar?.runs || [])].sort(
         (a, b) => (b.runNumber || 0) - (a.runNumber || 0)
       );
 
       let matrixHtml = '';
-      if (cols.length >= 1 && rows.length > 0) {
+      if (cols.length >= 2 && rows.length > 0) {
         const colHeaders = cols.map((c) => `<th>Run #${c.runNumber}</th>`).join('');
         const bodyRows = rows
           .map((r) => {
             const valCells = r.values
               .map((v) => `<td class="bench-var-mono">${esc(v.formatted)}</td>`)
               .join('');
-            const stBadge =
-              cols.length < 2
-                ? `<span class="bench-badge bench-badge--inconclusive">Baseline</span>`
-                : r.status === 'shifted'
-                  ? `<span class="bench-badge bench-badge--attention">Shifted</span>`
-                  : `<span class="bench-badge bench-badge--healthy">Stable</span>`;
             return `
               <tr>
                 <td class="bench-var-metric">${esc(r.label)}</td>
@@ -1707,7 +1857,6 @@
                 <td class="bench-var-mono">${esc(r.formattedMean)}</td>
                 <td class="bench-var-mono">${esc(r.formattedAbsDelta)}</td>
                 <td class="bench-var-mono">${esc(r.formattedCv)}</td>
-                <td>${stBadge}</td>
               </tr>
             `;
           })
@@ -1715,19 +1864,9 @@
 
         matrixHtml = `
           <div class="bench-panel">
-            <div class="bench-controls-row" style="padding-top:0;">
-              <div>
-                <div class="bench-label">
-                  <span>Multi-Run Repeatability &amp; Variance Matrix (Epoch #${vm.baselineEpoch})</span>
-                </div>
-                <div style="font-size:12px;color:var(--cream-muted-dark);margin-top:2px;">
-                  ${
-                    cols.length >= 2
-                      ? `Comparing ${cols.length} active runs in Epoch #${vm.baselineEpoch} (Mean, latest |Δ|, and sample CV%).`
-                      : `1 active run in Epoch #${vm.baselineEpoch}. Run a second pass on the untouched guitar to populate |Δ| and CV% repeatability.`
-                  }
-                </div>
-              </div>
+            <div class="bench-label">
+              <span>Repeatability Across Runs</span>
+              <span>${cols.length} runs</span>
             </div>
             <div class="bench-table-wrap">
               <table class="bench-var-table">
@@ -1736,9 +1875,8 @@
                     <th>Metric</th>
                     ${colHeaders}
                     <th>Mean</th>
-                    <th>|&Delta;|</th>
+                    <th>Diff</th>
                     <th>CV%</th>
-                    <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1748,161 +1886,61 @@
             </div>
           </div>
         `;
-      } else {
-        matrixHtml = `
-          <div class="bench-panel">
-            <div style="font-size:12.5px;color:var(--cream-muted-dark);">
-              No active Bench Check runs recorded yet for <strong>${esc(st.activeGuitar.name)}</strong>. Complete Run #1 and Run #2 to audit run-to-run repeatability (Mean, |&Delta;|, and CV%).
-            </div>
-          </div>
-        `;
       }
 
-      const runsListHtml = allRuns.length
-        ? allRuns
-            .map((r) => {
-              const isLatest = r.runId === st.latestRun?.runId && r.status === 'active';
-              const isDisc = r.status === 'discarded';
-              let badgeHtml = '';
-              if (isDisc) {
-                badgeHtml = `<span class="bench-badge bench-badge--inconclusive">Discarded</span>`;
-              } else if (r.resolution === 'needs_review' && r.hasMeaningfulDrift) {
-                badgeHtml = `<span class="bench-badge bench-badge--attention">Drift Review</span>`;
-              } else if (r.resolution === 'change_confirmed') {
-                badgeHtml = `<span class="bench-badge bench-badge--healthy">Epoch #${r.epoch} Baseline</span>`;
-              } else if (r.resolution === 'variance_confirmed') {
-                badgeHtml = `<span class="bench-badge bench-badge--healthy">Variance Confirmed</span>`;
-              } else {
-                badgeHtml = `<span class="bench-badge bench-badge--healthy">Baseline</span>`;
-              }
+      const runsListHtml = allRuns
+        .map((r) => {
+          const isLatest = r.runId === st.latestRun?.runId && r.status === 'active';
+          const isDisc = r.status === 'discarded';
+          const statusTxt = isDisc
+            ? 'Discarded'
+            : isLatest
+              ? 'Latest'
+              : 'Saved';
 
-              return `
-                <div class="bench-run-row ${isLatest ? 'bench-run-row--latest' : ''} ${isDisc ? 'bench-run-row--discarded' : ''}">
-                  <div>
-                    <div class="bench-run-row__title">
-                      <span>Run #${r.runNumber}</span>
-                      ${isLatest ? `<span class="bench-stamp-badge">Active Latest</span>` : ''}
-                      ${badgeHtml}
-                    </div>
-                    <div class="bench-run-row__meta">
-                      ${esc(fmtShortDate(r.createdAt))} &bull; Epoch #${r.epoch || 1} &bull; ${r.healthyCount ?? 0}/13 Healthy
-                      ${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}
-                      ${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
-                    </div>
-                    ${r.changeNote ? `<div class="bench-run-row__note">&ldquo;${esc(r.changeNote)}&rdquo;</div>` : ''}
-                  </div>
-                  <div class="bench-controls-group">
-                    <button type="button" class="pill-action-btn" data-bench-act="view-run" data-run-id="${esc(r.runId)}">
-                      View Scorecard
-                    </button>
-                    ${
-                      !isDisc && Array.isArray(r.flaggedStepIds) && r.flaggedStepIds.length > 0
-                        ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="retest-flagged" data-run-id="${esc(r.runId)}">
-                            Re-Test (${r.flaggedStepIds.length})
-                          </button>`
-                        : ''
-                    }
-                    ${
-                      isDisc
-                        ? `<button type="button" class="pill-action-btn" data-bench-act="restore-run" data-run-id="${esc(r.runId)}">
-                            Restore
-                          </button>`
-                        : `<button type="button" class="pill-action-btn" data-bench-act="discard-run" data-run-id="${esc(r.runId)}">
-                            Discard
-                          </button>`
-                    }
-                  </div>
+          return `
+            <div class="bench-run-row ${isLatest ? 'bench-run-row--latest' : ''} ${isDisc ? 'bench-run-row--discarded' : ''}">
+              <div>
+                <div class="bench-run-row__title">
+                  <span>Run #${r.runNumber}</span>
+                  <span style="font-family:var(--font-stamp);font-size:11px;font-weight:400;color:var(--cream-muted-dark);">
+                    &bull; ${esc(fmtShortDate(r.createdAt))} &bull; ${statusTxt}
+                  </span>
                 </div>
-              `;
-            })
-            .join('')
-        : `<div style="font-size:12px;color:var(--cream-faint-dark);">No runs recorded yet.</div>`;
+                <div class="bench-run-row__meta">
+                  ${r.healthyCount ?? 0} of 13 healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
+                </div>
+                ${r.changeNote ? `<div class="bench-run-row__note">${esc(r.changeNote)}</div>` : ''}
+              </div>
+              <div class="bench-controls-group">
+                <button type="button" class="pill-action-btn" data-bench-act="view-run" data-run-id="${esc(r.runId)}">
+                  View
+                </button>
+                ${
+                  isDisc
+                    ? `<button type="button" class="pill-action-btn" data-bench-act="restore-run" data-run-id="${esc(r.runId)}">
+                        Restore
+                      </button>`
+                    : `<button type="button" class="pill-action-btn" data-bench-act="discard-run" data-run-id="${esc(r.runId)}">
+                        Discard
+                      </button>`
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('');
 
       return `
         <div class="bench-scroll">
           ${matrixHtml}
           <div class="bench-panel">
             <div class="bench-label">
-              <span>Run Timeline &amp; Service Log</span>
-              <span>${allRuns.length} total</span>
+              <span>Runs</span>
+              <span>${allRuns.length}</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
               ${runsListHtml}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    function renderSetupTabHtml() {
-      if (!st.activeGuitar) {
-        return `<div class="bench-scroll">${renderAddGuitarFormCard()}</div>`;
-      }
-      const d = st.editDraft;
-      return `
-        <div class="bench-scroll">
-          ${renderAudioQuickBar()}
-
-          <div class="bench-panel">
-            <div class="bench-controls-row" style="padding-top:0;">
-              <span class="bench-label">Active Guitar Profile (memory/guitars/)</span>
-              <button type="button" class="pill-action-btn" data-bench-act="open-add-guitar">
-                + Add Another Guitar…
-              </button>
-            </div>
-
-            <div class="bench-field">
-              <label class="bench-label" for="bench-edit-name"><span>Guitar Name</span></label>
-              <input id="bench-edit-name" type="text" class="bench-input" maxlength="80" value="${esc(d.name)}" autocomplete="off" />
-            </div>
-
-            <div class="bench-field">
-              <span class="bench-label">Control Layout</span>
-              <div class="bench-seg">
-                <button type="button" class="bench-seg-btn ${d.controlStyle === 'les_paul' ? 'active' : ''}" data-bench-act="edit-set-controls" data-val="les_paul">
-                  Les Paul (Rhythm / Treble &bull; 4 Knobs)
-                </button>
-                <button type="button" class="bench-seg-btn ${d.controlStyle === 'standard' ? 'active' : ''}" data-bench-act="edit-set-controls" data-val="standard">
-                  Standard (Neck / Bridge)
-                </button>
-              </div>
-            </div>
-
-            <div class="bench-field-grid">
-              <div class="bench-field">
-                <span class="bench-label">Scale Length</span>
-                <div class="bench-seg">
-                  <button type="button" class="bench-seg-btn ${d.scaleMode === '24.75' ? 'active' : ''}" data-bench-act="edit-set-scale" data-val="24.75">24.75&Prime;</button>
-                  <button type="button" class="bench-seg-btn ${d.scaleMode === '25.5' ? 'active' : ''}" data-bench-act="edit-set-scale" data-val="25.5">25.5&Prime;</button>
-                  <button type="button" class="bench-seg-btn ${d.scaleMode === 'custom' ? 'active' : ''}" data-bench-act="edit-set-scale" data-val="custom">Custom</button>
-                </div>
-                ${
-                  d.scaleMode === 'custom'
-                    ? `<input id="bench-edit-custom-scale" type="number" step="0.05" min="20" max="30" class="bench-input" value="${esc(d.customScaleInches)}" style="margin-top:5px;" />`
-                    : ''
-                }
-              </div>
-
-              <div class="bench-field">
-                <span class="bench-label">String Gauge</span>
-                <div class="bench-seg">
-                  <button type="button" class="bench-seg-btn ${d.knownStringSet === 'auto' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="auto">Auto</button>
-                  <button type="button" class="bench-seg-btn ${d.knownStringSet === '009' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="009">.009</button>
-                  <button type="button" class="bench-seg-btn ${d.knownStringSet === '010' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="010">.010</button>
-                  <button type="button" class="bench-seg-btn ${d.knownStringSet === '011' ? 'active' : ''}" data-bench-act="edit-set-gauge" data-val="011">.011</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="bench-field">
-              <label class="bench-label" for="bench-edit-notes"><span>Guitar Notes</span></label>
-              <input id="bench-edit-notes" type="text" class="bench-input" maxlength="240" value="${esc(d.notes)}" placeholder="Pickups, wiring, setup notes…" autocomplete="off" />
-            </div>
-
-            <div class="bench-controls-row">
-              <button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="save-guitar-profile" ${st.loading ? 'disabled' : ''}>
-                Save Guitar Profile &amp; Audio Routing
-              </button>
             </div>
           </div>
         </div>
@@ -1917,9 +1955,8 @@
         ((st.stepIdx + (st.execPhase === 'passed' ? 1 : 0.25)) / total) *
         100
       ).toFixed(1);
-      const cStyle = activeControlStyle();
-      const badge = cStyle === 'standard' ? spec.standardBadge : spec.lesPaulBadge;
-      const prompt = cStyle === 'standard' ? spec.standardPrompt : spec.lesPaulPrompt;
+      const badge = spec.badge || spec.standardBadge || spec.lesPaulBadge || '';
+      const prompt = spec.prompt || spec.standardPrompt || spec.lesPaulPrompt || '';
       const isRetryPill = st.attempt > 1;
 
       const s1CueHtml =
@@ -1929,7 +1966,7 @@
               ${
                 st.liveSubPhase === 'touch_strings'
                   ? 'NOW REST PALM FLAT ON ALL 6 STRINGS'
-                  : 'KEEP BOTH HANDS COMPLETELY OFF THE GUITAR (0 – 3.5s)'
+                  : 'KEEP BOTH HANDS OFF THE GUITAR (0 – 3.5s)'
               }
             </div>
           `
@@ -1940,8 +1977,8 @@
         ? `
           <div class="bench-slots-wrap">
             <div class="bench-slots-caption">
-              <span>${spec.triggerMode === 'event_notes' ? 'Live Note Check-Off (auto-advances when all boxes turn green)' : 'Step Sequence'}</span>
-              <span id="bench-slots-count">${st.liveCheckedSlots.length}/${spec.slotLabels.length} checked</span>
+              <span>${spec.triggerMode === 'event_notes' ? 'Notes check off automatically as each rings out' : 'Sequence'}</span>
+              <span id="bench-slots-count">${st.liveCheckedSlots.length} of ${spec.slotLabels.length}</span>
             </div>
             <div id="bench-slots-grid" class="bench-slots-grid">
               ${renderSlotsPillsInnerHtml(spec)}
@@ -1954,11 +1991,7 @@
       if (st.execPhase === 'passed' && st.lastResult) {
         bannerHtml = `
           <div class="bench-banner bench-banner--pass">
-            <div class="bench-banner__hdr">
-              <span>&#10003; Step Validated</span>
-              <span>Quality ${Number(st.lastResult.qualityScore || 0).toFixed(0)}</span>
-            </div>
-            <div>${esc(st.lastResult.summaryText || 'Clean take captured.')}</div>
+            <div>&#10003; ${esc(st.lastResult.summaryText || 'Captured.')}</div>
           </div>
         `;
       } else if (
@@ -1966,29 +1999,22 @@
         st.lastResult &&
         !st.lastResult.valid
       ) {
-        const hdrLeft =
-          st.execPhase === 'retry_wait'
-            ? `Adjust &amp; Retry &bull; Best-of-3 Active`
-            : `3 Attempts Logged &bull; Advancing`;
         const hdrRight =
           st.execPhase === 'retry_wait'
             ? `<span id="bench-retry-cd">Try ${st.attempt + 1} in ${st.retryCountdownSec}s</span>`
-            : `Try 3/3`;
+            : `Try 3 of 3`;
         bannerHtml = `
           <div class="bench-banner bench-banner--retry">
             <div class="bench-banner__hdr">
-              <span>&#9888; ${hdrLeft}</span>
+              <span>Try Again</span>
               ${hdrRight}
             </div>
-            <div>${esc(st.lastResult.retryPrompt || st.lastResult.summaryText || 'Please retry this step.')}</div>
+            <div>${esc(st.lastResult.retryPrompt || st.lastResult.summaryText || 'Let us retry this step.')}</div>
           </div>
         `;
       } else if (st.execPhase === 'error' && st.errorText) {
         bannerHtml = `
           <div class="bench-banner bench-banner--retry">
-            <div class="bench-banner__hdr">
-              <span>Capture Issue</span>
-            </div>
             <div>${esc(st.errorText)}</div>
           </div>
         `;
@@ -2007,22 +2033,22 @@
         (spec.triggerMode === 'event_notes' || spec.triggerMode === 'onset');
 
       const stepHeading = st.isPartialRetest
-        ? `Targeted Re-Test (${st.stepIdx + 1} of ${total} • Bench Step #${spec.order})`
-        : `Step ${spec.order} of ${total}`;
+        ? `Re-Test ${st.stepIdx + 1} of ${total}`
+        : `Step ${st.stepIdx + 1} of ${total}`;
 
       return `
         <div class="bench-prog-hdr">
           <div class="bench-prog-top">
-            <span class="bench-step-counter">${esc(stepHeading)} &mdash; ${esc(st.activeGuitar?.name || '')}</span>
+            <span class="bench-step-counter">${esc(stepHeading)}</span>
             <div class="bench-controls-group">
               <span class="bench-attempt-pill ${isRetryPill ? 'bench-attempt-pill--retry' : ''}">
-                Attempt ${st.attempt} of 3
+                Try ${st.attempt} of 3
               </span>
-              <button type="button" class="pill-action-btn" data-bench-act="toggle-voice-live">
-                Voice: ${st.voiceTalkback ? 'On' : 'Off'}
+              <button type="button" class="pill-action-btn" data-bench-act="toggle-voice-live" title="Toggle spoken voice guide">
+                ${st.voiceTalkback ? '\uD83D\uDD0A Voice: On' : '\uD83D\uDD07 Voice: Off'}
               </button>
               <button type="button" class="pill-action-btn" data-bench-act="abort-run">
-                Cancel Run
+                Exit
               </button>
             </div>
           </div>
@@ -2046,9 +2072,6 @@
                   <span class="filament-dot ${st.execPhase === 'capturing' || st.execPhase === 'countdown' ? 'filament-dot--pulse' : 'filament-dot--pinned'}"></span>
                   <span id="bench-phase-lbl">${esc(buildPhaseStatusLabel(spec))}</span>
                 </span>
-                <span id="bench-db-lbl" class="bench-db-readout">
-                  ${st.liveRmsDb <= -115 ? 'Floor < -115 dBFS' : `${st.liveRmsDb.toFixed(1)} dBFS`}
-                </span>
               </div>
               <div class="bench-vu-track">
                 <div id="bench-vu-fill" class="bench-vu-fill" style="width:${dbToMeterPct(st.liveRmsDb).toFixed(1)}%;"></div>
@@ -2062,17 +2085,11 @@
 
             <div class="bench-controls-row">
               <div class="bench-controls-group">
-                <button type="button" class="pill-action-btn" data-bench-act="prev-step" ${st.stepIdx === 0 || st.scoring ? 'disabled' : ''}>
-                  &larr; Prev
-                </button>
                 <button type="button" class="pill-action-btn ${st.paused ? 'pill-action-btn--gold' : ''}" data-bench-act="pause-resume" ${st.scoring ? 'disabled' : ''}>
                   ${st.paused ? 'Resume' : 'Pause'}
                 </button>
                 <button type="button" class="pill-action-btn" data-bench-act="redo-step" ${st.scoring ? 'disabled' : ''}>
-                  Re-do Step
-                </button>
-                <button type="button" class="pill-action-btn" data-bench-act="skip-step" ${st.scoring ? 'disabled' : ''}>
-                  Skip &rarr;
+                  Retry Step
                 </button>
               </div>
               <div class="bench-controls-group">
@@ -2083,15 +2100,8 @@
                   data-bench-act="finish-step"
                   ${st.finishingEarly ? 'disabled' : ''}
                 >
-                  ${st.finishingEarly ? 'Checking…' : 'Done / Check Step \u2713'}
+                  ${st.finishingEarly ? 'Checking…' : 'Done \u2713'}
                 </button>
-                ${
-                  st.completedStepsCount > 0 || st.isPartialRetest
-                    ? `<button type="button" class="pill-action-btn pill-action-btn--accent" data-bench-act="score-now" ${st.scoring ? 'disabled' : ''}>
-                        ${st.scoring ? 'Scoring…' : st.isPartialRetest ? 'Re-Score Run' : 'Score Now'}
-                      </button>`
-                    : ''
-                }
               </div>
             </div>
           </div>
@@ -2099,61 +2109,58 @@
       `;
     }
 
-    function renderWorkbenchHeaderHtml() {
+    function renderGuitarHeaderHtml() {
       const g = st.activeGuitar;
-      const activeRunsCnt = (g?.runs || []).filter((r) => r.status === 'active').length;
-      const totalRunsCnt = (g?.runs || []).length;
-      const cText = g
-        ? g.controlStyle === 'standard'
-          ? 'Standard (Neck / Bridge)'
-          : 'Les Paul 4-Knob'
-        : '1 MΩ Guitar Locker';
-      const subText = g
-        ? `${Number(g.scaleLengthInches || 24.75).toFixed(2)}" Scale • ${cText} • ${
-            st.latestRun
-              ? `Latest Baseline: Run #${st.latestRun.runNumber} (Epoch #${g.baselineEpoch || 1})`
-              : 'No runs recorded yet'
-          }`
-        : 'Register your electric guitar to track 1 MΩ Bench Check baselines';
+      if (!g) return '';
+      const totalRunsCnt = (g.runs || []).length;
+      const activeRunsCnt = (g.runs || []).filter((r) => r.status === 'active').length;
+      const hasRuns = totalRunsCnt > 0;
+
+      const subText =
+        st.latestScorecard && st.latestRun
+          ? `${Number(g.scaleLengthInches || 25.5).toFixed(2)}" • ${st.latestScorecard.detectedTuning || 'Standard'} • ${st.latestScorecard.detectedStringSet || ''} • Run #${st.latestRun.runNumber}`
+          : formatSpecsLine(g);
 
       return `
         <div class="bench-wb-header">
           <div class="bench-wb-header__top">
             <div>
-              <div class="bench-wb-title-row">
-                <span class="bench-stamp-badge">1 M&Omega; Workbench</span>
-                <h2 class="bench-wb-title">${esc(g ? g.name : 'Guitar Workbench')}</h2>
-              </div>
+              <h2 class="bench-wb-title">${esc(g.name)}</h2>
               <div class="bench-wb-sub">${esc(subText)}</div>
             </div>
             <div class="bench-controls-group">
               ${
-                g
-                  ? `<button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="begin-run" ${st.loading || !st.devices.length ? 'disabled' : ''}>
-                      + New Bench Check Run
+                st.latestScorecard
+                  ? `<button type="button" class="pill-action-btn pill-action-btn--gold" data-bench-act="begin-run" ${st.loading ? 'disabled' : ''}>
+                      New Run
                     </button>`
                   : ''
               }
+              <button
+                type="button"
+                class="pill-action-btn ${st.settingsOpen ? 'pill-action-btn--accent' : ''}"
+                data-bench-act="toggle-settings"
+                title="Audio Input &amp; Guitar Settings"
+              >
+                &#9881;
+              </button>
             </div>
           </div>
 
-          <div class="bench-wb-tabs" role="tablist">
-            <button type="button" class="bench-wb-tab ${st.tab === 'scorecard' ? 'active' : ''}" data-bench-act="switch-tab" data-tab="scorecard">
-              <span>Latest Scorecard</span>
-              ${
-                st.latestRun?.hasMeaningfulDrift && st.latestRun?.resolution === 'needs_review'
-                  ? `<span class="bench-wb-tab__count">Review</span>`
-                  : ''
-              }
-            </button>
-            <button type="button" class="bench-wb-tab ${st.tab === 'variance' ? 'active' : ''}" data-bench-act="switch-tab" data-tab="variance">
-              <span>Runs &amp; Variance</span>
-              <span class="bench-wb-tab__count">${activeRunsCnt}${totalRunsCnt > activeRunsCnt ? `/${totalRunsCnt}` : ''}</span>
-            </button>
-            <button type="button" class="bench-wb-tab ${st.tab === 'setup' ? 'active' : ''}" data-bench-act="switch-tab" data-tab="setup">
-              <span>Guitar &amp; Audio Setup</span>
-            </button>
-          </div>
+          ${
+            hasRuns
+              ? `
+                <div class="bench-wb-tabs" role="tablist">
+                  <button type="button" class="bench-wb-tab ${st.tab === 'scorecard' ? 'active' : ''}" data-bench-act="switch-tab" data-tab="scorecard">
+                    <span>Scorecard</span>
+                  </button>
+                  <button type="button" class="bench-wb-tab ${st.tab === 'history' ? 'active' : ''}" data-bench-act="switch-tab" data-tab="history">
+                    <span>History (${activeRunsCnt})</span>
+                  </button>
+                </div>
+              `
+              : ''
+          }
         </div>
       `;
     }
@@ -2167,24 +2174,25 @@
         return;
       }
 
-      let tabBody = '';
-      if (st.tab === 'variance') tabBody = renderVarianceTabHtml();
-      else if (st.tab === 'setup') tabBody = renderSetupTabHtml();
-      else tabBody = renderScorecardTabHtml();
+      if (st.showAddGuitarForm || !st.activeGuitar) {
+        rootEl.innerHTML = renderAddGuitarView();
+        return;
+      }
+
+      const hasAnyRuns = (st.activeGuitar.runs || []).length > 0;
+      const bodyHtml =
+        hasAnyRuns && st.tab === 'history' ? renderHistoryTabHtml() : renderScorecardTabHtml();
 
       rootEl.innerHTML = `
-        ${renderWorkbenchHeaderHtml()}
-        ${tabBody}
+        ${renderGuitarHeaderHtml()}
+        ${renderSettingsDrawerHtml()}
+        ${bodyHtml}
       `;
     }
 
     // -----------------------------------------------------------------------
     // Event Listeners
     // -----------------------------------------------------------------------
-
-    if (launchBtnEl) {
-      launchBtnEl.addEventListener('click', () => openBench({ tab: 'scorecard' }));
-    }
 
     rootEl.addEventListener('change', (e) => {
       if (e.target.id === 'bench-dev-sel') {
@@ -2214,13 +2222,30 @@
 
     rootEl.addEventListener('input', (e) => {
       const id = e.target.id;
-      if (id === 'bench-add-name') st.addDraft.name = e.target.value;
-      else if (id === 'bench-add-custom-scale') st.addDraft.customScaleInches = e.target.value;
-      else if (id === 'bench-add-notes') st.addDraft.notes = e.target.value;
-      else if (id === 'bench-edit-name') st.editDraft.name = e.target.value;
-      else if (id === 'bench-edit-custom-scale') st.editDraft.customScaleInches = e.target.value;
-      else if (id === 'bench-edit-notes') st.editDraft.notes = e.target.value;
-      else if (id === 'bench-confirm-note') st.confirmChangeNote = e.target.value;
+      if (id === 'bench-add-name') {
+        applyAutoLookupToAddDraft(e.target.value);
+        updateAddGuitarPreviewInPlace();
+      } else if (id === 'bench-add-custom-scale') {
+        st.addDraft.userCustomized = true;
+        st.addDraft.customScaleInches = e.target.value;
+        const barEl = rootEl.querySelector('#bench-add-spec-bar');
+        if (barEl) barEl.innerHTML = buildAddSpecBarInnerHtml();
+      } else if (id === 'bench-edit-name') {
+        st.editDraft.name = e.target.value;
+      } else if (id === 'bench-edit-custom-scale') {
+        st.editDraft.customScaleInches = e.target.value;
+      } else if (id === 'bench-edit-notes') {
+        st.editDraft.notes = e.target.value;
+      } else if (id === 'bench-confirm-note') {
+        st.confirmChangeNote = e.target.value;
+      }
+    });
+
+    rootEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.id === 'bench-add-name') {
+        e.preventDefault();
+        handleCreateNewGuitar();
+      }
     });
 
     rootEl.addEventListener('click', async (e) => {
@@ -2228,46 +2253,64 @@
       if (!target) return;
       const act = target.getAttribute('data-bench-act');
 
-      if (act === 'close-bench') {
-        await closeBenchToOverview();
-      } else if (act === 'switch-tab') {
+      if (act === 'switch-tab') {
         st.tab = target.getAttribute('data-tab') || 'scorecard';
-        st.showAddGuitarForm = false;
         render();
+      } else if (act === 'toggle-settings') {
+        st.settingsOpen = !st.settingsOpen;
+        if (st.settingsOpen) {
+          syncEditDraftFromGuitar(st.activeGuitar);
+          bootstrapBench({ silent: true });
+        } else {
+          render();
+        }
       } else if (act === 'open-add-guitar') {
+        st.settingsOpen = false;
         st.showAddGuitarForm = true;
-        st.tab = 'scorecard';
         render();
+        const inp = rootEl.querySelector('#bench-add-name');
+        if (inp) inp.focus();
       } else if (act === 'cancel-add-guitar') {
         st.showAddGuitarForm = false;
         render();
-      } else if (act === 'add-set-controls') {
-        st.addDraft.controlStyle =
-          target.getAttribute('data-val') === 'standard' ? 'standard' : 'les_paul';
+      } else if (act === 'toggle-add-customize') {
+        st.addCustomizeOpen = !st.addCustomizeOpen;
         render();
       } else if (act === 'add-set-scale') {
-        st.addDraft.scaleMode = target.getAttribute('data-val') || '24.75';
+        st.addDraft.userCustomized = true;
+        st.addDraft.scaleMode = target.getAttribute('data-val') || '25.5';
         render();
-      } else if (act === 'add-set-gauge') {
-        st.addDraft.knownStringSet = target.getAttribute('data-val') || 'auto';
+      } else if (act === 'add-set-sel') {
+        st.addDraft.userCustomized = true;
+        st.addDraft.pickupSelector = target.getAttribute('data-val') || '3way_std';
+        render();
+      } else if (act === 'add-set-knobs') {
+        st.addDraft.userCustomized = true;
+        st.addDraft.knobLayout = target.getAttribute('data-val') || '1v1t';
+        render();
+      } else if (act === 'add-set-frets') {
+        st.addDraft.userCustomized = true;
+        st.addDraft.fretCount = parseInt(target.getAttribute('data-val') || '22', 10) || 22;
         render();
       } else if (act === 'submit-add-guitar') {
         await handleCreateNewGuitar();
-      } else if (act === 'edit-set-controls') {
-        st.editDraft.controlStyle =
-          target.getAttribute('data-val') === 'standard' ? 'standard' : 'les_paul';
-        render();
       } else if (act === 'edit-set-scale') {
-        st.editDraft.scaleMode = target.getAttribute('data-val') || '24.75';
+        st.editDraft.scaleMode = target.getAttribute('data-val') || '25.5';
+        render();
+      } else if (act === 'edit-set-sel') {
+        st.editDraft.pickupSelector = target.getAttribute('data-val') || '3way_std';
+        render();
+      } else if (act === 'edit-set-knobs') {
+        st.editDraft.knobLayout = target.getAttribute('data-val') || '1v1t';
+        render();
+      } else if (act === 'edit-set-frets') {
+        st.editDraft.fretCount = parseInt(target.getAttribute('data-val') || '22', 10) || 22;
         render();
       } else if (act === 'edit-set-gauge') {
         st.editDraft.knownStringSet = target.getAttribute('data-val') || 'auto';
         render();
       } else if (act === 'save-guitar-profile') {
         await handleSaveGuitarProfile();
-      } else if (act === 'refresh-devices') {
-        await bootstrapBench({ silent: false });
-        notify('Rescanned CoreAudio interfaces');
       } else if (act === 'toggle-voice-quick' || act === 'toggle-voice-live') {
         st.voiceTalkback = !st.voiceTalkback;
         if (!st.voiceTalkback && st.execPhase === 'speaking') {
@@ -2283,15 +2326,14 @@
           await callBenchApi('capture_cancel', {});
         } catch {}
         st.isPartialRetest = false;
-        st.view = 'workbench';
+        st.view = 'guitar';
         render();
       } else if (act === 'retest-flagged') {
         const rId = target.getAttribute('data-run-id') || st.latestRun?.runId;
         const rMeta = (st.activeGuitar?.runs || []).find((x) => x.runId === rId) || st.latestRun;
-        const flagged =
-          rMeta?.flaggedStepIds?.length
-            ? rMeta.flaggedStepIds
-            : st.latestDriftReport?.flaggedStepIds || [];
+        const flagged = rMeta?.flaggedStepIds?.length
+          ? rMeta.flaggedStepIds
+          : st.latestDriftReport?.flaggedStepIds || [];
         await startPartialStepRetest(rId, flagged);
       } else if (act === 'toggle-confirm-box') {
         st.showConfirmChangeBox = !st.showConfirmChangeBox;
@@ -2299,9 +2341,6 @@
       } else if (act === 'submit-confirm-change') {
         const rId = target.getAttribute('data-run-id') || st.latestRun?.runId;
         await handleResolveRun(rId, 'confirm_change', st.confirmChangeNote);
-      } else if (act === 'keep-same-epoch') {
-        const rId = target.getAttribute('data-run-id') || st.latestRun?.runId;
-        await handleResolveRun(rId, 'confirm_variance', st.confirmChangeNote);
       } else if (act === 'discard-run') {
         const rId = target.getAttribute('data-run-id');
         await handleResolveRun(rId, 'discard');
@@ -2325,36 +2364,17 @@
           st.latestScorecard
         );
         if (typeof onSendScorecardToChat === 'function') {
-          await onSendScorecardToChat(md, st.activeGuitar?.name || 'Guitar Drift Check');
+          await onSendScorecardToChat(md, st.activeGuitar?.name || 'Guitar');
         }
       } else if (act === 'pause-resume') {
         await pauseOrResumeStep();
       } else if (act === 'redo-step') {
         await redoCurrentStep();
-      } else if (act === 'skip-step') {
-        await skipCurrentStep();
-      } else if (act === 'prev-step') {
-        await goPrevStep();
       } else if (act === 'finish-step') {
         await finishCurrentCaptureEarly();
-      } else if (act === 'score-now') {
-        await finishAndScoreSession();
       } else if (act === 'toggle-metric') {
         const num = Number(target.getAttribute('data-metric-num'));
-        const activeSc = st.viewingScorecard || st.latestScorecard;
-        if (st.expandAll) {
-          st.expandAll = false;
-          const allMap = {};
-          for (const m of activeSc?.metrics || []) {
-            allMap[m.number] = m.number !== num;
-          }
-          st.expandedMetrics = allMap;
-        } else {
-          st.expandedMetrics[num] = !st.expandedMetrics[num];
-        }
-        render();
-      } else if (act === 'toggle-expand-all') {
-        st.expandAll = !st.expandAll;
+        st.expandedMetrics[num] = !st.expandedMetrics[num];
         render();
       } else if (act === 'send-to-chat') {
         const sc = st.viewingScorecard || st.latestScorecard;
@@ -2367,12 +2387,10 @@
       }
     });
 
-    // Bootstrap topbar guitar picker and open right-hand Guitar Workbench immediately
     openBench({ tab: 'scorecard' });
 
     return {
       openBench,
-      closeBenchToOverview,
       syncForConversation,
       bootstrapBench,
       getState: () => st,
