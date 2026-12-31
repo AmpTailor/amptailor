@@ -1296,19 +1296,18 @@ html, body {
 
 .bench-metric-card {
   border-radius: 10px;
-  background: rgba(28, 19, 13, 0.86);
-  border: 1px solid rgba(196, 154, 69, 0.26);
-  padding: 11px 13px;
+  background: rgba(28, 19, 13, 0.88);
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  gap: 8px;
+  cursor: default;
 }
 
-.bench-metric-card:hover {
-  border-color: rgba(223, 186, 107, 0.48);
-  background: rgba(36, 24, 17, 0.92);
+.bench-metric-card--attention {
+  border-color: rgba(251, 191, 36, 0.52);
+  background: rgba(38, 23, 13, 0.92);
 }
 
 .bench-metric-card__top {
@@ -1330,12 +1329,26 @@ html, body {
   margin-right: 5px;
 }
 
+.bench-metric-card__readout-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .bench-metric-card__val {
   font-family: var(--font-stamp);
-  font-size: 12.5px;
+  font-size: 16px;
   font-weight: 700;
   color: #F7DF9C;
-  line-height: 1.38;
+  line-height: 1.25;
+}
+
+.bench-metric-card__target {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-muted-dark);
 }
 
 .bench-range-wrap {

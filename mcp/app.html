@@ -1306,19 +1306,18 @@ html, body {
 
 .bench-metric-card {
   border-radius: 10px;
-  background: rgba(28, 19, 13, 0.86);
-  border: 1px solid rgba(196, 154, 69, 0.26);
-  padding: 11px 13px;
+  background: rgba(28, 19, 13, 0.88);
+  border: 1px solid rgba(196, 154, 69, 0.28);
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  gap: 8px;
+  cursor: default;
 }
 
-.bench-metric-card:hover {
-  border-color: rgba(223, 186, 107, 0.48);
-  background: rgba(36, 24, 17, 0.92);
+.bench-metric-card--attention {
+  border-color: rgba(251, 191, 36, 0.52);
+  background: rgba(38, 23, 13, 0.92);
 }
 
 .bench-metric-card__top {
@@ -1340,12 +1339,26 @@ html, body {
   margin-right: 5px;
 }
 
+.bench-metric-card__readout-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .bench-metric-card__val {
   font-family: var(--font-stamp);
-  font-size: 12.5px;
+  font-size: 16px;
   font-weight: 700;
   color: #F7DF9C;
-  line-height: 1.38;
+  line-height: 1.25;
+}
+
+.bench-metric-card__target {
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  color: var(--cream-muted-dark);
 }
 
 .bench-range-wrap {
@@ -3508,9 +3521,6 @@ const McpAppClass = A2;
       liveTargetSec: 0,
       lastResult: null,
       errorText: '',
-
-      // Scorecard expansion state (click any card to expand/collapse)
-      expandedMetrics: {},
     };
 
     let statusPollTimer = 0;
@@ -3618,9 +3628,6 @@ const McpAppClass = A2;
         }
       }
 
-      if (st.latestScorecard) {
-        autoExpandAttentionMetrics(st.latestScorecard);
-      }
       renderTopbarGuitarPicker();
     }
 
@@ -4351,7 +4358,6 @@ const McpAppClass = A2;
         st.viewingRunMeta = res.runMeta || null;
         st.viewingScorecard = res.scorecard;
         st.viewingDriftReport = res.driftReport || null;
-        autoExpandAttentionMetrics(res.scorecard);
         st.tab = 'scorecard';
       } catch (err) {
         notify(`Load failed: ${err.message}`);
@@ -4359,14 +4365,6 @@ const McpAppClass = A2;
         st.loading = false;
         render();
       }
-    }
-
-    function autoExpandAttentionMetrics(sc) {
-      const next = {};
-      for (const m of sc?.metrics || []) {
-        if (m.status === 'Attention') next[m.number] = true;
-      }
-      st.expandedMetrics = next;
     }
 
     // -----------------------------------------------------------------------
@@ -5025,47 +5023,59 @@ const McpAppClass = A2;
             .map((m) => {
               const statusKey = String(m.status || 'Inconclusive').toLowerCase();
               const statusBadgeHtml =
+                statusKey === 'healthy'
+                  ? `<span class="bench-badge bench-badge--healthy">Healthy</span>`
+                  : statusKey === 'attention'
+                    ? `<span class="bench-badge bench-badge--attention">Needs Attention</span>`
+                    : `<span class="bench-badge bench-badge--inconclusive">Not Measured</span>`;
+              const cardCls =
                 statusKey === 'attention'
-                  ? `<span class="bench-badge bench-badge--attention">Attention</span>`
-                  : statusKey === 'inconclusive'
-                    ? `<span class="bench-badge bench-badge--inconclusive">Inconclusive</span>`
-                    : '';
+                  ? 'bench-metric-card bench-metric-card--attention'
+                  : 'bench-metric-card';
               const pinCls =
                 statusKey === 'healthy'
                   ? 'bench-range-pin--healthy'
                   : statusKey === 'attention'
                     ? 'bench-range-pin--attention'
                     : '';
-              const sweetLeft = Math.max(0, Math.min(95, Number(m.sweetSpotStartPct || 40)));
+              const sweetLeft = Math.max(0, Math.min(96, Number(m.sweetSpotStartPct ?? 40)));
               const sweetWidth = Math.max(
                 4,
-                Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct || 90) - sweetLeft)
+                Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct ?? 100) - sweetLeft)
               );
-              const pinPos = Math.max(3, Math.min(97, Number(m.barPercent || 50)));
-              const isOpen = Boolean(st.expandedMetrics[m.number]);
+              const pinPos = Math.max(2.5, Math.min(97.5, Number(m.barPercent ?? 50)));
+              const leftAxis = m.scaleLeftLabel || '';
+              const rightAxis = m.scaleRightLabel || '';
 
               return `
-                <div class="bench-metric-card" data-bench-act="toggle-metric" data-metric-num="${m.number}">
+                <div class="${cardCls}">
                   <div class="bench-metric-card__top">
                     <span class="bench-metric-card__name">
                       <span class="bench-metric-card__num">${m.number}.</span>${esc(m.title)}
                     </span>
-                    <span style="display:inline-flex;align-items:center;gap:6px;">
-                      ${statusBadgeHtml}
-                      <span class="bench-chevron">${isOpen ? '&#9652;' : '&#9662;'}</span>
-                    </span>
+                    ${statusBadgeHtml}
                   </div>
-                  <div class="bench-metric-card__val">${esc(m.measuredValue)}</div>
+                  <div class="bench-metric-card__readout-row">
+                    <span class="bench-metric-card__val">${esc(m.measuredValue)}</span>
+                    <span class="bench-metric-card__target">${esc(m.typicalRangeLabel)}</span>
+                  </div>
                   <div class="bench-range-wrap">
                     <div class="bench-range-bar">
                       <div class="bench-range-sweet" style="left:${sweetLeft}%;width:${sweetWidth}%;"></div>
                       <div class="bench-range-pin ${pinCls}" style="left:${pinPos}%;"></div>
                     </div>
-                    <div class="bench-range-caption">
-                      <span>${esc(m.typicalRangeLabel)}</span>
-                    </div>
+                    ${
+                      leftAxis || rightAxis
+                        ? `
+                          <div class="bench-range-caption">
+                            <span>${esc(leftAxis)}</span>
+                            <span>${esc(rightAxis)}</span>
+                          </div>
+                        `
+                        : ''
+                    }
                   </div>
-                  ${isOpen ? `<p class="bench-metric-explain">${esc(m.explanation)}</p>` : ''}
+                  <p class="bench-metric-explain">${esc(m.explanation)}</p>
                 </div>
               `;
             })
@@ -5080,7 +5090,7 @@ const McpAppClass = A2;
         })
         .join('');
 
-      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 13;
+      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 16;
       const topNoticeHtml = isHistorical
         ? `
           <div class="bench-note-bar">
@@ -5102,7 +5112,6 @@ const McpAppClass = A2;
 
           <div class="bench-score-subbar">
             <span><strong>${esc(healthSummary)}</strong> &bull; Active in your AmpTailor chats</span>
-            <span style="font-size:11px;color:var(--cream-faint-dark);">Click any metric for details</span>
           </div>
 
           ${groupsHtml}
@@ -5169,6 +5178,10 @@ const McpAppClass = A2;
           const isLatest = r.runId === st.latestRun?.runId && r.status === 'active';
           const isDisc = r.status === 'discarded';
           const statusTxt = isDisc ? 'Discarded' : isLatest ? 'Latest' : 'Saved';
+          const totChecks =
+            r.totalMetrics ||
+            (r.healthyCount ?? 0) + (r.attentionCount ?? 0) + (r.inconclusiveCount ?? 0) ||
+            16;
 
           return `
             <div class="bench-run-row ${isLatest ? 'bench-run-row--latest' : ''} ${isDisc ? 'bench-run-row--discarded' : ''}">
@@ -5180,7 +5193,7 @@ const McpAppClass = A2;
                   </span>
                 </div>
                 <div class="bench-run-row__meta">
-                  ${r.healthyCount ?? 0} of 13 healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
+                  ${r.healthyCount ?? 0} of ${totChecks} healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
                 </div>
                 ${r.changeNote ? `<div class="bench-run-row__note">${esc(r.changeNote)}</div>` : ''}
               </div>
@@ -5672,10 +5685,6 @@ const McpAppClass = A2;
         await redoCurrentStep();
       } else if (act === 'finish-step') {
         await finishCurrentCaptureEarly();
-      } else if (act === 'toggle-metric') {
-        const num = Number(target.getAttribute('data-metric-num'));
-        st.expandedMetrics[num] = !st.expandedMetrics[num];
-        render();
       }
     });
 

@@ -355,129 +355,99 @@ export function extractScalars(scorecard) {
 // ---------------------------------------------------------------------------
 
 const VARIANCE_ROW_SPECS = [
-  { key: 'neckSustainT60Sec', metricNumber: 1, label: 'Neck Sustain (T60)', unit: 's', digits: 2 },
-  { key: 'neckSustainT20Sec', metricNumber: 1, label: 'Audible Hang (T20)', unit: 's', digits: 2 },
-  {
-    key: 'neckSustainGaugeNormT60Sec',
-    metricNumber: 1,
-    label: 'Gauge-Normalized Sustain',
-    unit: 's',
-    digits: 2,
-  },
+  { key: 'neckSustainT60Sec', metricNumber: 1, label: 'Mid-Neck Sustain', unit: 's', digits: 2 },
   {
     key: 'weakestNoteT60Sec',
     metricNumber: 2,
-    label: 'Weakest Fret Sustain Floor',
+    label: 'Lowest Fret Sustain',
     unit: 's',
     digits: 2,
   },
   {
     key: 'upperLeadT60Sec',
     metricNumber: 3,
-    label: 'Upper-Fret Lead Sustain (T60)',
+    label: 'Upper-Fret Lead Sustain',
     unit: 's',
     digits: 2,
   },
-  { key: 'fret19T60Sec', metricNumber: 3, label: 'Fret 19 Sustain (T60)', unit: 's', digits: 2 },
   {
     key: 'switchBounceMs',
-    metricNumber: 4,
-    label: 'Toggle Switch Contact Bounce',
+    metricNumber: 5,
+    label: 'Pickup Selector Bounce',
     unit: 'ms',
     digits: 2,
   },
   {
     key: 'potWiperCrackleDbFS',
-    metricNumber: 5,
-    label: 'Volume Pot Wiper Noise',
-    unit: 'dBFS',
-    digits: 1,
-  },
-  {
-    key: 'potGroundSealDbFS',
-    metricNumber: 5,
-    label: 'Volume Pot Zero Shutoff',
+    metricNumber: 6,
+    label: 'Volume Knob Noise',
     unit: 'dBFS',
     digits: 1,
   },
   {
     key: 'tone0RollbackTiltDb',
-    metricNumber: 6,
-    label: 'Tone-0 Rollback Tilt Shift',
+    metricNumber: 7,
+    label: 'Volume Roll-Back Treble Shift',
     unit: 'dB',
     digits: 1,
     signed: true,
   },
+  { key: 'hum60DbFS', metricNumber: 8, label: '60 Hz Hum Floor', unit: 'dBFS', digits: 1 },
   {
-    key: 'tone10RollbackTiltDb',
-    metricNumber: 6,
-    label: 'Tone-10 Rollback Tilt (-6 dB)',
+    key: 'touchBuzzDeltaDb',
+    metricNumber: 9,
+    label: 'Bridge Ground-Wire Drop',
     unit: 'dB',
     digits: 1,
     signed: true,
   },
-  { key: 'hum60DbFS', metricNumber: 7, label: '60 Hz Mains Hum Floor', unit: 'dBFS', digits: 1 },
   {
     key: 'pickupCutoffHz',
-    metricNumber: 8,
-    label: 'Loaded Pickup Resonance (f0)',
+    metricNumber: 10,
+    label: 'Pickup Treble Peak (Tone 10)',
     unit: 'Hz',
     digits: 0,
   },
   {
     key: 'womanToneTrebleHz',
     fallbackKey: 'womanToneRhythmHz',
-    metricNumber: 8,
-    label: 'Tone-Zero "Woman Tone" Peak',
+    metricNumber: 11,
+    label: 'Tone-Zero Peak ("Woman Tone")',
     unit: 'Hz',
     digits: 0,
   },
   {
     key: 'coverSquealRatioDb',
-    metricNumber: 9,
-    label: 'Cover Squeal Suppression',
+    metricNumber: 12,
+    label: 'Pickup Microphonic Squeal',
     unit: 'dB',
     digits: 1,
-  },
-  {
-    key: 'plainDiaSumMils',
-    metricNumber: 10,
-    label: 'Plain-String Gauge Sum (G+B+E)',
-    unit: 'mil',
-    digits: 2,
   },
   {
     key: 'woundCrispnessDb',
-    metricNumber: 10,
-    label: 'Wound-String Crispness',
+    metricNumber: 13,
+    label: 'Wound-String Brightness',
     unit: 'dB',
-    digits: 1,
-  },
-  {
-    key: 'openMedianRmsDb',
-    metricNumber: 10,
-    label: 'Open-String Median DI Level',
-    unit: 'dBFS',
     digits: 1,
   },
   {
     key: 'nutMaxAbsCents',
-    metricNumber: 11,
-    label: 'Nut Post-Bend Max Error',
+    metricNumber: 14,
+    label: 'Nut Post-Bend Return',
     unit: 'cents',
     digits: 1,
   },
   {
     key: 'neckMagBeatHz',
-    metricNumber: 12,
-    label: 'Neck-Pickup Magnetic Beat Split',
+    metricNumber: 15,
+    label: 'Neck-Pickup Magnetic Pull',
     unit: 'Hz',
     digits: 2,
   },
   {
     key: 'fret12MeanIntonationCents',
-    metricNumber: 13,
-    label: '12th-Fret Light-Touch Intonation',
+    metricNumber: 16,
+    label: '12th-Fret Mean Intonation',
     unit: 'cents',
     digits: 2,
     signed: true,
@@ -1152,12 +1122,13 @@ export function syncActiveContextMarkdown(guitarsRoot = DEFAULT_GUITARS_ROOT) {
       lines.push('');
     }
 
+    const totalMetrics = Array.isArray(latestSc.metrics) ? latestSc.metrics.length : 16;
     lines.push(
-      `## Latest Active Run #${latestRun.runNumber} — 13-Metric Scorecard (\`latest_scorecard.json\`)`
+      `## Latest Active Run #${latestRun.runNumber} — ${totalMetrics}-Metric Scorecard (\`latest_scorecard.json\`)`
     );
     lines.push('');
     lines.push(
-      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Detected Strings:** \`${latestSc.detectedStringSet || 'Unknown'}\` • **Health:** \`${latestSc.healthyCount}/13 Healthy\`, \`${latestSc.attentionCount} Attention\`, \`${latestSc.inconclusiveCount} Inconclusive\``
+      `- **Detected Tuning:** \`${latestSc.detectedTuning || 'Standard'}\` • **Detected Strings:** \`${latestSc.detectedStringSet || 'Unknown'}\` • **Health:** \`${latestSc.healthyCount}/${totalMetrics} Healthy\`, \`${latestSc.attentionCount} Attention\`, \`${latestSc.inconclusiveCount} Inconclusive\``
     );
     lines.push('');
     for (const m of latestSc.metrics || []) {
@@ -1506,6 +1477,7 @@ export function recordScoredGuitarRun(
       healthyCount: scorecard.healthyCount ?? 0,
       attentionCount: scorecard.attentionCount ?? 0,
       inconclusiveCount: scorecard.inconclusiveCount ?? 0,
+      totalMetrics: Array.isArray(scorecard.metrics) ? scorecard.metrics.length : 16,
       hasMeaningfulDrift: false,
       hasPresetImpactDrift: false,
       flaggedStepIds: [],
@@ -1520,6 +1492,9 @@ export function recordScoredGuitarRun(
     existingEntry.healthyCount = scorecard.healthyCount ?? 0;
     existingEntry.attentionCount = scorecard.attentionCount ?? 0;
     existingEntry.inconclusiveCount = scorecard.inconclusiveCount ?? 0;
+    existingEntry.totalMetrics = Array.isArray(scorecard.metrics)
+      ? scorecard.metrics.length
+      : existingEntry.totalMetrics || 16;
   }
 
   // Temporarily sync epoch records including this updated run to compute full variance matrix

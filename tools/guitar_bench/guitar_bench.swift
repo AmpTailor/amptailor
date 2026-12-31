@@ -2601,22 +2601,25 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
         var f1Exact = pF[0] / pN[0]
         if pN[0] == 1.0 && pP[0] > nf * 400.0 { f1Exact = pF[0] }
 
-        // Upgrade #2: Theil-Sen pairwise median slope across (i < j, n <= 10) where slope > 0
-        var slopes: [Double] = []
+        // Upgrade #2: Uncensored Theil-Sen pairwise median slope across wide lever-arm pairs (xj - xi >= 8)
+        var wideSlopes: [Double] = []
+        var allSlopes: [Double] = []
         for i in 0..<pN.count where pN[i] <= 10.0 {
             for j in (i + 1)..<pN.count where pN[j] <= 10.0 {
                 let xi = pN[i] * pN[i], xj = pN[j] * pN[j]
                 let yi = (pF[i] / pN[i]) * (pF[i] / pN[i])
                 let yj = (pF[j] / pN[j]) * (pF[j] / pN[j])
                 let sl = (yj - yi) / (xj - xi)
-                if sl > 0.0 { slopes.append(sl) }
+                allSlopes.append(sl)
+                if (xj - xi) >= 8.0 { wideSlopes.append(sl) }
             }
         }
+        let chosenSlopes = wideSlopes.count >= 4 ? wideSlopes : allSlopes
         var bEst = 2.0e-5
-        if !slopes.isEmpty {
-            let medSlope = medianVal(slopes)
+        if !chosenSlopes.isEmpty {
+            let medSlope = medianVal(chosenSlopes)
             bEst = min(1.5e-3, max(1.0e-6, medSlope / (f1Exact * f1Exact)))
-            if pN[0] != 1.0 || pP[0] <= nf * 400.0 {
+            if (pN[0] != 1.0 || pP[0] <= nf * 400.0) && medSlope > 0.0 {
                 // Anchor f1 from median intercept y_i - medSlope * x_i
                 var intercepts: [Double] = []
                 for i in 0..<pN.count where pN[i] <= 10.0 {
@@ -3770,10 +3773,42 @@ struct ScorecardMetric: Codable {
     let measuredValue: String
     let status: String // "Healthy" | "Attention" | "Inconclusive"
     let typicalRangeLabel: String
+    let scaleLeftLabel: String
+    let scaleRightLabel: String
     let barPercent: Double
     let sweetSpotStartPct: Double
     let sweetSpotEndPct: Double
     let explanation: String
+}
+
+struct CalibratedScaleBar {
+    let barPercent: Double
+    let sweetSpotStartPct: Double
+    let sweetSpotEndPct: Double
+}
+
+func makeCalibratedBar(
+    value: Double,
+    leftValue: Double,
+    rightValue: Double,
+    healthyFrom: Double,
+    healthyTo: Double
+) -> CalibratedScaleBar {
+    let span = rightValue - leftValue
+    guard abs(span) > 1e-9 else {
+        return CalibratedScaleBar(barPercent: 50.0, sweetSpotStartPct: 40.0, sweetSpotEndPct: 95.0)
+    }
+    func toZonePct(_ x: Double) -> Double {
+        let raw = ((x - leftValue) / span) * 100.0
+        return roundTo(max(0.0, min(100.0, raw)), 1)
+    }
+    let pA = toZonePct(healthyFrom)
+    let pB = toZonePct(healthyTo)
+    let sStart = min(pA, pB)
+    let sEnd = max(pA, pB)
+    let rawPin = ((value - leftValue) / span) * 100.0
+    let pin = roundTo(max(2.5, min(97.5, rawPin)), 1)
+    return CalibratedScaleBar(barPercent: pin, sweetSpotStartPct: sStart, sweetSpotEndPct: sEnd)
 }
 
 struct ScorecardScalars: Codable {
@@ -3937,8 +3972,6 @@ func scoreBenchSession(
     let hw = resolveGuitarHardware(ctx)
     let has21Frets = hw.fretCount >= 21
     let scaleLenM = ctx.scaleLengthInches * 0.0254
-    let rhythmLbl = hw.bleedStepPickupLabel
-    let trebleLbl = hw.toneStepPickupLabel
 
     var resolutionsByStep: [String: StepResolutionSummary] = [:]
 
@@ -4219,12 +4252,45 @@ func scoreBenchSession(
     }
 
     // ------------------------------------------------------------------------
-    // Pass 5: Synthesize the 13 Plain-English Store Scorecard Metrics & Scalars
+    // Pass 5: Synthesize Single-Metric Standardized Scorecard & Scalars
+    // Every card displays ONE quantity in ONE unit with calibrated scale bounds
+    // and an always-visible 2-sentence plain-English explanation.
     // ------------------------------------------------------------------------
     var metrics: [ScorecardMetric] = []
     var scalars = ScorecardScalars()
 
-    // 1. Neck Sustain (Upgrade #6: T20 Audible Hang + T60 + Wave-Impedance Zc Gauge-Normalized T60)
+    func appendStandardMetric(
+        id: String,
+        group: String,
+        title: String,
+        measuredValue: String,
+        status: String,
+        typicalRangeLabel: String,
+        scaleLeftLabel: String,
+        scaleRightLabel: String,
+        bar: CalibratedScaleBar,
+        explanation: String
+    ) {
+        metrics.append(ScorecardMetric(
+            number: metrics.count + 1,
+            id: id,
+            group: group,
+            title: title,
+            measuredValue: measuredValue,
+            status: status,
+            typicalRangeLabel: typicalRangeLabel,
+            scaleLeftLabel: scaleLeftLabel,
+            scaleRightLabel: scaleRightLabel,
+            barPercent: bar.barPercent,
+            sweetSpotStartPct: bar.sweetSpotStartPct,
+            sweetSpotEndPct: bar.sweetSpotEndPct,
+            explanation: explanation
+        ))
+    }
+
+    let defaultMidBar = CalibratedScaleBar(barPercent: 50.0, sweetSpotStartPct: 40.0, sweetSpotEndPct: 100.0)
+
+    // 1. Mid-Neck Sustain (seconds)
     if mergedS10.valid {
         let notes1to12 = (1...12).compactMap { mergedS10.notesBySlot[$0] }
         let frets1to12 = notes1to12.map { $0.t60Energy }
@@ -4232,7 +4298,6 @@ func scoreBenchSession(
         let medT20 = medT60 / 3.0
         let medEta = medianVal(notes1to12.map { $0.etaStruct })
 
-        // Wave impedance ratio Zc_actual / Zc_(.010 E-std: 24.75", 17.0 mil plain G, 196.0 Hz G3)
         let fOpenG = ctx.openStrings?[3].f1 ?? 196.0
         let zRef = 24.75 * 17.0 * 17.0 * 196.0
         let zActual = ctx.scaleLengthInches * nominalGMils * nominalGMils * fOpenG
@@ -4244,128 +4309,127 @@ func scoreBenchSession(
         scalars.neckSustainGaugeNormT60Sec = roundTo(gaugeNormT60, 3)
         scalars.neckLossEta = roundTo(medEta, 6)
 
-        let status = medT60 >= 5.2 ? "Healthy" : "Attention"
-        let pct = clampPct((medT60 - 2.5) / (10.5 - 2.5) * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 1,
+        let isHealthy = medT60 >= 5.0
+        let bar = makeCalibratedBar(value: medT60, leftValue: 2.0, rightValue: 10.0, healthyFrom: 5.0, healthyTo: 10.0)
+        let explain = isHealthy
+            ? String(format: "Measures how many seconds a fretted note rings along the middle of the neck (Frets 1–12) before decaying by 60 dB. At %.2f seconds, your neck, frets, and bridge hold note energy solidly without choking out.", medT60)
+            : String(format: "Measures how many seconds a fretted note rings along the middle of the neck (Frets 1–12) before decaying by 60 dB. At %.2f seconds, notes fade quicker than average—check string height, fret seating, or bridge saddle contact.", medT60)
+        appendStandardMetric(
             id: "neck_sustain",
             group: "Neck & Wood Resonance",
-            title: "Neck Sustain",
-            measuredValue: String(format: "%.2f s Audible Hang (%.2f s T60 • Gauge-Norm %.2f s)", medT20, medT60, gaugeNormT60),
-            status: status,
-            typicalRangeLabel: "1.2–1.7 s hang (3.5–5.0 s T60) budget • 2.2–2.8 s hang (6.5–8.5 s T60) rigid set-neck • > 2.8 s exceptional",
-            barPercent: pct,
-            sweetSpotStartPct: 44.0,
-            sweetSpotEndPct: 92.0,
-            explanation: "Audible Hang (T20) is how long a clean fretted note hangs in the air before dropping 20 dB, while T60 is full 60 dB laboratory decay along the middle of the neck (G string, Frets 1–12). We also normalize by string wave impedance (Zc) so lighter .009s in Eb and .010s in E Standard compare on an equal structural footing."
-        ))
+            title: "Mid-Neck Sustain",
+            measuredValue: String(format: "%.2f s", medT60),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 5.00 – 10.00 s",
+            scaleLeftLabel: "2.0 s · Short",
+            scaleRightLabel: "10.0 s · Long",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 1,
+        appendStandardMetric(
             id: "neck_sustain",
             group: "Neck & Wood Resonance",
-            title: "Neck Sustain",
-            measuredValue: "Inconclusive",
+            title: "Mid-Neck Sustain",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "2.2–2.8 s hang (6.5–8.5 s T60) rigid set-neck",
-            barPercent: 50,
-            sweetSpotStartPct: 44,
-            sweetSpotEndPct: 92,
-            explanation: "Requires a valid G-string mid-neck sweep (Step 10) to measure structural hang time and T60 sustain."
-        ))
+            typicalRangeLabel: "Healthy: 5.00 – 10.00 s",
+            scaleLeftLabel: "2.0 s · Short",
+            scaleRightLabel: "10.0 s · Long",
+            bar: defaultMidBar,
+            explanation: "Measures how many seconds a fretted note rings along the middle of the neck before decaying by 60 dB. Record the G-string sweep (Step 10) to measure mid-neck sustain."
+        )
     }
 
-    // 2. Dead-Spot Check
+    // 2. Lowest Fret Sustain — Dead-Spot Check (seconds)
     if mergedS10.valid {
         let allChromatic = mergedS10.notesBySlot.values.sorted { ($0.targetSlot ?? 0) < ($1.targetSlot ?? 0) }
         let wolfNotes = allChromatic.filter { $0.t60Energy < 2.2 }
         let weakest = allChromatic.min(by: { $0.t60Energy < $1.t60Energy })
-        let weakText = weakest != nil
-            ? String(format: " (Weakest: %@ Fret %d = %.2f s T60)", weakest!.name, weakest!.targetSlot ?? 12, weakest!.t60Energy)
-            : ""
-        let valStr = wolfNotes.isEmpty
-            ? "0 Wolf Dead Spots\(weakText)"
-            : "\(wolfNotes.count) Dead Spot(s)\(weakText)"
         let minT = weakest?.t60Energy ?? 0.0
+        let weakFret = weakest?.targetSlot ?? 12
         scalars.wolfDeadSpotCount = wolfNotes.count
         scalars.weakestNoteT60Sec = roundTo(minT, 3)
-        scalars.weakestFret = weakest?.targetSlot
-        let status = (wolfNotes.isEmpty && minT >= 3.0) ? "Healthy" : "Attention"
-        let pct = clampPct((minT - 1.0) / (7.0 - 1.0) * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 2,
+        scalars.weakestFret = weakFret
+
+        let isHealthy = wolfNotes.isEmpty && minT >= 3.0
+        let bar = makeCalibratedBar(value: minT, leftValue: 0.5, rightValue: 7.0, healthyFrom: 3.0, healthyTo: 7.0)
+        let explain = isHealthy
+            ? String(format: "Checks the quickest-fading single fret on the neck to catch dead spots, where neck resonance drains energy from one pitch and kills it under 2.0 seconds. Your lowest fret (Fret %d) still rang for %.2f seconds, confirming even sustain with zero dead spots.", weakFret, minT)
+            : String(format: "Checks the quickest-fading single fret on the neck to catch dead spots, where neck resonance drains energy from one specific pitch. Fret %d dropped off early at %.2f seconds, pointing to a localized resonance dip or high adjacent fret.", weakFret, minT)
+        appendStandardMetric(
             id: "dead_spot_check",
             group: "Neck & Wood Resonance",
-            title: "Dead-Spot Check",
-            measuredValue: valStr,
-            status: status,
-            typicalRangeLabel: "0 dead spots (weakest > 3.5 s T60) healthy • < 2.0 s severe wolf dead spot",
-            barPercent: pct,
-            sweetSpotStartPct: 42.0,
-            sweetSpotEndPct: 95.0,
-            explanation: "Scans every half-step up the neck looking for a pitch that matches the neck's own mechanical bending resonance, where headstock motion sucks energy out of the string and chokes the note in under two seconds. Zero wolf dead spots with even the fastest-decaying dip ringing past 3.5 seconds T60 confirms uniform modal balance."
-        ))
+            title: "Lowest Fret Sustain (Dead-Spot Check)",
+            measuredValue: String(format: "%.2f s", minT),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 3.00 – 7.00 s",
+            scaleLeftLabel: "0.5 s · Dead Spot",
+            scaleRightLabel: "7.0 s · Even",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 2,
+        appendStandardMetric(
             id: "dead_spot_check",
             group: "Neck & Wood Resonance",
-            title: "Dead-Spot Check",
-            measuredValue: "Inconclusive",
+            title: "Lowest Fret Sustain (Dead-Spot Check)",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "0 dead spots (weakest > 3.5 s T60) healthy • < 2.0 s severe wolf dead spot",
-            barPercent: 50,
-            sweetSpotStartPct: 42,
-            sweetSpotEndPct: 95,
-            explanation: "Requires a valid chromatic neck sweep (Step 10) to scan every half-step for wolf resonances."
-        ))
+            typicalRangeLabel: "Healthy: 3.00 – 7.00 s",
+            scaleLeftLabel: "0.5 s · Dead Spot",
+            scaleRightLabel: "7.0 s · Even",
+            bar: defaultMidBar,
+            explanation: "Checks the quickest-fading single fret along the neck to catch localized dead spots. Record the G-string sweep (Step 10) to check every half-step."
+        )
     }
 
-    // 3. Upgrade #1: Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21 or 15–19)
+    // 3. Upper-Fret Lead Sustain (seconds)
     let upperSlotIdxs = has21Frets ? [2, 3, 4, 6, 7, 8] : [2, 3, 5, 6]
     let fret19SlotIdxs = has21Frets ? [3, 7] : [3, 6]
     let upperLeadNotes = upperSlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
+    let upperSpanLbl = has21Frets ? "Frets 15–21" : "Frets 15–19"
     if mergedS11.valid && upperLeadNotes.count >= 3 {
         let medLeadT60 = medianVal(upperLeadNotes.map { $0.t60Energy })
-        let medLeadT20 = medLeadT60 / 3.0
         let fret19Notes = fret19SlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
         let fret19T60 = fret19Notes.isEmpty ? medLeadT60 : medianVal(fret19Notes.map { $0.t60Energy })
-        let fret19T20 = fret19T60 / 3.0
 
         let qLead = medianVal(upperLeadNotes.map { modalVibrationCyclesQ($0) })
         let midNotes = (1...12).compactMap { mergedS10.notesBySlot[$0] }
         let qMid = midNotes.isEmpty ? qLead : medianVal(midNotes.map { modalVibrationCyclesQ($0) })
         let qRatio = qMid > 10 ? (qLead / qMid) : 1.0
-        let qPct = Int(round(100.0 * qRatio))
 
         let leadBuzz = medianVal(upperLeadNotes.map { $0.buzzFlat })
         let midBuzz = midNotes.isEmpty ? 0.002 : max(0.0008, medianVal(midNotes.map { $0.buzzFlat }))
         let heelBuzzRatio = leadBuzz / midBuzz
-        let heelChoked = fret19T20 < 0.70 || (leadBuzz > 0.020 && heelBuzzRatio > 3.5)
+        let heelChoked = (fret19T60 < 2.1) || (leadBuzz > 0.020 && heelBuzzRatio > 3.5)
 
         scalars.upperLeadT60Sec = roundTo(medLeadT60, 3)
         scalars.fret19T60Sec = roundTo(fret19T60, 3)
         scalars.upperCycleQRatio = roundTo(qRatio, 3)
         scalars.upperBuzzRatio = roundTo(heelBuzzRatio, 3)
 
-        let status = (!heelChoked && medLeadT60 >= 2.6) ? "Healthy" : "Attention"
-        let pct = clampPct((medLeadT60 - 1.2) / (6.5 - 1.2) * 100.0 - (heelChoked ? 25.0 : 0.0))
-        let valText = String(format: "%.2f s Hang (%.2f s T60 • Fret 19: %.2f s • Q=%d cycles, %d%% of Mid)", medLeadT20, medLeadT60, fret19T20, Int(round(qLead)), qPct)
-        metrics.append(ScorecardMetric(
-            number: 3,
+        let isHealthy = medLeadT60 >= 2.6
+        let bar = makeCalibratedBar(value: medLeadT60, leftValue: 1.0, rightValue: 6.5, healthyFrom: 2.6, healthyTo: 6.5)
+        let heelNote = heelChoked
+            ? String(format: " Fret 19 faded faster (%.2f seconds), so check upper-fret clearance over the neck heel.", fret19T60)
+            : String(format: " Averaging %.2f seconds (%.2f seconds at Fret 19) shows solid upper-fret sustain and clean string clearance over the neck heel.", medLeadT60, fret19T60)
+        let explain = isHealthy
+            ? "Measures how many seconds high solo notes (\(upperSpanLbl)) ring out, where the shorter speaking string length naturally decays faster than lower frets." + heelNote
+            : String(format: "Measures how many seconds high solo notes (%@) ring out over the upper fretboard. High notes faded early (%.2f seconds average, %.2f seconds at Fret 19), which usually points to low action or slightly proud frets over the neck heel.", upperSpanLbl, medLeadT60, fret19T60)
+        appendStandardMetric(
             id: "upper_lead_sustain",
             group: "Neck & Wood Resonance",
-            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
-            measuredValue: valText,
-            status: status,
-            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60), Q > 80% of mid-neck • Ski-jump heel choke: < 0.6 s & buzz spike",
-            barPercent: pct,
-            sweetSpotStartPct: 42.0,
-            sweetSpotEndPct: 95.0,
-            explanation: "High solo notes (Frets 15–21, including Fret 19) vibrate roughly three times faster on one-third the speaking string length, which naturally shortens wall-clock hang time even on a great guitar. Comparing total vibration cycles (Q) and fret-grazing sizzle against the middle of the neck separates normal high-pitch physics from proud 20th–22nd frets over the neck heel choking out 19th-fret bends."
-        ))
+            title: "Upper-Fret Lead Sustain",
+            measuredValue: String(format: "%.2f s", medLeadT60),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 2.60 – 6.50 s",
+            scaleLeftLabel: "1.0 s · Choked",
+            scaleRightLabel: "6.5 s · Singing",
+            bar: bar,
+            explanation: explain
+        )
     } else if merged5C.valid {
-        // Clean legacy v1 fallback using Fret-15 notes from 5C
         let n5c = Array(merged5C.notesBySlot.values)
         let medT60 = medianVal(n5c.map { $0.t60Energy })
         let q15 = medianVal(n5c.map { modalVibrationCyclesQ($0) })
@@ -4373,89 +4437,140 @@ func scoreBenchSession(
         let qMid = midNotes.isEmpty ? q15 : medianVal(midNotes.map { modalVibrationCyclesQ($0) })
         scalars.upperLeadT60Sec = roundTo(medT60, 3)
         scalars.upperCycleQRatio = qMid > 10 ? roundTo(q15 / qMid, 3) : 1.0
-        let status = medT60 >= 3.0 ? "Healthy" : "Attention"
-        let pct = clampPct((medT60 - 1.5) / (7.0 - 1.5) * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 3,
+        let isHealthy = medT60 >= 2.6
+        let bar = makeCalibratedBar(value: medT60, leftValue: 1.0, rightValue: 6.5, healthyFrom: 2.6, healthyTo: 6.5)
+        appendStandardMetric(
             id: "upper_lead_sustain",
             group: "Neck & Wood Resonance",
-            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
-            measuredValue: String(format: "%.2f s Fret-15 Hang (%.2f s T60 • Q=%d cycles • Frets 17–21 not in v1 run)", medT60 / 3.0, medT60, Int(round(q15))),
-            status: status,
-            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60) • Choked heel: < 0.6 s",
-            barPercent: pct,
-            sweetSpotStartPct: 42.0,
-            sweetSpotEndPct: 95.0,
-            explanation: "High solo notes vibrate roughly three times faster on one-third the speaking string length, naturally shortening wall-clock hang time. Comparing total vibration cycles (Q) and high-fret sizzle separates normal high-pitch string physics from proud upper frets over the neck heel."
-        ))
+            title: "Upper-Fret Lead Sustain",
+            measuredValue: String(format: "%.2f s", medT60),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 2.60 – 6.50 s",
+            scaleLeftLabel: "1.0 s · Choked",
+            scaleRightLabel: "6.5 s · Singing",
+            bar: bar,
+            explanation: String(format: "Measures how many seconds upper-register solo notes ring out before decaying by 60 dB. Fret-15 notes averaged %.2f seconds of sustain.", medT60)
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 3,
+        appendStandardMetric(
             id: "upper_lead_sustain",
             group: "Neck & Wood Resonance",
-            title: "Upper-Fret Lead Sustain & Heel Clearance (Frets 15–21)",
-            measuredValue: "Not in v1 run / Inconclusive",
+            title: "Upper-Fret Lead Sustain",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy solo register: > 1.0 s hang (> 3.0 s T60)",
-            barPercent: 50,
-            sweetSpotStartPct: 42,
-            sweetSpotEndPct: 95,
-            explanation: "Requires upper-register lead notes at Frets 15–21 (Step 11) to audit Fret-19 sustain, modal Q cycles, and heel-fallaway clearance."
-        ))
+            typicalRangeLabel: "Healthy: 2.60 – 6.50 s",
+            scaleLeftLabel: "1.0 s · Choked",
+            scaleRightLabel: "6.5 s · Singing",
+            bar: defaultMidBar,
+            explanation: "Measures how many seconds high solo notes ring out over the upper fretboard. Record Step 11 to measure upper-register sustain and Fret-19 clearance."
+        )
     }
 
-    // 4. Toggle Switch Health
+    // 4. Fret Buzz Level (%)
+    var allBuzzSamples: [Double] = []
+    if mergedS10.valid { allBuzzSamples.append(contentsOf: mergedS10.notesBySlot.values.map { $0.buzzFlat }) }
+    if mergedS11.valid { allBuzzSamples.append(contentsOf: mergedS11.notesBySlot.values.map { $0.buzzFlat }) }
+    if merged6B.valid  { allBuzzSamples.append(contentsOf: merged6B.notesBySlot.values.map { $0.buzzFlat }) }
+    if merged5A.valid  { allBuzzSamples.append(contentsOf: merged5A.notesBySlot.values.map { $0.buzzFlat }) }
+    if allBuzzSamples.isEmpty && mergedS9.valid {
+        allBuzzSamples.append(contentsOf: mergedS9.notesBySlot.values.map { $0.buzzFlat })
+    }
+    if !allBuzzSamples.isEmpty {
+        let medBuzz = medianVal(allBuzzSamples)
+        let buzzPct = min(10.0, medBuzz * 100.0)
+        scalars.fretBuzzIndex = roundTo(medBuzz, 5)
+        let isHealthy = buzzPct <= 1.8
+        let bar = makeCalibratedBar(value: buzzPct, leftValue: 4.5, rightValue: 0.0, healthyFrom: 1.8, healthyTo: 0.0)
+        let explain = isHealthy
+            ? String(format: "Measures high-frequency metallic fret rattle right after each fretted note is picked. At %.1f%%, your strings clear the frets cleanly without audible buzz.", buzzPct)
+            : String(format: "Measures high-frequency metallic fret rattle right after each fretted note is picked. At %.1f%%, strings are grazing adjacent frets—check neck relief, action height, or high frets.", buzzPct)
+        appendStandardMetric(
+            id: "fret_buzz",
+            group: "Neck & Wood Resonance",
+            title: "Fret Buzz Level",
+            measuredValue: String(format: "%.1f%%", buzzPct),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 0.0 – 1.8%",
+            scaleLeftLabel: "4.5% · Buzzing",
+            scaleRightLabel: "0.0% · Clean",
+            bar: bar,
+            explanation: explain
+        )
+    } else {
+        appendStandardMetric(
+            id: "fret_buzz",
+            group: "Neck & Wood Resonance",
+            title: "Fret Buzz Level",
+            measuredValue: "Not Measured",
+            status: "Inconclusive",
+            typicalRangeLabel: "Healthy: 0.0 – 1.8%",
+            scaleLeftLabel: "4.5% · Buzzing",
+            scaleRightLabel: "0.0% · Clean",
+            bar: defaultMidBar,
+            explanation: "Measures high-frequency metallic fret rattle right after each fretted note is picked. Record fretted note steps (Steps 9–11) to check fret clearance."
+        )
+    }
+
+    // 5. Pickup Selector Switch Bounce (ms)
     if let b5 = bestS5 {
         let sw = analyzeToggleSwitchStep(loadWavFloat32(b5.path))
         scalars.switchBounceMs = roundTo(sw.medianActiveChatterMs, 3)
         scalars.switchDropouts = sw.severeDropouts
-        let status = (sw.medianActiveChatterMs <= 2.5 && sw.severeDropouts == 0) ? "Healthy" : "Attention"
-        let pct = clampPct(95.0 - min(85.0, sw.medianActiveChatterMs * 8.0) - Double(sw.severeDropouts) * 35.0)
-        metrics.append(ScorecardMetric(
-            number: 4,
+        let isHealthy = sw.medianActiveChatterMs <= 2.5 && sw.severeDropouts == 0
+        let plotVal = sw.severeDropouts > 0 ? max(sw.medianActiveChatterMs, 5.5) : sw.medianActiveChatterMs
+        let bar = makeCalibratedBar(value: plotVal, leftValue: 8.0, rightValue: 0.0, healthyFrom: 2.5, healthyTo: 0.0)
+        let explain: String
+        if isHealthy {
+            explain = String(format: "Measures how many milliseconds the metal blades inside your pickup switch chatter before making solid contact. Settling in %.2f ms with zero dropouts confirms clean, oxidation-free switch contacts.", sw.medianActiveChatterMs)
+        } else if sw.severeDropouts > 0 {
+            explain = String(format: "Measures how fast the metal blades inside your pickup switch make solid contact. Detected %d signal dropout(s) and %.2f ms of chatter—cleaning or replacing the switch will prevent volume cuts.", sw.severeDropouts, sw.medianActiveChatterMs)
+        } else {
+            explain = String(format: "Measures how many milliseconds the metal blades inside your pickup switch chatter before making solid contact. At %.2f ms, the contacts show mild oxidation and would benefit from electronic contact cleaner.", sw.medianActiveChatterMs)
+        }
+        appendStandardMetric(
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
-            title: "Pickup Selector Health",
-            measuredValue: String(format: "%.2f ms Contact Bounce (%d Dropouts)", sw.medianActiveChatterMs, sw.severeDropouts),
-            status: status,
-            typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter or dropouts",
-            barPercent: pct,
-            sweetSpotStartPct: 65.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Measures how fast the metal blades inside your pickup selector switch make solid electrical contact during a soft ringing chord, where voltage is too low (< 80 mV) to burn through tarnish. Settling under 2 ms with zero dropouts proves clean, springy contacts, whereas an oxidized switch betrays itself with 10+ ms of ragged static or sudden volume cuts."
-        ))
+            title: "Pickup Selector Bounce",
+            measuredValue: String(format: "%.2f ms", sw.medianActiveChatterMs),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 0.00 – 2.50 ms",
+            scaleLeftLabel: "8.0 ms · Dirty",
+            scaleRightLabel: "0.0 ms · Clean",
+            bar: bar,
+            explanation: explain
+        )
     } else if hw.pickupSelector == "single_pickup" {
         scalars.switchDropouts = 0
-        metrics.append(ScorecardMetric(
-            number: 4,
+        scalars.switchBounceMs = 0.0
+        let bar = makeCalibratedBar(value: 0.0, leftValue: 8.0, rightValue: 0.0, healthyFrom: 2.5, healthyTo: 0.0)
+        appendStandardMetric(
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
-            title: "Pickup Selector Health",
-            measuredValue: "Single-Pickup Guitar (No Selector Switch)",
+            title: "Pickup Selector Bounce",
+            measuredValue: "0.00 ms",
             status: "Healthy",
-            typicalRangeLabel: "Direct single-pickup harness — no selector contacts in signal path",
-            barPercent: 90.0,
-            sweetSpotStartPct: 65.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Your guitar routes its single pickup straight to the volume control with no selector switch blades in the signal path, eliminating switch contact bounce and tarnish dropouts completely."
-        ))
+            typicalRangeLabel: "Healthy: 0.00 – 2.50 ms",
+            scaleLeftLabel: "8.0 ms · Dirty",
+            scaleRightLabel: "0.0 ms · Clean",
+            bar: bar,
+            explanation: "Measures switch contact chatter in the pickup selector circuit. Your single-pickup guitar wires the pickup directly without a selector switch, giving zero switch bounce or dropout risk."
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 4,
+        appendStandardMetric(
             id: "toggle_switch_health",
             group: "Electronics & Contact Health",
-            title: "Pickup Selector Health",
-            measuredValue: "Inconclusive",
+            title: "Pickup Selector Bounce",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy: < 2.0 ms, 0 dropouts • Oxidized/Dirty: 5–80 ms chatter",
-            barPercent: 50,
-            sweetSpotStartPct: 65,
-            sweetSpotEndPct: 96,
-            explanation: "Pickup selector step did not pass validation across attempts."
-        ))
+            typicalRangeLabel: "Healthy: 0.00 – 2.50 ms",
+            scaleLeftLabel: "8.0 ms · Dirty",
+            scaleRightLabel: "0.0 ms · Clean",
+            bar: defaultMidBar,
+            explanation: "Measures how many milliseconds the metal contacts inside your pickup switch chatter when flipped. Record Step 5 to check switch health."
+        )
     }
 
-    // 5. Volume Knob Track Health & Zero Shutoff
+    // 6. Volume Knob Noise (dBFS)
     let potTreble = (bestS3 ?? best2B) != nil ? analyzePotStep(loadWavFloat32((bestS3 ?? best2B)!.path)) : nil
     let potRhythm = bestS4 != nil ? analyzePotStep(loadWavFloat32(bestS4!.path)) : nil
     if potTreble != nil || potRhythm != nil {
@@ -4466,112 +4581,127 @@ func scoreBenchSession(
         let worstSeal = pots.map { $0.groundSealDbFS }.max() ?? avgSeal
         scalars.potWiperCrackleDbFS = roundTo(avgCrackle, 2)
         scalars.potGroundSealDbFS = roundTo(avgSeal, 2)
-        let status = (worstCrackle < -76.0 && worstSeal < -108.0) ? "Healthy" : "Attention"
-        let pct = clampPct((-avgCrackle - 50.0) / 55.0 * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 5,
+
+        let isHealthy = worstCrackle <= -76.0 && worstSeal <= -108.0
+        let plotVal = worstSeal > -108.0 ? max(worstCrackle, -66.0) : worstCrackle
+        let bar = makeCalibratedBar(value: plotVal, leftValue: -50.0, rightValue: -110.0, healthyFrom: -76.0, healthyTo: -110.0)
+        let explain: String
+        if isHealthy {
+            explain = String(format: "Measures scratchy static from the internal wiper track while turning your Volume controls from 10 down to 0 and back. Staying down at %.1f dBFS with full silence at zero confirms clean, quiet volume pots.", worstCrackle)
+        } else if worstSeal > -108.0 {
+            explain = String(format: "Measures Volume control track noise and shutoff when turned all the way down to 0. Signal did not mute completely at zero (%.1f dBFS), which points to a loose ground-lug solder joint on a Volume pot.", worstSeal)
+        } else {
+            explain = String(format: "Measures scratchy static from the internal wiper track while turning your Volume controls. Noise reached %.1f dBFS during the sweep, meaning dust or wear on a Volume pot track needs contact cleaner.", worstCrackle)
+        }
+        appendStandardMetric(
             id: "volume_pot_health",
             group: "Electronics & Contact Health",
-            title: "Volume Knob Track Health & Zero Shutoff",
-            measuredValue: String(format: "%.1f dBFS Wiper Noise / %.1f dBFS Shutoff", avgCrackle, avgSeal),
-            status: status,
-            typicalRangeLabel: "Healthy: < -80 dBFS crackle, < -110 dBFS shutoff • Dirty/Bad Ground: > -60 dBFS scratch or bleed at 0",
-            barPercent: pct,
-            sweetSpotStartPct: 55.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Listens for microscopic carbon-track scratching while turning each Volume knob and checks how completely the guitar signal disappears at zero. Ultra-quiet wiper motion below -80 dBFS and complete shutoff prove clean conductive tracks and rock-solid ground-lug solder joints on the pot casings."
-        ))
+            title: "Volume Knob Noise",
+            measuredValue: String(format: "%.1f dBFS", worstCrackle),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: -110 to -76 dBFS",
+            scaleLeftLabel: "-50 dBFS · Scratchy",
+            scaleRightLabel: "-110 dBFS · Silent",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 5,
+        appendStandardMetric(
             id: "volume_pot_health",
             group: "Electronics & Contact Health",
-            title: "Volume Knob Track Health & Zero Shutoff",
-            measuredValue: "Inconclusive",
+            title: "Volume Knob Noise",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy: < -80 dBFS crackle, < -110 dBFS shutoff",
-            barPercent: 50,
-            sweetSpotStartPct: 55,
-            sweetSpotEndPct: 96,
-            explanation: "Requires at least one valid Volume knob sweep (Steps 3–4)."
-        ))
+            typicalRangeLabel: "Healthy: -110 to -76 dBFS",
+            scaleLeftLabel: "-50 dBFS · Scratchy",
+            scaleRightLabel: "-110 dBFS · Silent",
+            bar: defaultMidBar,
+            explanation: "Measures scratchy static from the internal wiper track while sweeping your Volume controls. Record Steps 3–4 to check Volume pot health."
+        )
     }
 
-    // 6. Upgrade #3: Dual-Condition '50s vs. Modern vs. Treble-Bleed Wiring Classifier
+    // 7. Volume Roll-Back Treble Shift (dB) — Modern vs. '50s Wiring
     let potS3Tone0 = bestS3 != nil ? analyzePotStep(loadWavFloat32(bestS3!.path)) : nil
     let potTone10  = potRhythm ?? (best2B != nil ? analyzePotStep(loadWavFloat32(best2B!.path)) : nil)
     if potS3Tone0 != nil || potTone10 != nil {
         let hasTrebleBleed = (potTone10?.trebleAtMinus6dB ?? -99.0) >= -2.2
-        var topology = "Modern Standard Wiring (No Treble-Bleed)"
         var wiringCode = "modern"
-        var details: [String] = []
+        let shiftDb: Double
+        let bar: CalibratedScaleBar
+        let rangeLbl: String
+        let leftLbl: String
+        let rightLbl: String
 
         if let p0 = potS3Tone0 {
             let is50s = p0.tone0RollbackTiltDeltaDb >= 2.8
             scalars.tone0RollbackTiltDb = roundTo(p0.tone0RollbackTiltDeltaDb, 2)
-            details.append(String(format: "Tone-0 Rollback %+.1f dB", p0.tone0RollbackTiltDeltaDb))
-            if hasTrebleBleed {
-                topology = is50s ? "1950s Vintage Wiring + Treble-Bleed Cap" : "Modern Wiring + Treble-Bleed Cap"
-                wiringCode = "treble_bleed"
+            wiringCode = hasTrebleBleed ? "treble_bleed" : (is50s ? "50s" : "modern")
+            shiftDb = p0.tone0RollbackTiltDeltaDb
+            if wiringCode == "modern" {
+                bar = makeCalibratedBar(value: shiftDb, leftValue: -9.0, rightValue: 9.0, healthyFrom: -8.5, healthyTo: 2.5)
+                rangeLbl = "Modern range: -8.5 to +2.5 dB"
             } else {
-                topology = is50s ? "1950s Vintage Wiring (No Treble-Bleed)" : "Modern Standard Wiring (No Treble-Bleed)"
-                wiringCode = is50s ? "50s" : "modern"
+                bar = makeCalibratedBar(value: shiftDb, leftValue: -9.0, rightValue: 9.0, healthyFrom: 2.8, healthyTo: 9.0)
+                rangeLbl = "'50s / Bleed range: +2.8 to +9.0 dB"
             }
-        } else if let p10 = potTone10 {
-            if hasTrebleBleed {
-                topology = "Treble-Bleed Cap Circuit"
-                wiringCode = "treble_bleed"
-            } else if p10.trebleAtMinus6dB >= -8.5 {
-                topology = "1950s-Style Wiring (No Treble-Bleed)"
-                wiringCode = "50s"
+            leftLbl = "-9 dB · Modern"
+            rightLbl = "+9 dB · '50s Wiring"
+        } else {
+            let t10Val = potTone10!.trebleAtMinus6dB
+            wiringCode = hasTrebleBleed ? "treble_bleed" : (t10Val >= -8.5 ? "50s" : "modern")
+            shiftDb = t10Val
+            if wiringCode == "modern" {
+                bar = makeCalibratedBar(value: shiftDb, leftValue: -16.0, rightValue: 2.0, healthyFrom: -15.5, healthyTo: -8.6)
+                rangeLbl = "Modern range: -15.5 to -8.6 dB"
             } else {
-                topology = "Modern Standard Wiring (No Treble-Bleed)"
-                wiringCode = "modern"
+                bar = makeCalibratedBar(value: shiftDb, leftValue: -16.0, rightValue: 2.0, healthyFrom: -8.5, healthyTo: 2.0)
+                rangeLbl = "'50s / Bleed range: -8.5 to +2.0 dB"
             }
+            leftLbl = "-16 dB · Modern"
+            rightLbl = "+2 dB · Treble-Bleed"
         }
         if let p10 = potTone10 {
             scalars.tone10RollbackTiltDb = roundTo(p10.trebleAtMinus6dB, 2)
         }
         scalars.wiringType = wiringCode
-        if let pR = potRhythm {
-            details.append(String(format: "%@ Tone-10 %+.1f dB", rhythmLbl, pR.trebleAtMinus6dB))
-        }
-        if bestS3 == nil, let pB = (best2B != nil ? analyzePotStep(loadWavFloat32(best2B!.path)) : nil) {
-            details.append(String(format: "%@ Tone-10 %+.1f dB", trebleLbl, pB.trebleAtMinus6dB))
-        }
 
-        let barVal = potTone10?.trebleAtMinus6dB ?? -10.0
-        let pct = clampPct((barVal + 18.0) / 22.0 * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 6,
+        let explain: String
+        switch wiringCode {
+        case "50s":
+            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB shift confirms 1950s Vintage Wiring, which keeps rolled-back guitar volumes clearer and more open.", shiftDb)
+        case "treble_bleed":
+            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB reading shows a Treble-Bleed circuit across the Volume pot that preserves highs as you turn down.", shiftDb)
+        default:
+            explain = String(format: "Measures how treble changes as you roll Volume down, which identifies how your control cavity is wired. Your %+.1f dB shift confirms Modern Standard Wiring—identical to '50s wiring at full Volume 10, with a smoother, darker treble roll-off as you turn Volume down.", shiftDb)
+        }
+        appendStandardMetric(
             id: "volume_rollback_wiring",
             group: "Electronics & Contact Health",
-            title: "Volume Roll-Back Brightness (Wiring Type)",
-            measuredValue: "\(details.joined(separator: " / ")) → \(topology)",
+            title: "Volume Roll-Back Treble Shift",
+            measuredValue: String(format: "%+.1f dB", shiftDb),
             status: "Healthy",
-            typicalRangeLabel: "Treble-Bleed: -1 to +3 dB @ Tone 10 • '50s Wiring: +3.5 to +9 dB @ Tone 0 • Modern: flat/darker @ Tone 0, -10 to -15 dB @ Tone 10",
-            barPercent: pct,
-            sweetSpotStartPct: 15.0,
-            sweetSpotEndPct: 92.0,
-            explanation: "'50s and Modern wiring are 100% electrically identical when Volume is at 10, differing only when you roll Volume back to clean up an amp. Sweeping Volume at Tone = 0 separates '50s wiring (which unloads the tone capacitor and jumps +4 to +9 dB brighter) from Modern wiring (which stays dark) by a massive 10 dB margin, while sweeping at Tone = 10 detects any Treble-Bleed capacitor."
-        ))
+            typicalRangeLabel: rangeLbl,
+            scaleLeftLabel: leftLbl,
+            scaleRightLabel: rightLbl,
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 6,
+        appendStandardMetric(
             id: "volume_rollback_wiring",
             group: "Electronics & Contact Health",
-            title: "Volume Roll-Back Brightness (Wiring Type)",
-            measuredValue: "Inconclusive",
+            title: "Volume Roll-Back Treble Shift",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Treble-Bleed • 1950s Vintage Wiring • Modern Standard Wiring",
-            barPercent: 50,
-            sweetSpotStartPct: 15,
-            sweetSpotEndPct: 92,
-            explanation: "Requires Volume pot sweeps (Steps 3 and 4) to classify internal harness topology."
-        ))
+            typicalRangeLabel: "Modern: -9 to +2.5 dB · '50s: +3 to +9 dB",
+            scaleLeftLabel: "-9 dB · Modern",
+            scaleRightLabel: "+9 dB · '50s Wiring",
+            bar: defaultMidBar,
+            explanation: "Measures how treble changes when rolling Volume down to identify Modern versus 1950s control wiring. Record Steps 3–4 to classify your guitar's wiring."
+        )
     }
 
-    // 7. Hum Shielding & Ground-Wire Safety (v2 single-file S1 OR legacy paired 1A+1B)
+    // 8 & 9. 60 Hz Hum Floor (dBFS) AND String-Touch Buzz Drop (dB) — two separate single-value cards!
     func selectMatchedQuietPair(_ stepA: String, _ stepB: String) -> (pathA: String, pathB: String)? {
         let wavsA = findAttemptWavs(for: resolveStepSpec(stepA)!, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
         let wavsB = findAttemptWavs(for: resolveStepSpec(stepB)!, attemptDirs: attemptDirs, flatSessionDir: sessionDir)
@@ -4605,97 +4735,106 @@ func scoreBenchSession(
 
     if let qOn = qHandsOn, let qOff = qHandsOff {
         let touchBuzzDelta = qOn.buzz180_900Db - qOff.buzz180_900Db
-        let verdict: String
-        let status: String
         var isGroundSafe = true
         if touchBuzzDelta > 3.0 {
-            verdict = "Polarity Warning (Louder on Touch!)"
-            status = "Attention"
             isGroundSafe = false
         } else if abs(touchBuzzDelta) < 0.8 && qOff.buzz180_900Db > -106.0 {
-            verdict = "Check Bridge Ground Wire"
-            status = "Attention"
             isGroundSafe = false
-        } else if qOn.hum60Db < -96.0 {
-            verdict = "Safe & Shielded"
-            status = "Healthy"
-        } else {
-            verdict = "Grounded (High Ambient Hum)"
-            status = "Attention"
         }
         scalars.hum60DbFS = roundTo(qOn.hum60Db, 2)
         scalars.touchBuzzDeltaDb = roundTo(touchBuzzDelta, 2)
         scalars.groundSafe = isGroundSafe
-        let pct = clampPct((-qOn.hum60Db - 75.0) / 55.0 * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 7,
+
+        // Card 8: 60 Hz Hum Floor (dBFS)
+        let humHealthy = qOn.hum60Db <= -96.0
+        let humBar = makeCalibratedBar(value: qOn.hum60Db, leftValue: -75.0, rightValue: -120.0, healthyFrom: -96.0, healthyTo: -120.0)
+        let humExplain = humHealthy
+            ? String(format: "Measures steady 60 Hz power-line hum from your pickups and control cavity while your hand rests on the strings. At %.1f dBFS, your hum floor is very quiet and won't turn into loud buzz under high amp gain.", qOn.hum60Db)
+            : String(format: "Measures steady 60 Hz power-line hum from your pickups and control cavity while your hand rests on the strings. At %.1f dBFS, ambient hum is elevated—common with single-coil pickups or sitting near a power supply.", qOn.hum60Db)
+        appendStandardMetric(
+            id: "hum_floor",
+            group: "Electronics & Contact Health",
+            title: "60 Hz Hum Floor",
+            measuredValue: String(format: "%.1f dBFS", qOn.hum60Db),
+            status: humHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: -120 to -96 dBFS",
+            scaleLeftLabel: "-75 dBFS · Hummy",
+            scaleRightLabel: "-120 dBFS · Quiet",
+            bar: humBar,
+            explanation: humExplain
+        )
+
+        // Card 9: Bridge Ground-Wire Drop (dB)
+        let gPlot = (isGroundSafe && touchBuzzDelta > -0.8) ? -1.2 : touchBuzzDelta
+        let groundBar = makeCalibratedBar(value: gPlot, leftValue: 5.0, rightValue: -15.0, healthyFrom: -0.8, healthyTo: -15.0)
+        let groundExplain: String
+        if isGroundSafe {
+            groundExplain = String(format: "Measures how much electrical buzz drops the instant your hand touches the metal strings compared to hands off. A %+.1f dB drop confirms your bridge ground wire and output jack polarity are wired safely.", touchBuzzDelta)
+        } else if touchBuzzDelta > 3.0 {
+            groundExplain = String(format: "Measures how electrical buzz changes when your hand touches the metal strings. Buzz jumped louder by %+.1f dB on touch, warning that hot and ground leads at the output jack may be reversed.", touchBuzzDelta)
+        } else {
+            groundExplain = String(format: "Measures how electrical buzz changes when your hand touches the metal strings. Almost no drop on touch (%+.1f dB) suggests the ground wire to your bridge or tailpiece stud may be disconnected.", touchBuzzDelta)
+        }
+        appendStandardMetric(
             id: "hum_shielding_ground",
             group: "Electronics & Contact Health",
-            title: "Hum Shielding & Ground-Wire Safety",
-            measuredValue: String(format: "%.1f dBFS Hum / %+.1f dB Touch Buzz Drop → %@", qOn.hum60Db, touchBuzzDelta, verdict),
-            status: status,
-            typicalRangeLabel: "Safe shielded humbucker: < -105 dBFS, drops on touch • Broken ground: 0 dB change • Reversed jack: +10 dB louder",
-            barPercent: pct,
-            sweetSpotStartPct: 52.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Compares 60 Hz power-line hum and 180–900 Hz electrical buzz with your hands off the guitar versus touching the strings in a single continuous window. When buzz drops cleanly on touch, it proves your bridge-ground wire is connected to the hardware and your output jack polarity is wired safely."
-        ))
+            title: "Bridge Ground-Wire Drop",
+            measuredValue: String(format: "%+.1f dB", touchBuzzDelta),
+            status: isGroundSafe ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: -15.0 to -0.8 dB",
+            scaleLeftLabel: "+5 dB · Ungrounded",
+            scaleRightLabel: "-15 dB · Grounded",
+            bar: groundBar,
+            explanation: groundExplain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 7,
+        appendStandardMetric(
+            id: "hum_floor",
+            group: "Electronics & Contact Health",
+            title: "60 Hz Hum Floor",
+            measuredValue: "Not Measured",
+            status: "Inconclusive",
+            typicalRangeLabel: "Healthy: -120 to -96 dBFS",
+            scaleLeftLabel: "-75 dBFS · Hummy",
+            scaleRightLabel: "-120 dBFS · Quiet",
+            bar: defaultMidBar,
+            explanation: "Measures steady 60 Hz power-line hum while your hand rests on the strings. Record Step 1 to measure your guitar's hum floor."
+        )
+        appendStandardMetric(
             id: "hum_shielding_ground",
             group: "Electronics & Contact Health",
-            title: "Hum Shielding & Ground-Wire Safety",
-            measuredValue: "Inconclusive",
+            title: "Bridge Ground-Wire Drop",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Safe shielded humbucker: < -105 dBFS, drops on touch",
-            barPercent: 50,
-            sweetSpotStartPct: 52,
-            sweetSpotEndPct: 96,
-            explanation: "Requires a clean hands-off to palm-mute shielding scan (Step 1)."
-        ))
+            typicalRangeLabel: "Healthy: -15.0 to -0.8 dB",
+            scaleLeftLabel: "+5 dB · Ungrounded",
+            scaleRightLabel: "-15 dB · Grounded",
+            bar: defaultMidBar,
+            explanation: "Measures how much electrical buzz drops when your hand touches the strings to verify bridge grounding. Record Step 1 to check ground safety."
+        )
     }
 
-    // 8. Upgrade #4: Loaded Pickup Resonance & Tone-Zero "Woman Tone" Peak
+    // 10 & 11. Pickup Treble Peak (kHz) AND Tone-Zero Peak (Hz) — two separate single-value cards!
+    var measuredF0Hz: Double? = nil
+    var measuredWomanHz: Double? = nil
     if let b2 = bestS2 {
         let ds = analyzeDualTonePickScrape(loadWavFloat32(b2.path))
-        scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
-        if hw.knobLayout == "1v0t" {
-            let status = ds.loadedF0Hz >= 1400 ? "Healthy" : "Attention"
-            let pct = clampPct((ds.loadedF0Hz - 1400.0) / (4600.0 - 1400.0) * 100.0)
-            metrics.append(ScorecardMetric(
-                number: 8,
-                id: "tone_zero_woman_tone",
-                group: "Electronics & Contact Health",
-                title: "Loaded Pickup Resonance",
-                measuredValue: String(format: "%.2f kHz Loaded f0 (No Tone Knob)", ds.loadedF0Hz / 1000.0),
-                status: status,
-                typicalRangeLabel: "Loaded 1 MΩ humbucker f0: 2.0–3.5 kHz • Single-coil f0: 3.0–5.0 kHz",
-                barPercent: pct,
-                sweetSpotStartPct: 22.0,
-                sweetSpotEndPct: 86.0,
-                explanation: "Measures the pickup's loaded treble resonant peak (f0) directly from broadband muted pick scrapes—with no tone pot or capacitor loading down the coil, more high-frequency resonance passes straight to your amplifier."
-            ))
-        } else {
-            scalars.womanToneTrebleHz = roundTo(ds.womanToneHz, 1)
-            let status = (ds.loadedF0Hz >= 1400 && ds.womanToneHz >= 170 && ds.womanToneHz <= 660) ? "Healthy" : "Attention"
-            let pct = clampPct((ds.womanToneHz - 140.0) / (560.0 - 140.0) * 100.0)
-            metrics.append(ScorecardMetric(
-                number: 8,
-                id: "tone_zero_woman_tone",
-                group: "Electronics & Contact Health",
-                title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
-                measuredValue: String(format: "%.2f kHz Loaded f0 / %.0f Hz Woman-Tone Peak (%@)", ds.loadedF0Hz / 1000.0, ds.womanToneHz, trebleLbl),
-                status: status,
-                typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz",
-                barPercent: pct,
-                sweetSpotStartPct: 22.0,
-                sweetSpotEndPct: 78.0,
-                explanation: "Dividing the muted pick-scrape spectrum at Tone = 10 by Tone = 0 cancels out pick friction and isolates both the pickup's loaded treble resonance (f0) and the warm Tone-0 'Woman Tone' capacitor peak at +75 dB above any interface noise floor or store lighting EMI."
-            ))
+        if ds.loadedF0Hz > 900 {
+            measuredF0Hz = ds.loadedF0Hz
+            scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
         }
-    } else if (best1A != nil && best1C != nil) || (best1D != nil && best1E != nil) {
-        var parts: [String] = []
+        if hw.knobLayout != "1v0t" && ds.womanToneHz > 80 {
+            measuredWomanHz = ds.womanToneHz
+            scalars.womanToneTrebleHz = roundTo(ds.womanToneHz, 1)
+        }
+    } else {
+        if let b1f = best1F {
+            let ds = analyzeDualTonePickScrape(loadWavFloat32(b1f.path))
+            if ds.loadedF0Hz > 1200 {
+                measuredF0Hz = ds.loadedF0Hz
+                scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
+            }
+        }
         var peaks: [Double] = []
         if let b1d = best1D, let b1e = best1E {
             let pairDE = selectMatchedQuietPair("1d_rhythm_t10_muted", "1e_rhythm_t0_muted") ?? (b1d.path, b1e.path)
@@ -4703,7 +4842,6 @@ func scoreBenchSession(
             let q0  = analyzeQuietStep(loadWavFloat32(pairDE.1), minHz: 255, maxHz: 750)
             let fw = q0.rawRiseDb >= 6.0 ? q0.rawPeakHz : computeWomanTonePeak(t10: q10, t0: q0)
             scalars.womanToneRhythmHz = roundTo(fw, 1)
-            parts.append(String(format: "%.0f Hz (%@)", fw, rhythmLbl))
             peaks.append(fw)
         }
         if let b1a = best1A, let b1c = best1C {
@@ -4712,85 +4850,120 @@ func scoreBenchSession(
             let q0  = analyzeQuietStep(loadWavFloat32(pairAC.1), minHz: 255, maxHz: 750)
             let fw = computeWomanTonePeak(t10: q10, t0: q0)
             scalars.womanToneTrebleHz = roundTo(fw, 1)
-            parts.append(String(format: "%.0f Hz (%@)", fw, trebleLbl))
             peaks.append(fw)
         }
-        if let b1f = best1F {
-            let ds = analyzeDualTonePickScrape(loadWavFloat32(b1f.path))
-            if ds.loadedF0Hz > 1200 {
-                scalars.pickupCutoffHz = roundTo(ds.loadedF0Hz, 1)
-                parts.append(String(format: "Loaded Cutoff %.2f kHz", ds.loadedF0Hz / 1000.0))
-            }
+        if !peaks.isEmpty {
+            measuredWomanHz = peaks.reduce(0.0, +) / Double(peaks.count)
         }
-        let avgPeak = peaks.reduce(0.0, +) / Double(max(1, peaks.count))
-        let status = (avgPeak >= 160.0 && avgPeak <= 620.0) ? "Healthy" : "Attention"
-        let pct = clampPct((avgPeak - 140.0) / (560.0 - 140.0) * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 8,
-            id: "tone_zero_woman_tone",
-            group: "Electronics & Contact Health",
-            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
-            measuredValue: parts.joined(separator: " / "),
-            status: status,
-            typicalRangeLabel: "0.022 µF Woman-Tone: 240–430 Hz • 0.047 µF cap: 170–260 Hz • Disconnected cap: no shift",
-            barPercent: pct,
-            sweetSpotStartPct: 22.0,
-            sweetSpotEndPct: 75.0,
-            explanation: "Measures the warm resonant bass-mid hump created when rolling Tone to 0 places the tone capacitor directly across the pickup coil, verifying Tone pot and capacitor health without opening the back plate."
-        ))
-    } else {
-        metrics.append(ScorecardMetric(
-            number: 8,
-            id: "tone_zero_woman_tone",
-            group: "Electronics & Contact Health",
-            title: "Loaded Pickup Resonance & Tone-Zero \"Woman Tone\"",
-            measuredValue: "Inconclusive",
-            status: "Inconclusive",
-            typicalRangeLabel: "Loaded 1 MΩ f0: 2.0–4.5 kHz • 0.022 µF Woman-Tone: 240–430 Hz",
-            barPercent: 50,
-            sweetSpotStartPct: 22,
-            sweetSpotEndPct: 75,
-            explanation: "Requires the Tone=10 / Tone=0 muted pick-scrape step (Step 2)."
-        ))
     }
 
-    // 9. Pickup Cover Squeal Resistance (Microphonics)
+    // Card 10: Pickup Treble Peak (Tone at 10) in kHz
+    if let f0Hz = measuredF0Hz {
+        let f0Khz = f0Hz / 1000.0
+        let f0Ok = f0Khz >= 1.50 && f0Khz <= 5.00
+        let f0Bar = makeCalibratedBar(value: f0Khz, leftValue: 1.20, rightValue: 5.20, healthyFrom: 1.50, healthyTo: 5.00)
+        appendStandardMetric(
+            id: "pickup_resonance",
+            group: "Electronics & Contact Health",
+            title: "Pickup Treble Peak (Tone at 10)",
+            measuredValue: String(format: "%.2f kHz", f0Khz),
+            status: f0Ok ? "Healthy" : "Attention",
+            typicalRangeLabel: "Typical: 1.50 – 5.00 kHz",
+            scaleLeftLabel: "1.2 kHz · Warm",
+            scaleRightLabel: "5.2 kHz · Bright",
+            bar: f0Bar,
+            explanation: String(format: "Measures the natural treble resonant peak of your pickup loaded by your guitar's pots and cable. A peak at %.2f kHz shapes your guitar's upper-mid bite—humbuckers typically sit around 2.0–2.8 kHz while single-coils sit brighter around 3.2–4.5 kHz.", f0Khz)
+        )
+    } else {
+        appendStandardMetric(
+            id: "pickup_resonance",
+            group: "Electronics & Contact Health",
+            title: "Pickup Treble Peak (Tone at 10)",
+            measuredValue: "Not Measured",
+            status: "Inconclusive",
+            typicalRangeLabel: "Typical: 1.50 – 5.00 kHz",
+            scaleLeftLabel: "1.2 kHz · Warm",
+            scaleRightLabel: "5.2 kHz · Bright",
+            bar: defaultMidBar,
+            explanation: "Measures the natural treble resonant peak of your pickup loaded by your guitar's pots and cable. Record Step 2 to measure your pickup's treble peak."
+        )
+    }
+
+    // Card 11: Tone-Zero Peak ("Woman Tone") in Hz (only on guitars with a Tone knob)
+    if hw.knobLayout != "1v0t" {
+        if let womanHz = measuredWomanHz {
+            let wOk = womanHz >= 170.0 && womanHz <= 620.0
+            let wBar = makeCalibratedBar(value: womanHz, leftValue: 130.0, rightValue: 680.0, healthyFrom: 170.0, healthyTo: 620.0)
+            let wExplain = wOk
+                ? String(format: "Measures the warm midrange resonant peak created by your tone capacitor when the Tone knob is rolled all the way to 0. Peaking at %.0f Hz confirms your tone pot and capacitor are working properly for smooth, vocal rolled-off lead tones.", womanHz)
+                : String(format: "Measures the resonant peak created by your tone capacitor when the Tone knob is rolled to 0. A reading of %.0f Hz falls outside normal capacitor ranges—check that the Tone knob reached 0 or inspect the tone capacitor solder joint.", womanHz)
+            appendStandardMetric(
+                id: "tone_zero_woman_tone",
+                group: "Electronics & Contact Health",
+                title: "Tone-Zero Peak (\"Woman Tone\")",
+                measuredValue: String(format: "%.0f Hz", womanHz),
+                status: wOk ? "Healthy" : "Attention",
+                typicalRangeLabel: "Healthy: 170 – 620 Hz",
+                scaleLeftLabel: "130 Hz · Deep",
+                scaleRightLabel: "680 Hz · Mid-Focused",
+                bar: wBar,
+                explanation: wExplain
+            )
+        } else {
+            appendStandardMetric(
+                id: "tone_zero_woman_tone",
+                group: "Electronics & Contact Health",
+                title: "Tone-Zero Peak (\"Woman Tone\")",
+                measuredValue: "Not Measured",
+                status: "Inconclusive",
+                typicalRangeLabel: "Healthy: 170 – 620 Hz",
+                scaleLeftLabel: "130 Hz · Deep",
+                scaleRightLabel: "680 Hz · Mid-Focused",
+                bar: defaultMidBar,
+                explanation: "Measures the warm midrange resonant peak created by your tone capacitor when Tone is rolled to 0. Record Step 2 to check your tone capacitor circuit."
+            )
+        }
+    }
+
+    // 12. Pickup Microphonic Squeal (dB)
     if let b6 = bestS6 {
         let mic = analyzeMicrophonicsStep(loadWavFloat32(b6.path), scaleLenM: scaleLenM)
         scalars.coverSquealRatioDb = roundTo(mic.squealRatioDb, 2)
         scalars.coverDecayMs = roundTo(mic.decay20dBMs, 1)
-        let status = (mic.squealRatioDb <= -26.0 && mic.decay20dBMs <= 140.0) ? "Healthy" : "Attention"
-        let pct = clampPct((-mic.squealRatioDb - 12.0) / 40.0 * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 9,
+        let isHealthy = mic.squealRatioDb <= -26.0 && mic.decay20dBMs <= 140.0
+        let plotVal = (!isHealthy && mic.squealRatioDb <= -26.0) ? -23.0 : mic.squealRatioDb
+        let bar = makeCalibratedBar(value: plotVal, leftValue: -12.0, rightValue: -48.0, healthyFrom: -26.0, healthyTo: -48.0)
+        let explain = isHealthy
+            ? String(format: "Measures high-pitched metallic pickup ringing relative to low body thump when you tap each pickup with your pick. At %.1f dB, your coils and covers are well damped and won't whistle into microphonic squeal under high amp gain.", mic.squealRatioDb)
+            : String(format: "Measures high-pitched metallic pickup ringing relative to low body thump when tapped. At %.1f dB, a loose cover or unpotted coil is ringing and may squeal at high stage volume or heavy distortion.", mic.squealRatioDb)
+        appendStandardMetric(
             id: "pickup_microphonics",
             group: "Electronics & Contact Health",
-            title: "Pickup Cover Squeal Resistance (Microphonics)",
-            measuredValue: String(format: "%.1f dB Squeal Ratio (%.0f ms Fast Damping)", mic.squealRatioDb, mic.decay20dBMs),
-            status: status,
-            typicalRangeLabel: "Potted / Tight Cover: < -30 dB, < 100 ms • Loose Microphonic Cover: > -20 dB, rings > 200 ms",
-            barPercent: pct,
-            sweetSpotStartPct: 45.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Compares high-pitched metallic cover ringing (1.8–4.5 kHz) against low wooden body thump (150–900 Hz) when you tap each pickup cover with your pick—a force-invariant ratio that cancels out tap strength. Strong high-frequency suppression below -30 dB with sub-100 ms damping means the covers sit snug against the bobbins and won't whistle into microphonic feedback."
-        ))
+            title: "Pickup Microphonic Squeal",
+            measuredValue: String(format: "%.1f dB", mic.squealRatioDb),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: -48.0 to -26.0 dB",
+            scaleLeftLabel: "-12 dB · Ringing",
+            scaleRightLabel: "-48 dB · Potted",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 9,
+        appendStandardMetric(
             id: "pickup_microphonics",
             group: "Electronics & Contact Health",
-            title: "Pickup Cover Squeal Resistance (Microphonics)",
-            measuredValue: "Inconclusive",
+            title: "Pickup Microphonic Squeal",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Potted / Tight Cover: < -30 dB, < 100 ms • Loose Cover: > -20 dB",
-            barPercent: 50,
-            sweetSpotStartPct: 45,
-            sweetSpotEndPct: 96,
-            explanation: "Requires a valid muted-string pickup cover tap test (Step 6)."
-        ))
+            typicalRangeLabel: "Healthy: -48.0 to -26.0 dB",
+            scaleLeftLabel: "-12 dB · Ringing",
+            scaleRightLabel: "-48 dB · Potted",
+            bar: defaultMidBar,
+            explanation: "Measures high-pitched metallic pickup ringing relative to low body thump when tapped. Record Step 6 to check microphonic squeal resistance."
+        )
     }
 
-    // 10. Upgrades #2 & #7: String Gauge & Comb-Deconvolved Freshness Baseline
+    // 13. Wound-String Brightness (dB)
     if let opens = ctx.openStrings, opens.count == 6 {
         let plainSum = opens[3].plainDiaMils + opens[4].plainDiaMils + opens[5].plainDiaMils
         let lowCrisp = opens[0].hiHarmDb
@@ -4800,84 +4973,90 @@ func scoreBenchSession(
         scalars.detectedTuning = detectedTuning
         scalars.woundCrispnessDb = roundTo(lowCrisp, 2)
         scalars.openMedianRmsDb = roundTo(medOpenRms, 2)
-        let status = lowCrisp >= -17.5 ? "Healthy" : "Attention"
-        let pct = clampPct((lowCrisp + 30.0) / 26.0 * 100.0)
-        metrics.append(ScorecardMetric(
-            number: 10,
+
+        let isHealthy = lowCrisp >= -17.5
+        let bar = makeCalibratedBar(value: lowCrisp, leftValue: -28.0, rightValue: -4.0, healthyFrom: -17.5, healthyTo: -4.0)
+        let explain = isHealthy
+            ? String(format: "Measures the strength of upper harmonics on your low wound 6th string relative to its fundamental note. At %.1f dB, your wound strings still have fresh harmonic bite rather than worn-out dullness.", lowCrisp)
+            : String(format: "Measures the strength of upper harmonics on your low wound 6th string relative to its fundamental note. At %.1f dB, the wound strings have lost high-harmonic snap—putting on fresh strings will restore clarity before adjusting amp EQ.", lowCrisp)
+        appendStandardMetric(
             id: "string_gauge_freshness",
             group: "Strings, Nut & Setup",
-            title: "String Gauge & Freshness Baseline",
-            measuredValue: String(format: "%@ (%.1f mil plain sum) / %.1f dB Wound Crispness", detectedSetLabel, plainSum, lowCrisp),
-            status: status,
-            typicalRangeLabel: "Fresh wound 6th (comb-deconvolved): -6 to -15 dB • Dead/corroded wound string: -19 to -28 dB",
-            barPercent: pct,
-            sweetSpotStartPct: 54.0,
-            sweetSpotEndPct: 95.0,
-            explanation: "Estimates physical plain-string thickness via clamped-end Theil-Sen harmonic dispersion (B across your scale length) and measures wound-string upper-harmonic brightness after mathematically removing where along the string your pick struck. Measuring gauge and freshness first prevents mistaking dead shop strings for dark pickups."
-        ))
+            title: "Wound-String Brightness",
+            measuredValue: String(format: "%.1f dB", lowCrisp),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: -17.5 to -4.0 dB",
+            scaleLeftLabel: "-28 dB · Dull",
+            scaleRightLabel: "-4 dB · Crisp",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 10,
+        appendStandardMetric(
             id: "string_gauge_freshness",
             group: "Strings, Nut & Setup",
-            title: "String Gauge & Freshness Baseline",
-            measuredValue: "Inconclusive",
+            title: "Wound-String Brightness",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Fresh wound 6th: -6 to -15 dB • Dead wound string: -19 to -28 dB",
-            barPercent: 50,
-            sweetSpotStartPct: 54,
-            sweetSpotEndPct: 95,
-            explanation: "Requires all 6 open strings (Step 7) to calculate string gauge and freshness."
-        ))
+            typicalRangeLabel: "Healthy: -17.5 to -4.0 dB",
+            scaleLeftLabel: "-28 dB · Dull",
+            scaleRightLabel: "-4 dB · Crisp",
+            bar: defaultMidBar,
+            explanation: "Measures upper-harmonic brightness on your low wound 6th string to tell fresh strings apart from dull ones. Record Step 7 to measure string brightness."
+        )
     }
 
-    // 11. Nut Slot Pinching (Post-Bend Tuning Return)
+    // 14. Nut Post-Bend Return (cents)
     if !cleanNutNotes.isEmpty {
         let sortedBySlot = cleanNutNotes.sorted { ($0.targetSlot ?? 0) > ($1.targetSlot ?? 0) }
-        let parts = sortedBySlot.map { n -> String in
-            let sName = (n.targetSlot == 2) ? "D String" : ((n.targetSlot == 3) ? "G String" : "B String")
-            return String(format: "%.1f cents (%@)", abs(n.centsOffset ?? 0), sName)
-        }
-        let maxAbs = sortedBySlot.map { abs($0.centsOffset ?? 0) }.max() ?? 0.0
-        scalars.nutMaxAbsCents = roundTo(maxAbs, 2)
+        var worstStringName = "G"
+        var maxAbs = 0.0
         for n in sortedBySlot {
             let v = roundTo(abs(n.centsOffset ?? 0), 2)
+            let sLbl = (n.targetSlot == 2) ? "D" : ((n.targetSlot == 3) ? "G" : "B")
+            if v >= maxAbs {
+                maxAbs = v
+                worstStringName = sLbl
+            }
             if n.targetSlot == 2 { scalars.nutDCents = v }
             else if n.targetSlot == 3 { scalars.nutGCents = v }
             else if n.targetSlot == 4 { scalars.nutBCents = v }
         }
-        let status = maxAbs <= 4.0 ? "Healthy" : "Attention"
-        let pct = clampPct(95.0 - min(88.0, maxAbs * 7.5))
-        metrics.append(ScorecardMetric(
-            number: 11,
+        scalars.nutMaxAbsCents = roundTo(maxAbs, 2)
+
+        let isHealthy = maxAbs <= 4.0
+        let bar = makeCalibratedBar(value: maxAbs, leftValue: 14.0, rightValue: 0.0, healthyFrom: 4.0, healthyTo: 0.0)
+        let explain = isHealthy
+            ? String(format: "Measures the largest tuning error (in cents, or hundredths of a semitone) left on an open string after releasing a full-step bend. Returning within %.1f cents confirms your nut slots let the strings glide back to pitch smoothly.", maxAbs)
+            : String(format: "Measures the largest tuning error (in cents, or hundredths of a semitone) left on an open string after releasing a full-step bend. Your %@ string stayed %.1f cents off pitch after bending, meaning that nut slot is pinching the string and needs nut lubricant or light slot polishing.", worstStringName, maxAbs)
+        appendStandardMetric(
             id: "nut_slot_pinching",
             group: "Strings, Nut & Setup",
-            title: "Nut Slot Pinching (Post-Bend Tuning Return)",
-            measuredValue: parts.joined(separator: " / "),
-            status: status,
-            typicalRangeLabel: "Lubricated Bone/TUSQ: < 1.5 cents • Mild slot drag: 1.5–4.0 cents • Pinching nut: 5–15 cents",
-            barPercent: pct,
-            sweetSpotStartPct: 62.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Measures how many hundredths of a semitone (cents) an open string stays out of tune after a whole-step bend pulls tension across the nut slot and releases. Return within 1.5 cents confirms a smooth, properly angled nut slot, whereas guitars scoring above 5 cents will bind and ping out of tune whenever you bend."
-        ))
+            title: "Nut Post-Bend Return",
+            measuredValue: String(format: "%.1f cents", maxAbs),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 0.0 – 4.0 cents",
+            scaleLeftLabel: "14 c · Pinching",
+            scaleRightLabel: "0 c · Smooth",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 11,
+        appendStandardMetric(
             id: "nut_slot_pinching",
             group: "Strings, Nut & Setup",
-            title: "Nut Slot Pinching (Post-Bend Tuning Return)",
-            measuredValue: "Inconclusive",
+            title: "Nut Post-Bend Return",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Lubricated Bone/TUSQ: < 1.5 cents • Pinching nut: 5–15 cents",
-            barPercent: 50,
-            sweetSpotStartPct: 62,
-            sweetSpotEndPct: 96,
-            explanation: "Requires Fret-3 string bends followed by clean open-string plucks (Step 8)."
-        ))
+            typicalRangeLabel: "Healthy: 0.0 – 4.0 cents",
+            scaleLeftLabel: "14 c · Pinching",
+            scaleRightLabel: "0 c · Smooth",
+            bar: defaultMidBar,
+            explanation: "Measures how many cents an open string stays out of tune after releasing a full-step bend. Record Step 8 to check for nut slot friction."
+        )
     }
 
-    // 12. Neck-Pickup Magnetic Pull ("Stratitis" Check) — from s11 [G15, B15, E15] or legacy 5C
+    // 15. Neck-Pickup Magnetic Pull (Hz)
     let stratSlotIdxs = has21Frets ? [0, 1, 5] : [0, 1, 4]
     let stratNotesS11 = stratSlotIdxs.compactMap { mergedS11.notesBySlot[$0] }
     let stratNotes: [CapturedNote] = stratNotesS11.count >= 2 ? stratNotesS11 : (merged5C.valid ? Array(merged5C.notesBySlot.values) : [])
@@ -4886,86 +5065,87 @@ func scoreBenchSession(
         let meanT60 = stratNotes.reduce(0.0) { $0 + $1.t60Energy } / Double(stratNotes.count)
         scalars.neckMagBeatHz = roundTo(medBeat, 2)
         scalars.fret15T60Sec = roundTo(meanT60, 3)
-        let status = (medBeat <= 2.8 && meanT60 >= 3.2) ? "Healthy" : "Attention"
-        let pct = clampPct(94.0 - min(84.0, medBeat * 14.0))
-        metrics.append(ScorecardMetric(
-            number: 12,
+
+        let isHealthy = medBeat <= 2.8 && meanT60 >= 2.8
+        let plotVal = (!isHealthy && medBeat <= 2.8) ? 3.3 : medBeat
+        let bar = makeCalibratedBar(value: plotVal, leftValue: 6.0, rightValue: 0.0, healthyFrom: 2.8, healthyTo: 0.0)
+        let explain = isHealthy
+            ? String(format: "Measures out-of-tune warble (in beats per second) at Fret 15 caused by the neck pickup magnet pulling on the vibrating string. At %.2f Hz, your neck pickup has plenty of string clearance so high notes ring pure.", medBeat)
+            : String(format: "Measures out-of-tune warble (in beats per second) at Fret 15 caused by the neck pickup magnet pulling on the vibrating string. Warbling at %.2f Hz indicates the neck pickup sits too close to the strings and should be lowered slightly.", medBeat)
+        appendStandardMetric(
             id: "neck_magnetic_pull",
             group: "Strings, Nut & Setup",
-            title: "Neck-Pickup Magnetic Pull (\"Stratitis\" Check)",
-            measuredValue: String(format: "%.1f Hz Beat Split / %.2f s Fret-15 Hang (%.2f s T60)", medBeat, meanT60 / 3.0, meanT60),
-            status: status,
-            typicalRangeLabel: "Healthy clearance: < 2.5 Hz split, > 1.1 s hang (> 3.3 s T60) • Pickup too close: > 4.0 Hz warble",
-            barPercent: pct,
-            sweetSpotStartPct: 56.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Checks high notes at Fret 15 on the neck/rhythm pickup, where an overly high magnet pulls asymmetrically on the vibrating string, choking sustain and splitting the note into an out-of-tune beating warble. Low beat splitting under 2.5 Hz confirms healthy pickup-to-string clearance."
-        ))
+            title: "Neck-Pickup Magnetic Pull",
+            measuredValue: String(format: "%.2f Hz", medBeat),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 0.00 – 2.80 Hz",
+            scaleLeftLabel: "6.0 Hz · Warbling",
+            scaleRightLabel: "0.0 Hz · Clear",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 12,
+        appendStandardMetric(
             id: "neck_magnetic_pull",
             group: "Strings, Nut & Setup",
-            title: "Neck-Pickup Magnetic Pull (\"Stratitis\" Check)",
-            measuredValue: "Inconclusive",
+            title: "Neck-Pickup Magnetic Pull",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Healthy clearance: < 2.5 Hz split • Pickup too close: > 4.0 Hz warble",
-            barPercent: 50,
-            sweetSpotStartPct: 56,
-            sweetSpotEndPct: 96,
-            explanation: "Requires Fret-15 treble string plucks on the neck/rhythm pickup (Step 11)."
-        ))
+            typicalRangeLabel: "Healthy: 0.00 – 2.80 Hz",
+            scaleLeftLabel: "6.0 Hz · Warbling",
+            scaleRightLabel: "0.0 Hz · Clear",
+            bar: defaultMidBar,
+            explanation: "Measures out-of-tune warble on high notes caused by the neck pickup magnet pulling too close to the strings. Record Step 11 to check pickup clearance."
+        )
     }
 
-    // 13. Upgrade #5: Fret Clearance & 12th-Fret Harmonic/Light-Touch Intonation
+    // 16. 12th-Fret Intonation Error (cents — largest single-string error across all 6 strings)
     if mergedS9.valid {
-        var buzzSamples: [Double] = []
-        if mergedS10.valid { buzzSamples.append(contentsOf: mergedS10.notesBySlot.values.map { $0.buzzFlat }) }
-        if mergedS11.valid { buzzSamples.append(contentsOf: mergedS11.notesBySlot.values.map { $0.buzzFlat }) }
-        if merged6B.valid  { buzzSamples.append(contentsOf: merged6B.notesBySlot.values.map { $0.buzzFlat }) }
-        if merged5A.valid  { buzzSamples.append(contentsOf: merged5A.notesBySlot.values.map { $0.buzzFlat }) }
-        if buzzSamples.isEmpty { buzzSamples.append(contentsOf: mergedS9.notesBySlot.values.map { $0.buzzFlat }) }
-        let medBuzz = medianVal(buzzSamples)
-        let buzzLabel = medBuzz < 0.015 ? "Zero Fret Buzz" : "Audible Fret Sizzle"
-
         let notes12 = (0..<6).compactMap { mergedS9.notesBySlot[$0] }
         let rawMeanSigned = notes12.reduce(0.0) { $0 + ($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
         let meanSigned = abs(rawMeanSigned) < 0.05 ? 0.0 : rawMeanSigned
         let meanAbs = notes12.reduce(0.0) { $0 + abs($1.centsOffset ?? 0) } / Double(max(1, notes12.count))
         let cVals = notes12.compactMap { $0.centsOffset }
         let spreadCents = (cVals.max() ?? 0.0) - (cVals.min() ?? 0.0)
-        scalars.fretBuzzIndex = roundTo(medBuzz, 5)
         scalars.fret12MeanIntonationCents = roundTo(meanSigned, 2)
         scalars.fret12SpreadCents = roundTo(spreadCents, 2)
-        let status = (medBuzz < 0.018 && meanAbs <= 6.5) ? "Healthy" : "Attention"
-        let pct = clampPct(95.0 - min(85.0, meanAbs * 6.5) - (medBuzz >= 0.018 ? 25.0 : 0.0))
-        metrics.append(ScorecardMetric(
-            number: 13,
+
+        let worstNote = notes12.max(by: { abs($0.centsOffset ?? 0) < abs($1.centsOffset ?? 0) })
+        let worstAbs = abs(worstNote?.centsOffset ?? 0)
+        let worstSigned = worstNote?.centsOffset ?? 0
+        let worstStr = STRING_ORDINALS[worstNote?.targetSlot ?? 3]
+
+        let isHealthy = worstAbs <= 8.0
+        let bar = makeCalibratedBar(value: worstAbs, leftValue: 18.0, rightValue: 0.0, healthyFrom: 8.0, healthyTo: 0.0)
+        let dirWord = worstSigned >= 0 ? "sharp" : "flat"
+        let explain = isHealthy
+            ? String(format: "Measures the largest pitch error among all 6 strings at the 12th fret compared to an exact octave above each open string (0 cents is exact). Even your furthest string (%@) stayed within %.1f cents (6-string average: %.1f cents), keeping chords in tune up the neck.", worstStr, worstAbs, meanAbs)
+            : String(format: "Measures the largest pitch error among all 6 strings at the 12th fret compared to an exact octave above each open string (0 cents is exact). Your %@ string was %.1f cents %@ at the 12th fret (6-string average: %.1f cents)—re-check open tuning and adjust that bridge saddle.", worstStr, worstAbs, dirWord, meanAbs)
+        appendStandardMetric(
             id: "fret_clearance_intonation",
             group: "Strings, Nut & Setup",
-            title: "Fret Clearance & 12th-Fret Intonation",
-            measuredValue: String(format: "%@ (%.4f) / %+.1f cents Light-Touch Intonation", buzzLabel, medBuzz, meanSigned),
-            status: status,
-            typicalRangeLabel: "Clean frets: < 0.015 flatness • Spot-on intonation: ±4 cents • Audible saddle error: > ±8 cents",
-            barPercent: pct,
-            sweetSpotStartPct: 58.0,
-            sweetSpotEndPct: 96.0,
-            explanation: "Checks the 2.5–7.5 kHz metallic rattle signature across fretted notes and compares each 12th-fret pitch against the 12th-fret harmonic / octave open pitch (taking the lowest-pitch feather touch to eliminate finger-pressure sharp bias). Clean clearance and sub-5-cent octave accuracy confirm level fretwork and compensated bridge saddles."
-        ))
+            title: "12th-Fret Intonation Error",
+            measuredValue: String(format: "%.1f cents", worstAbs),
+            status: isHealthy ? "Healthy" : "Attention",
+            typicalRangeLabel: "Healthy: 0.0 – 8.0 cents",
+            scaleLeftLabel: "18 c · Off",
+            scaleRightLabel: "0 c · Spot-On",
+            bar: bar,
+            explanation: explain
+        )
     } else {
-        metrics.append(ScorecardMetric(
-            number: 13,
+        appendStandardMetric(
             id: "fret_clearance_intonation",
             group: "Strings, Nut & Setup",
-            title: "Fret Clearance & 12th-Fret Intonation",
-            measuredValue: "Inconclusive",
+            title: "12th-Fret Intonation Error",
+            measuredValue: "Not Measured",
             status: "Inconclusive",
-            typicalRangeLabel: "Clean frets: < 0.015 flatness • Spot-on intonation: ±4 cents",
-            barPercent: 50,
-            sweetSpotStartPct: 58,
-            sweetSpotEndPct: 96,
-            explanation: "Requires 12th-fret notes across all 6 strings (Step 9) compared against open strings (Step 7)."
-        ))
+            typicalRangeLabel: "Healthy: 0.0 – 8.0 cents",
+            scaleLeftLabel: "18 c · Off",
+            scaleRightLabel: "0 c · Spot-On",
+            bar: defaultMidBar,
+            explanation: "Measures the largest 12th-fret pitch error across all 6 strings relative to their open strings. Record Steps 7 and 9 to check bridge intonation."
+        )
     }
 
     let healthyCnt = metrics.filter { $0.status == "Healthy" }.count

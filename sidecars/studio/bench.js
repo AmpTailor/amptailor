@@ -327,9 +327,6 @@
       liveTargetSec: 0,
       lastResult: null,
       errorText: '',
-
-      // Scorecard expansion state (click any card to expand/collapse)
-      expandedMetrics: {},
     };
 
     let statusPollTimer = 0;
@@ -437,9 +434,6 @@
         }
       }
 
-      if (st.latestScorecard) {
-        autoExpandAttentionMetrics(st.latestScorecard);
-      }
       renderTopbarGuitarPicker();
     }
 
@@ -1170,7 +1164,6 @@
         st.viewingRunMeta = res.runMeta || null;
         st.viewingScorecard = res.scorecard;
         st.viewingDriftReport = res.driftReport || null;
-        autoExpandAttentionMetrics(res.scorecard);
         st.tab = 'scorecard';
       } catch (err) {
         notify(`Load failed: ${err.message}`);
@@ -1178,14 +1171,6 @@
         st.loading = false;
         render();
       }
-    }
-
-    function autoExpandAttentionMetrics(sc) {
-      const next = {};
-      for (const m of sc?.metrics || []) {
-        if (m.status === 'Attention') next[m.number] = true;
-      }
-      st.expandedMetrics = next;
     }
 
     // -----------------------------------------------------------------------
@@ -1844,47 +1829,59 @@
             .map((m) => {
               const statusKey = String(m.status || 'Inconclusive').toLowerCase();
               const statusBadgeHtml =
+                statusKey === 'healthy'
+                  ? `<span class="bench-badge bench-badge--healthy">Healthy</span>`
+                  : statusKey === 'attention'
+                    ? `<span class="bench-badge bench-badge--attention">Needs Attention</span>`
+                    : `<span class="bench-badge bench-badge--inconclusive">Not Measured</span>`;
+              const cardCls =
                 statusKey === 'attention'
-                  ? `<span class="bench-badge bench-badge--attention">Attention</span>`
-                  : statusKey === 'inconclusive'
-                    ? `<span class="bench-badge bench-badge--inconclusive">Inconclusive</span>`
-                    : '';
+                  ? 'bench-metric-card bench-metric-card--attention'
+                  : 'bench-metric-card';
               const pinCls =
                 statusKey === 'healthy'
                   ? 'bench-range-pin--healthy'
                   : statusKey === 'attention'
                     ? 'bench-range-pin--attention'
                     : '';
-              const sweetLeft = Math.max(0, Math.min(95, Number(m.sweetSpotStartPct || 40)));
+              const sweetLeft = Math.max(0, Math.min(96, Number(m.sweetSpotStartPct ?? 40)));
               const sweetWidth = Math.max(
                 4,
-                Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct || 90) - sweetLeft)
+                Math.min(100 - sweetLeft, Number(m.sweetSpotEndPct ?? 100) - sweetLeft)
               );
-              const pinPos = Math.max(3, Math.min(97, Number(m.barPercent || 50)));
-              const isOpen = Boolean(st.expandedMetrics[m.number]);
+              const pinPos = Math.max(2.5, Math.min(97.5, Number(m.barPercent ?? 50)));
+              const leftAxis = m.scaleLeftLabel || '';
+              const rightAxis = m.scaleRightLabel || '';
 
               return `
-                <div class="bench-metric-card" data-bench-act="toggle-metric" data-metric-num="${m.number}">
+                <div class="${cardCls}">
                   <div class="bench-metric-card__top">
                     <span class="bench-metric-card__name">
                       <span class="bench-metric-card__num">${m.number}.</span>${esc(m.title)}
                     </span>
-                    <span style="display:inline-flex;align-items:center;gap:6px;">
-                      ${statusBadgeHtml}
-                      <span class="bench-chevron">${isOpen ? '&#9652;' : '&#9662;'}</span>
-                    </span>
+                    ${statusBadgeHtml}
                   </div>
-                  <div class="bench-metric-card__val">${esc(m.measuredValue)}</div>
+                  <div class="bench-metric-card__readout-row">
+                    <span class="bench-metric-card__val">${esc(m.measuredValue)}</span>
+                    <span class="bench-metric-card__target">${esc(m.typicalRangeLabel)}</span>
+                  </div>
                   <div class="bench-range-wrap">
                     <div class="bench-range-bar">
                       <div class="bench-range-sweet" style="left:${sweetLeft}%;width:${sweetWidth}%;"></div>
                       <div class="bench-range-pin ${pinCls}" style="left:${pinPos}%;"></div>
                     </div>
-                    <div class="bench-range-caption">
-                      <span>${esc(m.typicalRangeLabel)}</span>
-                    </div>
+                    ${
+                      leftAxis || rightAxis
+                        ? `
+                          <div class="bench-range-caption">
+                            <span>${esc(leftAxis)}</span>
+                            <span>${esc(rightAxis)}</span>
+                          </div>
+                        `
+                        : ''
+                    }
                   </div>
-                  ${isOpen ? `<p class="bench-metric-explain">${esc(m.explanation)}</p>` : ''}
+                  <p class="bench-metric-explain">${esc(m.explanation)}</p>
                 </div>
               `;
             })
@@ -1899,7 +1896,7 @@
         })
         .join('');
 
-      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 13;
+      const totalCount = Array.isArray(sc.metrics) ? sc.metrics.length : 16;
       const topNoticeHtml = isHistorical
         ? `
           <div class="bench-note-bar">
@@ -1921,7 +1918,6 @@
 
           <div class="bench-score-subbar">
             <span><strong>${esc(healthSummary)}</strong> &bull; Active in your AmpTailor chats</span>
-            <span style="font-size:11px;color:var(--cream-faint-dark);">Click any metric for details</span>
           </div>
 
           ${groupsHtml}
@@ -1988,6 +1984,10 @@
           const isLatest = r.runId === st.latestRun?.runId && r.status === 'active';
           const isDisc = r.status === 'discarded';
           const statusTxt = isDisc ? 'Discarded' : isLatest ? 'Latest' : 'Saved';
+          const totChecks =
+            r.totalMetrics ||
+            (r.healthyCount ?? 0) + (r.attentionCount ?? 0) + (r.inconclusiveCount ?? 0) ||
+            16;
 
           return `
             <div class="bench-run-row ${isLatest ? 'bench-run-row--latest' : ''} ${isDisc ? 'bench-run-row--discarded' : ''}">
@@ -1999,7 +1999,7 @@
                   </span>
                 </div>
                 <div class="bench-run-row__meta">
-                  ${r.healthyCount ?? 0} of 13 healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
+                  ${r.healthyCount ?? 0} of ${totChecks} healthy${r.detectedTuning ? ` &bull; ${esc(r.detectedTuning)}` : ''}${r.detectedStringSet ? ` &bull; ${esc(r.detectedStringSet)}` : ''}
                 </div>
                 ${r.changeNote ? `<div class="bench-run-row__note">${esc(r.changeNote)}</div>` : ''}
               </div>
@@ -2491,10 +2491,6 @@
         await redoCurrentStep();
       } else if (act === 'finish-step') {
         await finishCurrentCaptureEarly();
-      } else if (act === 'toggle-metric') {
-        const num = Number(target.getAttribute('data-metric-num'));
-        st.expandedMetrics[num] = !st.expandedMetrics[num];
-        render();
       }
     });
 
