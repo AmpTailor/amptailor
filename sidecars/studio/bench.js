@@ -129,16 +129,19 @@
       return finish(true, 24.75, '3way_lp', '2v2t', /\b24\b/.test(q) ? 24 : 22);
     }
     if (
-      /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|flying v|explorer|firebird|sheraton|casino|riviera)\b/.test(
+      /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|h-150|h-535|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|sheraton|casino|riviera)\b/.test(
         q
       )
     ) {
       return finish(true, 24.75, '3way_lp', '2v2t', 22);
     }
+    if (/\b(flying v|explorer|firebird)\b/.test(q)) {
+      return finish(true, 24.75, '3way_std', '1v1t', 22);
+    }
 
-    if (/\b(stratocaster|strat)\b/.test(q)) {
+    if (/\b(stratocaster|strat|g&l legacy|s-500)\b/.test(q)) {
       const isModernWired =
-        /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss)\b/.test(
+        /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss|g&l|s-500)\b/.test(
           q
         );
       if (isModernWired) {
@@ -147,7 +150,7 @@
       return finish(true, 25.5, '5way_strat', '1v2t_strat_vintage', /\b22\b/.test(q) ? 22 : 21);
     }
 
-    if (/\b(telecaster|tele|broadcaster|nocaster)\b/.test(q)) {
+    if (/\b(telecaster|tele|broadcaster|nocaster|asat)\b/.test(q)) {
       if (/\b(deluxe|custom|72|'72|troublemaker)\b/.test(q)) {
         return finish(true, 25.5, '3way_lp', '2v2t', 21);
       }
@@ -173,15 +176,18 @@
       return finish(true, 24.75, '3way_std', '2v2t', 24);
     }
 
-    if (/\b(ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
+    if (/\b(wolfgang|axis)\b/.test(q)) {
+      return finish(true, 25.5, '3way_std', '1v1t', 22);
+    }
+    if (/\b(pacifica|ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
       return finish(true, 25.5, '5way_strat', '1v1t', 22);
     }
     if (
-      /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|axis|wolfgang|evh|strandberg|boden)\b/.test(
+      /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|evh|strandberg|boden)\b/.test(
         q
       )
     ) {
-      const frets = /\b22\b/.test(q) || /\b(axis|wolfgang|evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
+      const frets = /\b22\b/.test(q) || /\b(evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
       return finish(true, 25.5, '5way_strat', '1v1t', frets);
     }
 
@@ -1141,12 +1147,7 @@
       if (!topbarGuitarSlotEl) return;
 
       if (!st.guitars.length && !st.activeGuitar) {
-        topbarGuitarSlotEl.innerHTML = `
-          <button type="button" class="guitar-picker-btn" data-gp-focus-add="1">
-            <span class="guitar-picker-btn__dot guitar-picker-btn__dot--empty"></span>
-            <span>+ Add Guitar</span>
-          </button>
-        `;
+        topbarGuitarSlotEl.innerHTML = '';
         return;
       }
 
@@ -1314,7 +1315,6 @@
       const spec = currentStepSpec();
       const phaseEl = rootEl.querySelector('#bench-phase-lbl');
       const vuEl = rootEl.querySelector('#bench-vu-fill');
-      const tmEl = rootEl.querySelector('#bench-timer-fill');
       const retryCdEl = rootEl.querySelector('#bench-retry-cd');
       const slotsGridEl = rootEl.querySelector('#bench-slots-grid');
       const slotsCountEl = rootEl.querySelector('#bench-slots-count');
@@ -1323,17 +1323,6 @@
 
       if (phaseEl) phaseEl.textContent = buildPhaseStatusLabel(spec);
       if (vuEl) vuEl.style.width = `${dbToMeterPct(st.liveRmsDb).toFixed(1)}%`;
-      if (tmEl) {
-        const pct =
-          spec?.triggerMode === 'event_notes' &&
-          Array.isArray(spec.slotLabels) &&
-          spec.slotLabels.length
-            ? Math.min(100, (st.liveCheckedSlots.length / spec.slotLabels.length) * 100)
-            : st.liveTargetSec > 0
-              ? Math.min(100, Math.max(0, (st.liveElapsedSec / st.liveTargetSec) * 100))
-              : 0;
-        tmEl.style.width = `${pct.toFixed(1)}%`;
-      }
       if (retryCdEl) {
         retryCdEl.textContent = `Try ${st.attempt + 1} in ${st.retryCountdownSec}s`;
       }
@@ -1488,14 +1477,21 @@
       `;
     }
 
+    function addSpecBarClass() {
+      const d = st.addDraft;
+      if (!d.name.trim() && !st.addCustomizeOpen) {
+        return 'bench-spec-line hidden';
+      }
+      return d.matched && !d.userCustomized
+        ? 'bench-spec-line bench-spec-line--matched'
+        : 'bench-spec-line';
+    }
+
     function updateAddGuitarPreviewInPlace() {
       const barEl = rootEl.querySelector('#bench-add-spec-bar');
       const wrapEl = rootEl.querySelector('#bench-add-customizer-wrap');
       if (barEl) {
-        barEl.className =
-          st.addDraft.matched && !st.addDraft.userCustomized
-            ? 'bench-spec-line bench-spec-line--matched'
-            : 'bench-spec-line';
+        barEl.className = addSpecBarClass();
         barEl.innerHTML = buildAddSpecBarInnerHtml();
       }
       if (wrapEl) {
@@ -1505,10 +1501,7 @@
 
     function renderAddGuitarView() {
       const d = st.addDraft;
-      const specBarCls =
-        d.matched && !d.userCustomized
-          ? 'bench-spec-line bench-spec-line--matched'
-          : 'bench-spec-line';
+      const specBarCls = addSpecBarClass();
 
       return `
         <div class="bench-scroll">
@@ -2075,9 +2068,6 @@
               </div>
               <div class="bench-vu-track">
                 <div id="bench-vu-fill" class="bench-vu-fill" style="width:${dbToMeterPct(st.liveRmsDb).toFixed(1)}%;"></div>
-              </div>
-              <div class="bench-timer-track">
-                <div id="bench-timer-fill" class="bench-timer-fill" style="width:${timerPct.toFixed(1)}%;"></div>
               </div>
             </div>
 

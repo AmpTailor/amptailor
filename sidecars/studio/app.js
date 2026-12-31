@@ -67,12 +67,12 @@
   function openNativeChatSplit(convId, { forceToggle = false } = {}) {
     if (!convId) return;
     if (window.sidecar?.ui?.toggleConversation) {
-      // Avoid accidentally toggling closed when clicking an already-open session
       if (forceToggle || state.splitOpenId !== convId) {
         window.sidecar.ui.toggleConversation(convId);
         state.splitOpenId = convId;
       }
     }
+    renderStageState();
   }
 
   function closeNativeChatSplit() {
@@ -80,6 +80,7 @@
       window.sidecar.ui.closeConversation();
     }
     state.splitOpenId = '';
+    renderStageState();
   }
 
   // -------------------------------------------------------------------------
@@ -374,6 +375,9 @@
 
     $('btn-pin-active').innerHTML = c.pinned ? '&#9733;' : '&#9734;';
     $('btn-archive-active').textContent = c.archived ? 'Restore' : 'Archive';
+    const isSplitOpen = state.splitOpenId === c.id;
+    $('btn-open-chat').classList.toggle('hidden', isSplitOpen);
+    $('btn-close-chat').classList.toggle('hidden', !isSplitOpen);
   }
 
   function setTab(nextTab) {

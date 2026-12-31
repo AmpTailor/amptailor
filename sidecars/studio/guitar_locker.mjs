@@ -210,17 +210,20 @@ export function lookupGuitarSpecsByModelName(rawName = '') {
     return finish(true, 'ESP / LTD Eclipse', 24.75, '3way_lp', '2v2t', frets);
   }
   if (
-    /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|flying v|explorer|firebird|sheraton|casino|riviera)\b/.test(
+    /\b(les paul|slash|lp standard|lp custom|lp studio|lp classic|lp tribute|h-150|h-535|\bsg\b|es-335|es335|es-339|es339|es-345|es-355|sheraton|casino|riviera)\b/.test(
       q
     )
   ) {
     return finish(true, '24.75" 4-Knob Set-Neck', 24.75, '3way_lp', '2v2t', 22);
   }
+  if (/\b(flying v|explorer|firebird)\b/.test(q)) {
+    return finish(true, '24.75" Set-Neck', 24.75, '3way_std', '1v1t', 22);
+  }
 
-  // 4. Fender / Squier Stratocaster Family
-  if (/\b(stratocaster|strat)\b/.test(q)) {
+  // 4. Fender / Squier / G&L Stratocaster Family
+  if (/\b(stratocaster|strat|g&l legacy|s-500)\b/.test(q)) {
     const isModernWired =
-      /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss)\b/.test(
+      /\b(american pro|am pro|pro ii|american ultra|ultra|player|deluxe|elite|plus|modern|performer|contemporary|hss|g&l|s-500)\b/.test(
         q
       );
     if (isModernWired) {
@@ -230,8 +233,8 @@ export function lookupGuitarSpecsByModelName(rawName = '') {
     return finish(true, 'Classic Stratocaster (Neck/Mid Tone)', 25.5, '5way_strat', '1v2t_strat_vintage', frets);
   }
 
-  // 5. Fender / Squier Telecaster Family
-  if (/\b(telecaster|tele|broadcaster|nocaster)\b/.test(q)) {
+  // 5. Fender / Squier / G&L Telecaster Family
+  if (/\b(telecaster|tele|broadcaster|nocaster|asat)\b/.test(q)) {
     if (/\b(deluxe|custom|72|'72|troublemaker)\b/.test(q)) {
       return finish(true, 'Telecaster Deluxe / Custom', 25.5, '3way_lp', '2v2t', 21);
     }
@@ -260,15 +263,18 @@ export function lookupGuitarSpecsByModelName(rawName = '') {
   }
 
   // 8. Modern / Superstrat / Shred Family
-  if (/\b(ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
+  if (/\b(wolfgang|axis)\b/.test(q)) {
+    return finish(true, '25.5" Dual-Humbucker', 25.5, '3way_std', '1v1t', 22);
+  }
+  if (/\b(pacifica|ibanez az|suhr classic|cutlass|anderson classic)\b/.test(q)) {
     return finish(true, '22-Fret Modern S-Style', 25.5, '5way_strat', '1v1t', 22);
   }
   if (
-    /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|axis|Wolfgang|evh|strandberg|boden)\b/i.test(
+    /\b(ibanez|\brg\b|jem|pia|\bjs\b|jackson|soloist|dinky|rhoads|charvel|dk24|so-cal|san dimas|esp|ltd|horizon|schecter|hellraiser|suhr|music man|majesty|jp6|jp15|evh|strandberg|boden)\b/i.test(
       q
     )
   ) {
-    const frets = /\b22\b/.test(q) || /\b(axis|wolfgang|evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
+    const frets = /\b22\b/.test(q) || /\b(evh|so-cal|san dimas)\b/.test(q) ? 22 : 24;
     return finish(true, 'Modern 25.5" Performance', 25.5, '5way_strat', '1v1t', frets);
   }
 
