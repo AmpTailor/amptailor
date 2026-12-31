@@ -19,11 +19,13 @@ import { fileURLToPath } from 'node:url';
 import {
   createGuitar,
   createGuitarBenchRun,
+  formatHardwareTraitsSummary,
   getGuitarWorkbenchDetail,
   getSafeGuitarRunDir,
   loadLockerIndex,
   loadSpecificGuitarRun,
   lookupGuitarSpecsByModelName,
+  normalizeHardwareTraits,
   prepareGuitarRunPartialRetest,
   readGuitarRecord,
   recordScoredGuitarRun,
@@ -1673,8 +1675,209 @@ async function handleBenchBootstrap() {
   };
 }
 
+function extractFirstJsonObject(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  const start = txt.indexOf('{');
+  const end = txt.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+  try {
+    const obj = JSON.parse(txt.slice(start, end + 1));
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSpecCacheFile() {
+  const dir = resolvePath(resolveAppDataDir(), 'plugin_data', 'amptailor');
+  mkdirSync(dir, { recursive: true });
+  return join(dir, 'guitar_spec_cache.json');
+}
+
+function readSpecCacheMap() {
+  const fp = resolveSpecCacheFile();
+  if (!existsSync(fp)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(fp, 'utf-8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSpecCacheEntry(key, value) {
+  try {
+    const cache = readSpecCacheMap();
+    const keys = Object.keys(cache);
+    if (keys.length > 250) {
+      delete cache[keys[0]];
+    }
+    cache[key] = value;
+    writeFileSync(resolveSpecCacheFile(), JSON.stringify(cache, null, 2) + '\n', { mode: 0o600 });
+  } catch {}
+}
+
+const inflightSpecLookups = new Map();
+
+async function runLiveAntigravityGuitarSpecLookup(rawName) {
+  const q = String(rawName || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  if (q.length < 2) {
+    const defTraits = normalizeHardwareTraits({});
+    return {
+      ok: true,
+      matched: false,
+      liveSearch: false,
+      matchedLabel: '',
+      ...defTraits,
+      summaryLine: formatHardwareTraitsSummary(defTraits),
+    };
+  }
+
+  const cacheKey = q.toLowerCase();
+  const cached = readSpecCacheMap()[cacheKey];
+  if (cached && typeof cached === 'object' && cached.v === 1) {
+    return { ...cached, ok: true, cached: true };
+  }
+
+  if (inflightSpecLookups.has(cacheKey)) {
+    return inflightSpecLookups.get(cacheKey);
+  }
+
+  const task = (async () => {
+    let tempConvId = '';
+    try {
+      const envProj = process.env.ANTIGRAVITY_PROJECT_ID || '';
+      const promptText = [
+        `Look up the official factory hardware specifications for the electric guitar model: "${q}".`,
+        `STRICT RULES:`,
+        `1. Call search_web to verify exact manufacturer specs whenever needed. Do NOT call read_file, write_file, edit_file, run_command, invoke_subagent, or ask_question.`,
+        `2. If "${q}" is NOT an identifiable real electric guitar brand or model (e.g. gibberish or "my custom DIY build"), reply ONLY with: {"matched":false}`,
+        `3. Verify these 4 exact physical traits for "${q}":`,
+        `   - scaleLengthInches: exact vibrating string scale length in inches as a number (e.g. 24.75 for Gibson/Epiphone Les Paul/SG/ES-335/Yamaha Revstar; 25.5 for Fender Strat/Tele/PRS Mark Holcomb/Ibanez RG; 25.0 for PRS Custom 24/22/Danelectro; 24.594 for PRS McCarty 594; 24.0 for Fender Jaguar/Mustang; 24.6 for Gretsch; 26.5 or 27.0 for baritones).`,
+        `   - fretCount: exact number of frets as an integer (e.g. 21, 22, 24, or 20).`,
+        `   - pickupSelector: MUST be one of:`,
+        `     * "3way_lp" (3-way toggle with Rhythm/Treble layout: Les Paul, SG, ES-335, McCarty 594, Tele Deluxe)`,
+        `     * "3way_std" (3-way toggle or 3-way blade for Bridge/Middle/Neck: Telecaster, Jaguar, Jazzmaster, Gretsch, Flying V, Explorer, Wolfgang)`,
+        `     * "5way_strat" (5-way blade selector: Stratocaster, Silver Sky, PRS Custom 24 5-way, Yamaha Revstar 5-way, Nashville Tele, Ibanez RG/AZ)`,
+        `     * "single_pickup" (single-pickup guitar with no pickup selector switch: Les Paul Junior, Esquire, EVH Frankenstrat, Tom DeLonge)`,
+        `   - knobLayout: MUST be one of:`,
+        `     * "2v2t" (2 independent Volume knobs + 2 independent Tone knobs: 4-knob Les Paul, SG, ES-335, McCarty 594, Tele Deluxe)`,
+        `     * "1v1t" (1 Master Volume + 1 Master Tone: Telecaster, PRS Custom 24, Yamaha Revstar, Ibanez, LP Junior, Jaguar, Jazzmaster)`,
+        `     * "1v2t_strat_vintage" (1 Master Volume + 2 Tone knobs wired to Neck & Middle ONLY with NO Bridge Tone control: vintage/classic/standard Stratocaster)`,
+        `     * "1v2t_strat_modern" (1 Master Volume + 2 Tone knobs where Tone 2 IS wired to the Bridge pickup: Fender American Pro/Pro II/Ultra/Player/Deluxe Strat, PRS Silver Sky, HSS Strat)`,
+        `     * "1v0t" (Volume knob only, NO Tone knob: EVH Frankenstrat, Richie Kotzen Telecaster, 1-knob metal guitars)`,
+        `4. Reply ONLY with a single raw JSON object and no other text:`,
+        `{"matched":true,"canonicalModel":"Exact Make & Model","scaleLengthInches":24.75,"pickupSelector":"3way_lp","knobLayout":"2v2t","fretCount":22}`,
+      ].join('\n');
+
+      const createPayload = {
+        title: `Guitar Spec Lookup: ${q.slice(0, 48)}`,
+        model: 'flash',
+        tags: ['amptailor-ephemeral-lookup'],
+        prompt: [{ text: promptText }],
+      };
+      if (envProj && envProj !== 'outside-of-project') {
+        createPayload.projectId = envProj;
+      }
+
+      const created = await callConversationService('CreateConversation', createPayload);
+      const rawConv = created?.conversation || created;
+      tempConvId = String(rawConv?.id || '').trim();
+      if (!tempConvId) {
+        throw new Error('Ephemeral lookup conversation was not created');
+      }
+
+      const deadline = Date.now() + 27000;
+      let parsedJson = null;
+
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 280));
+        const convResp = await callConversationService('GetConversation', {
+          conversationId: tempConvId,
+        });
+        const convObj = convResp?.conversation || convResp;
+        const runState = convObj?.state?.runState || '';
+        const tr = readConversationTranscript(tempConvId, { maxMessages: 20 });
+        const assistantMsgs = (tr.messages || []).filter((m) => m.role === 'assistant' && m.text);
+        for (let idx = assistantMsgs.length - 1; idx >= 0; idx--) {
+          const cand = extractFirstJsonObject(assistantMsgs[idx].text);
+          if (cand && typeof cand.matched === 'boolean') {
+            parsedJson = cand;
+            break;
+          }
+        }
+        if (parsedJson && runState === 'RUN_STATE_IDLE') {
+          break;
+        }
+        if (runState === 'RUN_STATE_IDLE' && assistantMsgs.length > 0) {
+          break;
+        }
+      }
+
+      if (!parsedJson || typeof parsedJson.matched !== 'boolean') {
+        throw new Error('Lookup did not return structured specs in time');
+      }
+
+      if (!parsedJson.matched) {
+        const defTraits = normalizeHardwareTraits({});
+        return {
+          ok: true,
+          v: 1,
+          matched: false,
+          liveSearch: true,
+          matchedLabel: '',
+          ...defTraits,
+          summaryLine: formatHardwareTraitsSummary(defTraits),
+        };
+      }
+
+      const traits = normalizeHardwareTraits({
+        scaleLengthInches: parsedJson.scaleLengthInches,
+        pickupSelector: parsedJson.pickupSelector,
+        knobLayout: parsedJson.knobLayout,
+        fretCount: parsedJson.fretCount,
+      });
+      const result = {
+        ok: true,
+        v: 1,
+        matched: true,
+        liveSearch: true,
+        matchedLabel: String(parsedJson.canonicalModel || q).trim(),
+        ...traits,
+        summaryLine: formatHardwareTraitsSummary(traits),
+      };
+      saveSpecCacheEntry(cacheKey, result);
+      return result;
+    } catch (err) {
+      console.error(`[amptailor] Live Gemini spec lookup fallback for "${q}":`, err.message);
+      const fallback = lookupGuitarSpecsByModelName(q);
+      return {
+        ...fallback,
+        liveSearch: false,
+      };
+    } finally {
+      if (tempConvId) {
+        await callConversationService('DeleteConversation', { conversationId: tempConvId }).catch(
+          () => {}
+        );
+      }
+    }
+  })();
+
+  inflightSpecLookups.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflightSpecLookups.delete(cacheKey);
+  }
+}
+
 async function handleGuitarLookupSpecs(data = {}) {
-  return lookupGuitarSpecsByModelName(data.name || data.model || '');
+  return runLiveAntigravityGuitarSpecLookup(data.name || data.model || '');
 }
 
 async function handleGuitarCreate(data = {}) {

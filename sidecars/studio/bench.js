@@ -265,9 +265,13 @@
       guitarMenuOpen: false,
       showAddGuitarForm: false,
       addCustomizeOpen: false,
+      lookupPending: false,
       addDraft: {
         name: '',
         matched: false,
+        matchedLabel: '',
+        lookupDone: false,
+        lookedUpQuery: '',
         userCustomized: false,
         scaleMode: '25.5',
         customScaleInches: '25.50',
@@ -345,6 +349,8 @@
 
     let statusPollTimer = 0;
     let countdownTimer = 0;
+    let lookupDebounceTimer = 0;
+    let lookupReqToken = 0;
     let seqToken = 0;
 
     function notify(msg) {
@@ -528,21 +534,92 @@
     // Guitar Creation, Selection & Editing
     // -----------------------------------------------------------------------
 
+    async function runLiveModelLookup(rawName) {
+      const q = String(rawName || '').trim();
+      if (q.length < 3 || st.addDraft.userCustomized) return null;
+      const myLookupToken = ++lookupReqToken;
+      st.lookupPending = true;
+      updateAddGuitarPreviewInPlace();
+      const lookBtn = rootEl.querySelector('#bench-lookup-btn');
+      if (lookBtn) {
+        lookBtn.disabled = true;
+        lookBtn.textContent = 'Looking up…';
+      }
+      try {
+        const res = await callBenchApi('lookup_specs', { name: q });
+        if (myLookupToken !== lookupReqToken) return null;
+        if (st.addDraft.name.trim().toLowerCase() !== q.toLowerCase()) return null;
+        st.addDraft.lookupDone = true;
+        st.addDraft.lookedUpQuery = q.toLowerCase();
+        if (!st.addDraft.userCustomized && res && res.ok !== false) {
+          const scFields = scaleToDraftFields(res.scaleLengthInches);
+          st.addDraft.matched = Boolean(res.matched);
+          st.addDraft.matchedLabel = res.matchedLabel || '';
+          st.addDraft.scaleMode = scFields.scaleMode;
+          st.addDraft.customScaleInches = scFields.customScaleInches;
+          st.addDraft.pickupSelector = res.pickupSelector || '3way_std';
+          st.addDraft.knobLayout = res.knobLayout || '1v1t';
+          st.addDraft.fretCount = Number(res.fretCount || 22);
+          st.addCustomizeOpen = !res.matched;
+        }
+        return res;
+      } catch {
+        if (myLookupToken === lookupReqToken && !st.addDraft.userCustomized) {
+          const res = lookupGuitarSpecsClient(q);
+          const scFields = scaleToDraftFields(res.scaleLengthInches);
+          st.addDraft.lookupDone = true;
+          st.addDraft.lookedUpQuery = q.toLowerCase();
+          st.addDraft.matched = res.matched;
+          st.addDraft.matchedLabel = '';
+          st.addDraft.scaleMode = scFields.scaleMode;
+          st.addDraft.customScaleInches = scFields.customScaleInches;
+          st.addDraft.pickupSelector = res.pickupSelector;
+          st.addDraft.knobLayout = res.knobLayout;
+          st.addDraft.fretCount = res.fretCount;
+          st.addCustomizeOpen = !res.matched;
+        }
+        return null;
+      } finally {
+        if (myLookupToken === lookupReqToken) {
+          st.lookupPending = false;
+          updateAddGuitarPreviewInPlace();
+          const btn = rootEl.querySelector('#bench-lookup-btn');
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Look Up';
+          }
+        }
+      }
+    }
+
     function applyAutoLookupToAddDraft(rawName) {
       st.addDraft.name = rawName;
+      if (lookupDebounceTimer) {
+        clearTimeout(lookupDebounceTimer);
+        lookupDebounceTimer = 0;
+      }
+      lookupReqToken++;
+      st.lookupPending = false;
+      const trimmed = rawName.trim();
+      if (!trimmed) {
+        st.addDraft.matched = false;
+        st.addDraft.matchedLabel = '';
+        st.addDraft.lookupDone = false;
+        st.addDraft.lookedUpQuery = '';
+        if (!st.addDraft.userCustomized) st.addCustomizeOpen = false;
+        return;
+      }
       if (st.addDraft.userCustomized) return;
-      const res = lookupGuitarSpecsClient(rawName);
-      const scFields = scaleToDraftFields(res.scaleLengthInches);
-      st.addDraft.matched = res.matched;
-      st.addDraft.scaleMode = scFields.scaleMode;
-      st.addDraft.customScaleInches = scFields.customScaleInches;
-      st.addDraft.pickupSelector = res.pickupSelector;
-      st.addDraft.knobLayout = res.knobLayout;
-      st.addDraft.fretCount = res.fretCount;
-      if (rawName.trim().length >= 3 && !res.matched) {
-        st.addCustomizeOpen = true;
-      } else if (res.matched) {
-        st.addCustomizeOpen = false;
+      if (st.addDraft.lookedUpQuery !== trimmed.toLowerCase()) {
+        st.addDraft.lookupDone = false;
+        st.addDraft.matched = false;
+        st.addDraft.matchedLabel = '';
+      }
+      if (trimmed.length >= 4) {
+        lookupDebounceTimer = setTimeout(() => {
+          lookupDebounceTimer = 0;
+          runLiveModelLookup(trimmed);
+        }, 780);
       }
     }
 
@@ -585,6 +662,25 @@
         if (inp) inp.focus();
         return;
       }
+      if (lookupDebounceTimer) {
+        clearTimeout(lookupDebounceTimer);
+        lookupDebounceTimer = 0;
+      }
+      // Ensure live Gemini spec lookup runs if not yet completed for this typed name
+      if (
+        !st.addDraft.userCustomized &&
+        (!st.addDraft.lookupDone || st.addDraft.lookedUpQuery !== name.toLowerCase())
+      ) {
+        await runLiveModelLookup(name);
+        // If Gemini could not identify a real production model, let the user confirm custom specs first
+        if (!st.addDraft.matched && !st.addDraft.userCustomized) {
+          st.addDraft.userCustomized = true;
+          st.addCustomizeOpen = true;
+          render();
+          notify('Confirm your guitar controls below, then click Add Guitar.');
+          return;
+        }
+      }
       st.loading = true;
       render();
       try {
@@ -611,6 +707,9 @@
         st.addDraft = {
           name: '',
           matched: false,
+          matchedLabel: '',
+          lookupDone: false,
+          lookedUpQuery: '',
           userCustomized: false,
           scaleMode: '25.5',
           customScaleInches: '25.50',
@@ -1456,19 +1555,36 @@
 
     function buildAddSpecBarInnerHtml() {
       const d = st.addDraft;
+      if (st.lookupPending) {
+        return `
+          <span style="display:inline-flex;align-items:center;gap:7px;">
+            <span class="filament-dot filament-dot--pulse"></span>
+            <span>Looking up specs for <strong>${esc(d.name.trim())}</strong>…</span>
+          </span>
+          <button type="button" class="bench-link-btn" data-bench-act="toggle-add-customize">
+            ${st.addCustomizeOpen ? 'Hide' : 'Customize'}
+          </button>
+        `;
+      }
       const summary = formatSpecsLine({
         scaleLengthInches: draftToScaleInches(d),
         pickupSelector: d.pickupSelector,
         knobLayout: d.knobLayout,
         fretCount: d.fretCount,
       });
-      const prefix = !d.name.trim()
-        ? 'Specs:'
-        : d.userCustomized
-          ? 'Custom specs:'
-          : d.matched
-            ? 'Auto-filled from model:'
-            : 'Default specs:';
+      if (d.lookupDone && !d.matched && !d.userCustomized) {
+        return `
+          <span>Model not found &mdash; choose your guitar's specs below:</span>
+          <button type="button" class="bench-link-btn" data-bench-act="toggle-add-customize">
+            ${st.addCustomizeOpen ? 'Hide' : 'Customize'}
+          </button>
+        `;
+      }
+      const prefix = d.userCustomized
+        ? 'Custom specs:'
+        : d.matchedLabel
+          ? `${d.matchedLabel}:`
+          : 'Specs:';
       return `
         <span>${esc(prefix)} <strong>${esc(summary)}</strong></span>
         <button type="button" class="bench-link-btn" data-bench-act="toggle-add-customize">
@@ -1479,7 +1595,8 @@
 
     function addSpecBarClass() {
       const d = st.addDraft;
-      if (!d.name.trim() && !st.addCustomizeOpen) {
+      if (st.lookupPending) return 'bench-spec-line';
+      if (!st.addCustomizeOpen && (!d.name.trim() || (!d.lookupDone && !d.userCustomized))) {
         return 'bench-spec-line hidden';
       }
       return d.matched && !d.userCustomized
@@ -1524,15 +1641,27 @@
 
             <div class="bench-field">
               <label class="bench-label" for="bench-add-name"><span>Guitar Make &amp; Model</span></label>
-              <input
-                id="bench-add-name"
-                type="text"
-                class="bench-input"
-                maxlength="80"
-                value="${esc(d.name)}"
-                placeholder="e.g. Epiphone Slash Les Paul, Fender Stratocaster, PRS Custom 24"
-                autocomplete="off"
-              />
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input
+                  id="bench-add-name"
+                  type="text"
+                  class="bench-input"
+                  style="flex:1;"
+                  maxlength="80"
+                  value="${esc(d.name)}"
+                  placeholder="e.g. Epiphone Slash Les Paul, Fender Stratocaster, PRS Custom 24"
+                  autocomplete="off"
+                />
+                <button
+                  id="bench-lookup-btn"
+                  type="button"
+                  class="pill-action-btn"
+                  data-bench-act="trigger-lookup"
+                  ${st.lookupPending || st.loading ? 'disabled' : ''}
+                >
+                  ${st.lookupPending ? 'Looking up…' : 'Look Up'}
+                </button>
+              </div>
             </div>
 
             <div id="bench-add-spec-bar" class="${specBarCls}">
@@ -2263,6 +2392,15 @@
       } else if (act === 'cancel-add-guitar') {
         st.showAddGuitarForm = false;
         render();
+      } else if (act === 'trigger-lookup') {
+        const name = st.addDraft.name.trim();
+        if (!name) {
+          const inp = rootEl.querySelector('#bench-add-name');
+          if (inp) inp.focus();
+          return;
+        }
+        st.addDraft.userCustomized = false;
+        await runLiveModelLookup(name);
       } else if (act === 'toggle-add-customize') {
         st.addCustomizeOpen = !st.addCustomizeOpen;
         render();

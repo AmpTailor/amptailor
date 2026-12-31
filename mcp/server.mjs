@@ -72,7 +72,7 @@ function callSidecarOnce(method, pathWithQuery, bodyObj = null) {
         path: pathWithQuery,
         method,
         headers,
-        timeout: 15000,
+        timeout: 38000,
       },
       (res) => {
         const chunks = [];
