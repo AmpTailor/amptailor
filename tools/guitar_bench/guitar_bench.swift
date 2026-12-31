@@ -234,8 +234,8 @@ let V2_BENCH_STEPS: [StepSpec] = [
         slotLabels: ["4th D Bend→Open", "3rd G Bend→Open", "2nd B Bend→Open"],
         lesPaulBadge: "Switch: TREBLE • D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open",
         standardBadge: "Switch: BRIDGE • D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open",
-        lesPaulPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds.",
-        standardPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds."
+        lesPaulPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each string up a full step at Fret 3, release completely, then pluck that open string cleanly for about 2 seconds until its box checks off.",
+        standardPrompt: "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each string up a full step at Fret 3, release completely, then pluck that open string cleanly for about 2 seconds until its box checks off."
     ),
     StepSpec(
         id: "s10_mid_neck_sustain",
@@ -737,7 +737,7 @@ func buildAdaptedSteps(for ctx: BenchSessionContext) -> [StepSpec] {
     let s8Badge = isSingle
         ? "D, G & B Strings: Full-Step Bend @ Fret 3 → Pluck Open"
         : "Pickup: \(hw.bridgePosLabel.uppercased()) • D, G & B: Full-Step Bend @ Fret 3 → Pluck Open"
-    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each up a full step at Fret 3, release, and pluck that open string cleanly for about 2 seconds."
+    let s8Prompt = "Do not retune. On the 4th (D), 3rd (G), and 2nd (B) strings: bend each string up a full step at Fret 3, release completely, then pluck that open string cleanly for about 2 seconds until its box checks off."
     raw.append(StepSpec(
         id: "s8_nut_postbend",
         aliases: ["s8", "4b_nut_binding_postbend", "4b"],
@@ -1331,19 +1331,56 @@ func upperLeadDefs(for fretCount: Int) -> [(slot: Int, label: String, stringIdx:
     ]
 }
 
-func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionContext) -> (checkedSlots: [Int], readyToAutoFinish: Bool) {
+struct LiveDiagPayload: Codable {
+    let stepId: String
+    let elapsedSec: Double
+    let checkedSlots: [Int]
+    let detail: String
+}
+
+// Matches post-bend open-string plucks on 4th (D, idx 2), 3rd (G, idx 3), and 2nd (B, idx 4).
+// Works seamlessly for BOTH silent left-hand Fret-3 bends (where only the released open pluck is audible)
+// AND picked Fret-3 bends (+250..+600 cents above open pitch, cleanly excluded by the [-125, +82] cent open window).
+func matchNutPostBendOpenNotes(_ notes: [CapturedNote], openRefs: [LockedOpenString]) -> [Int: CapturedNote] {
+    let targetIndices = [2, 3, 4]
+    var postBendOpenBySlot: [Int: CapturedNote] = [:]
+    let chronological = notes.sorted { $0.onsetSec < $1.onsetSec }
+    for var n in chronological where n.durSec >= 0.80 && n.rmsDb > -65.5 {
+        var matchedSlot = -1
+        var matchedCents = 0.0
+        var bestAbs = 999.0
+        for sIdx in targetIndices {
+            let cents = 1200.0 * log2(n.f1 / openRefs[sIdx].f1)
+            // [-125, +82] cents rejects Fret 1 (+100..+140c) and Fret-3 bends (+250..+600c)
+            // while capturing even severe -70c nut/tuning-post slips without cross-string collision
+            if cents >= -125.0 && cents <= 82.0 && abs(cents) < bestAbs {
+                bestAbs = abs(cents)
+                matchedSlot = sIdx
+                matchedCents = cents
+            }
+        }
+        if matchedSlot >= 0 {
+            n.targetSlot = matchedSlot
+            n.centsOffset = roundTo(matchedCents, 2)
+            postBendOpenBySlot[matchedSlot] = n
+        }
+    }
+    return postBendOpenBySlot
+}
+
+func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionContext) -> (checkedSlots: [Int], readyToAutoFinish: Bool, diagDetail: String) {
     let totalSec = Double(x.count) / TARGET_SR
     let scaleLenM = max(18.0, min(32.0, context.scaleLengthInches)) * 0.0254
 
     if stepId == "s6_cover_microphonics" {
-        guard totalSec >= 0.25 else { return ([], false) }
+        guard totalSec >= 0.25 else { return ([], false, "") }
         let mic = analyzeMicrophonicsStep(x, scaleLenM: scaleLenM)
         let cnt = min(6, max(0, mic.tapCount))
         let checked = cnt > 0 ? Array(0..<cnt) : []
-        return (checked, mic.tapCount >= 6)
+        return (checked, mic.tapCount >= 6, "taps=\(mic.tapCount)")
     }
 
-    guard totalSec >= 1.45 else { return ([], false) }
+    guard totalSec >= 1.35 else { return ([], false, "") }
     let openRefs = context.openStrings ?? defaultOpenStrings()
 
     switch stepId {
@@ -1353,49 +1390,26 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
         let settled = raw.filter { (totalSec - $0.onsetSec) >= 1.50 }
         let fit = fitOpenStringTuning(settled)
         let checked = fit.matchedBySlot.keys.sorted()
-        return (checked, checked.count == 6)
+        let detail = checked.compactMap { s -> String? in
+            guard let n = fit.matchedBySlot[s] else { return nil }
+            return String(format: "s%d@%.2fs:%.1fHz", s, n.onsetSec, n.f1)
+        }.joined(separator: " ")
+        return (checked, checked.count == 6, detail)
 
     case "s8_nut_postbend":
-        let targetIndices = [2, 3, 4] // D, G, B -> slots 0, 1, 2
-        let df4 = TARGET_SR / 4096.0
-        var earliestBendSec: [Int: Double] = [:]
-        var bendCounts: [Int: Int] = [:]
-        var pos = 0
-        while pos + 4096 <= x.count {
-            let p = fft4k.psd(x[pos..<(pos + 4096)])
-            var e = 0.0; for k in 3..<Int(4200.0/df4) { e += p[k] * df4 }
-            if 10.0 * log10(max(e, 1e-26)) > -66.0 {
-                var bk = Int(120.0/df4), bs = -1.0
-                for k in Int(120.0/df4)...Int(450.0/df4) {
-                    let s = p[k] + 0.9*p[2*k] + 0.7*p[3*k] - 1.4*p[k/2]
-                    if s > bs { bs = s; bk = k }
-                }
-                let f = Double(bk) * df4
-                for sIdx in targetIndices {
-                    let semi = 12.0 * log2(f / openRefs[sIdx].f1)
-                    if semi >= 2.0 && semi <= 6.6 {
-                        bendCounts[sIdx, default: 0] += 1
-                        if bendCounts[sIdx, default: 0] == 2 && earliestBendSec[sIdx] == nil {
-                            earliestBendSec[sIdx] = Double(pos) / TARGET_SR
-                        }
-                    }
-                }
-            }
-            pos += 4800
-        }
-        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 110.0, maxFreq: 380.0)
-            .filter { (totalSec - $0.onsetSec) >= 1.35 }
-        var checkedSet = Set<Int>()
-        for n in notes {
-            for (uiSlot, sIdx) in targetIndices.enumerated() {
-                if let tb = earliestBendSec[sIdx], n.onsetSec > tb + 0.35 {
-                    let cents = 1200.0 * log2(n.f1 / openRefs[sIdx].f1)
-                    if abs(cents) <= 45.0 { checkedSet.insert(uiSlot) }
-                }
+        let targetIndices = [2, 3, 4] // D, G, B -> UI slots 0, 1, 2
+        let settled = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 390.0)
+            .filter { (totalSec - $0.onsetSec) >= 1.15 }
+        let matched = matchNutPostBendOpenNotes(settled, openRefs: openRefs)
+        var checked: [Int] = []
+        var parts: [String] = []
+        for (uiSlot, sIdx) in targetIndices.enumerated() {
+            if let n = matched[sIdx] {
+                checked.append(uiSlot)
+                parts.append(String(format: "ui%d@%.2fs:%.1fHz(%+.1fc)", uiSlot, n.onsetSec, n.f1, n.centsOffset ?? 0))
             }
         }
-        let checked = checkedSet.sorted()
-        return (checked, checked.count == 3)
+        return (checked, checked.count == 3, parts.joined(separator: " "))
 
     case "s9_fret12_intonation":
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.15, minFreq: 130.0, maxFreq: 860.0)
@@ -1420,12 +1434,17 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
                 ready = true
             }
         }
-        return (checked, ready)
+        let detail = checked.compactMap { s -> String? in
+            guard let n = touchesBySlot[s]?.last else { return nil }
+            return String(format: "s%d@%.2fs:%.1fHz", s, n.onsetSec, n.f1)
+        }.joined(separator: " ")
+        return (checked, ready, detail)
 
     case "s10_mid_neck_sustain":
         let openF1 = openRefs[3].f1
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 1.15, minFreq: openF1 * 0.96, maxFreq: openF1 * pow(2.0, 17.0 / 12.0))
             .filter { (totalSec - $0.onsetSec) >= 1.70 && $0.rmsDb > -66.0 }
+            .sorted { $0.onsetSec < $1.onsetSec }
         var fracOffsets: [Double] = []
         for n in notes {
             let semi = 12.0 * log2(n.f1 / openF1)
@@ -1437,21 +1456,31 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
         }
         let sharpBias = max(0.0, min(0.36, medianVal(fracOffsets)))
         var checkedSet = Set<Int>()
+        var maxSequentialFret = 0
+        var parts: [String] = []
         for n in notes {
             let semiAdj = 12.0 * log2(n.f1 / openF1) - sharpBias
             let fret = Int(round(semiAdj))
             if fret >= 1 && fret <= 14 && abs(semiAdj - Double(fret)) <= 0.56 {
-                checkedSet.insert(fret - 1)
+                // Guard against jumping >4 frets ahead of chronological progress
+                if fret <= maxSequentialFret + 4 {
+                    checkedSet.insert(fret - 1)
+                    if fret > maxSequentialFret { maxSequentialFret = fret }
+                    parts.append(String(format: "F%d@%.2fs:%.1fHz", fret, n.onsetSec, n.f1))
+                } else {
+                    parts.append(String(format: "SKIP_JUMP_F%d@%.2fs:%.1fHz(max=%d)", fret, n.onsetSec, n.f1, maxSequentialFret))
+                }
             }
         }
         let checked = checkedSet.sorted()
-        return (checked, checked.count == 14)
+        return (checked, checked.count == 14, parts.joined(separator: " "))
 
     case "s11_upper_lead_and_stratitis":
         let targetDefs = upperLeadDefs(for: context.fretCount ?? 22)
         let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.95, minFreq: 310.0, maxFreq: 1350.0)
             .filter { (totalSec - $0.onsetSec) >= 1.65 && $0.rmsDb > -68.0 }
         var checkedSet = Set<Int>()
+        var parts: [String] = []
         for n in notes {
             var bestSlot = -1
             var bestDist = 0.66
@@ -1463,13 +1492,16 @@ func computeLiveEventSlots(stepId: String, x: [Float], context: BenchSessionCont
                     bestSlot = def.slot
                 }
             }
-            if bestSlot >= 0 { checkedSet.insert(bestSlot) }
+            if bestSlot >= 0 {
+                checkedSet.insert(bestSlot)
+                parts.append(String(format: "slot%d@%.2fs:%.1fHz", bestSlot, n.onsetSec, n.f1))
+            }
         }
         let checked = checkedSet.sorted()
-        return (checked, checked.count == targetDefs.count)
+        return (checked, checked.count == targetDefs.count, parts.joined(separator: " "))
 
     default:
-        return ([], false)
+        return ([], false, "")
     }
 }
 
@@ -1586,6 +1618,7 @@ func captureStepAudio(
     let tStart = Date()
     var tickCount = 0
     var liveCheckedSlots: [Int] = []
+    var prevLoggedDiagDetail = ""
     var autoFinishAt: Date? = nil
     var s1Cued = false
 
@@ -1612,10 +1645,19 @@ func captureStepAudio(
                 subPhase = "hands_off"
                 liveCheckedSlots = []
             }
-        } else if spec.triggerMode == "event_notes" && tel.triggered && !tel.done && tickCount % 4 == 0 && tel.progressSec >= (spec.id == "s6_cover_microphonics" ? 0.25 : 1.45) {
+        } else if spec.triggerMode == "event_notes" && tel.triggered && !tel.done && tickCount % 4 == 0 && tel.progressSec >= (spec.id == "s6_cover_microphonics" ? 0.25 : 1.35) {
             let snap = stream.snapshotSamples48k()
             let ev = computeLiveEventSlots(stepId: spec.id, x: snap, context: context)
+            let prevSlots = liveCheckedSlots
             liveCheckedSlots = ev.checkedSlots
+            if emitTelemetry && (ev.checkedSlots != prevSlots || (!ev.diagDetail.isEmpty && ev.diagDetail != prevLoggedDiagDetail)) {
+                prevLoggedDiagDetail = ev.diagDetail
+                let payload = LiveDiagPayload(stepId: spec.id, elapsedSec: roundTo(tel.progressSec, 2), checkedSlots: ev.checkedSlots, detail: ev.diagDetail)
+                if let d = try? JSONEncoder().encode(payload), let s = String(data: d, encoding: .utf8) {
+                    print("LIVE_DIAG:\(s)")
+                    fflush(stdout)
+                }
+            }
             if ev.readyToAutoFinish && autoFinishAt == nil {
                 autoFinishAt = Date().addingTimeInterval(spec.id == "s6_cover_microphonics" ? 0.45 : 0.32)
             }
@@ -2442,14 +2484,22 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
     }
 
     var onsets: [Int] = []
+    var lastOnsetPeakBlock = -100
+    var lastOnsetPeakEnv = -120.0
     var b = 2
     while b < nb - 15 {
         let prev = min(env[b - 1], env[b - 2])
-        if env[b] > -68.0 && (env[b] - prev) > 5.0 {
+        let sinceLast = b - lastOnsetPeakBlock
+        let isNormalOnset = sinceLast >= 26 && env[b] > -68.0 && (env[b] - prev) > 5.0
+        // Prevent a faint finger/bend-release bump (~ -65 dB) from blinding a real open pluck (+10..25 dB louder) 150-650 ms later
+        let isStrongOverrideOnset = sinceLast >= 6 && sinceLast < 26 && env[b] > -64.0 && (env[b] - prev) > 5.0 && ((env[b] - prev) > 8.5 || env[b] > lastOnsetPeakEnv + 5.0)
+        if isNormalOnset || isStrongOverrideOnset {
             var pk = b
             for k in b...min(nb - 1, b + 3) { if env[k] > env[pk] { pk = k } }
             onsets.append(max(0, (pk - 1) * hop))
-            b = pk + 26
+            lastOnsetPeakBlock = pk
+            lastOnsetPeakEnv = env[pk]
+            b = pk + 6
         } else { b += 1 }
     }
 
@@ -2532,13 +2582,18 @@ func extractCleanNotesV4(_ x: [Float], scaleLenM: Double, minDur: Double = 0.70,
                 bestK = pk1
             }
         }
-        let cand2 = bestK / 2
+        let cand2 = Int(round(Double(bestK) * 0.5))
         if Double(cand2) * df >= minFreq && bestK != cand3 {
             var pk1 = cand2
             for k in max(3, cand2 - 3)...min(activePsd.count - 4, cand2 + 3) { if activePsd[k] > activePsd[pk1] { pk1 = k } }
-            var pk3 = min(activePsd.count - 4, 3 * pk1)
-            for k in max(3, 3 * pk1 - 5)...min(activePsd.count - 4, 3 * pk1 + 5) { if activePsd[k] > activePsd[pk3] { pk3 = k } }
-            if activePsd[pk1] > nf * 35.0 && activePsd[pk3] > nf * 35.0 && activePsd[pk1] > activePsd[bestK] * 0.015 && (activePsd[pk1] + activePsd[pk3]) > activePsd[bestK] * 0.04 {
+            let cand3Half = Int(round(Double(bestK) * 1.5))
+            var pk3 = min(activePsd.count - 4, cand3Half)
+            for k in max(3, cand3Half - 6)...min(activePsd.count - 4, cand3Half + 6) { if activePsd[k] > activePsd[pk3] { pk3 = k } }
+            // Bridge humbuckers near the saddle frequently excite H2 +20..+26 dB above H1 on low frets & open G,
+            // while odd partials H1 (0.5x) and H3 (1.5x) remain far above noise floor (unlike 12th-fret natural harmonics where both H1 & H3 sit on nodes).
+            let bothOddPresent = activePsd[pk1] > nf * 35.0 && activePsd[pk3] > nf * 35.0 && activePsd[pk1] > activePsd[bestK] * 0.0010 && (activePsd[pk1] + activePsd[pk3]) > activePsd[bestK] * 0.015
+            let strongSubFund = activePsd[pk1] > nf * 120.0 && activePsd[pk1] > activePsd[bestK] * 0.020
+            if bothOddPresent || strongSubFund {
                 bestK = pk1
             }
         }
@@ -2797,6 +2852,7 @@ struct StepValidationResult: Codable {
     let metricsPreview: [String: Double]
     let summaryText: String
     let capturedNotes: [CapturedNote]
+    var rawNotes: [CapturedNote]? = nil
 }
 
 func formatMissedStrings(_ indices: [Int]) -> String {
@@ -3308,86 +3364,47 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             }
             let qScore = roundTo(120.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.25, 2)
             let names = verified.map { $0.name }.joined(separator: " ")
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names))", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Locked \(fit.tuningName) (\(names))", capturedNotes: verified, rawNotes: rawNotes)
         } else {
             let missedDesc = missedSlots.isEmpty ? "one or more strings" : formatMissedStrings(missedSlots)
             let prompt = verified.isEmpty
                 ? "Didn't catch distinct open strings—pluck each open string from 6th (thickest) down to 1st (thinnest), letting each ring 2 seconds."
                 : "Got \(verified.count) of 6 open strings—missed \(missedDesc); pluck each open string from 6th to 1st and let each ring 2 seconds."
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 18.0, 2), errorCode: "INCOMPLETE_OPEN_STRINGS", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 open strings", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 18.0, 2), errorCode: "INCOMPLETE_OPEN_STRINGS", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 open strings", capturedNotes: verified, rawNotes: rawNotes)
         }
 
     // ------------------------------------------------------------------------
-    // v2 Step 8 (alias 4B): Nut Pinching Post-Bend (Strings 4=D, 3=G, 2=B)
+    // v2 Step 9 (id s8_nut_postbend, alias 4B): Nut Pinching Post-Bend (Strings 4=D, 3=G, 2=B)
     // ------------------------------------------------------------------------
     case "s8_nut_postbend":
         let openRefs = context.openStrings ?? defaultOpenStrings()
         let targetIndices = [2, 3, 4]
+        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 390.0)
+        let postBendOpenBySlot = matchNutPostBendOpenNotes(notes, openRefs: openRefs)
 
-        let df4 = TARGET_SR / 4096.0
-        var earliestBendSec: [Int: Double] = [:]
-        var bendFrameCounts: [Int: Int] = [2: 0, 3: 0, 4: 0]
-        var pos = 0
-        while pos + 4096 <= x.count {
-            let p = fft4k.psd(x[pos..<(pos + 4096)])
-            var e = 0.0
-            for k in 3..<Int(4200.0 / df4) { e += p[k] * df4 }
-            if 10.0 * log10(max(e, 1e-26)) > -66.0 {
-                var bk = Int(120.0 / df4), bs = -1.0
-                for k in Int(120.0 / df4)...Int(450.0 / df4) {
-                    let s = p[k] + 0.9 * p[2*k] + 0.7 * p[3*k] - 1.4 * p[k/2]
-                    if s > bs { bs = s; bk = k }
-                }
-                let f = Double(bk) * df4
-                for sIdx in targetIndices {
-                    let semi = 12.0 * log2(f / openRefs[sIdx].f1)
-                    if semi >= 2.0 && semi <= 6.6 {
-                        bendFrameCounts[sIdx, default: 0] += 1
-                        if bendFrameCounts[sIdx, default: 0] == 2 && earliestBendSec[sIdx] == nil {
-                            earliestBendSec[sIdx] = Double(pos) / TARGET_SR
-                        }
-                    }
-                }
-            }
-            pos += 4800
-        }
-
-        let notes = extractCleanNotesV4(x, scaleLenM: scaleLenM, minDur: 0.80, minFreq: 110.0, maxFreq: 380.0)
-        var postBendOpenBySlot: [Int: CapturedNote] = [:]
-        for var n in notes {
-            for sIdx in targetIndices {
-                guard let tBend = earliestBendSec[sIdx], n.onsetSec > tBend + 0.35 else { continue }
-                let cents = 1200.0 * log2(n.f1 / openRefs[sIdx].f1)
-                if abs(cents) <= 45.0 {
-                    n.targetSlot = sIdx
-                    n.centsOffset = roundTo(cents, 2)
-                    postBendOpenBySlot[sIdx] = n
-                }
-            }
-        }
-
-        let bendsDetected = earliestBendSec.count
         let verifiedOpens = targetIndices.compactMap { postBendOpenBySlot[$0] }
+        let missedTargetIndices = targetIndices.filter { postBendOpenBySlot[$0] == nil }
         var preview: [String: Double] = [
-            "bentStringsDetected": Double(bendsDetected),
+            "rawNotesDetected": Double(notes.count),
             "postBendOpenStrings": Double(verifiedOpens.count)
         ]
         if let dNote = postBendOpenBySlot[2] { preview["dNutCents"] = dNote.centsOffset ?? 0 }
         if let gNote = postBendOpenBySlot[3] { preview["gNutCents"] = gNote.centsOffset ?? 0 }
         if let bNote = postBendOpenBySlot[4] { preview["bNutCents"] = bNote.centsOffset ?? 0 }
 
-        if bendsDetected < 2 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 15.0, errorCode: "NO_BENDS_DETECTED", retryPrompt: "Didn't catch the Fret-3 bends—bend the D, G, and B strings up a full step at Fret 3, release, then pluck each open string cleanly.", metricsPreview: preview, summaryText: "Fewer than 2 string bends detected", capturedNotes: verifiedOpens)
-        }
         if verifiedOpens.count < 2 {
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 25.0 + Double(verifiedOpens.count) * 20.0, errorCode: "NO_POSTBEND_OPEN_PLUCKS", retryPrompt: "I heard the bends, great—now remember to release each bend and pluck the OPEN string cleanly so I can measure nut return.", metricsPreview: preview, summaryText: "Bends detected (\(bendsDetected)) without post-bend open plucks (\(verifiedOpens.count)/3)", capturedNotes: verifiedOpens)
+            let missedLbl = missedTargetIndices.isEmpty ? "the D, G, and B strings" : formatMissedStrings(missedTargetIndices)
+            let prompt = verifiedOpens.isEmpty
+                ? "Didn't catch the released open plucks—on the 4th (D), 3rd (G), and 2nd (B) strings, bend up at Fret 3, release completely, then pluck each OPEN string cleanly for 2 seconds."
+                : "Caught \(verifiedOpens.count) of 3 post-bend open strings (missed \(missedLbl))—bend at Fret 3, release completely, then pluck each open string and let it ring 2 seconds."
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: 25.0 + Double(verifiedOpens.count) * 20.0, errorCode: "NO_POSTBEND_OPEN_PLUCKS", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verifiedOpens.count)/3 post-bend open strings", capturedNotes: verifiedOpens, rawNotes: notes)
         }
 
-        let qScore = roundTo(100.0 + Double(verifiedOpens.count) * 25.0 + verifiedOpens.reduce(0.0) { $0 + min(3.0, $1.durSec) * 4.0 }, 2)
+        let qScore = roundTo(100.0 + Double(verifiedOpens.count) * 35.0 + verifiedOpens.reduce(0.0) { $0 + min(3.0, $1.durSec) * 4.0 }, 2)
         let parts = verifiedOpens.map { n -> String in
             String(format: "%@ %+.1fc", STRING_SHORT[n.targetSlot ?? 3], n.centsOffset ?? 0)
         }
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Post-bend nut return: " + parts.joined(separator: " • "), capturedNotes: verifiedOpens)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: "Post-bend nut return: " + parts.joined(separator: " • "), capturedNotes: verifiedOpens, rawNotes: notes)
 
     // ------------------------------------------------------------------------
     // Legacy 5A: Fret 1 All 6 Strings
@@ -3515,11 +3532,11 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let prompt = verified.isEmpty
                 ? "Didn't catch Fret-12 notes—press lightly behind the 12th fret on each string from 6th to 1st and let each ring 2 seconds."
                 : "Got \(verified.count) of 6 strings at Fret 12—missed \(formatMissedStrings(missed))."
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 16.0, 2), errorCode: "INCOMPLETE_FRET12", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-12 strings", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: roundTo(Double(verified.count) * 16.0, 2), errorCode: "INCOMPLETE_FRET12", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/6 Fret-12 strings", capturedNotes: verified, rawNotes: notes)
         }
 
         let qScore = roundTo(120.0 + Double(harmonicLockedCount) * 4.0 + verified.reduce(0.0) { $0 + noteQualityScore($1) } * 0.2 - abs(meanCents) * 0.5, 2)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "6/6 Fret-12 strings • Mean intonation %+.1f cents", meanCents), capturedNotes: verified)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "6/6 Fret-12 strings • Mean intonation %+.1f cents", meanCents), capturedNotes: verified, rawNotes: notes)
 
     // ------------------------------------------------------------------------
     // v2 Step 11: Upper-Register Lead Sustain (Frets 15-21 or 15-19) & Magnetic Pull
@@ -3576,12 +3593,12 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let missedStr = missedLabels.joined(separator: ", ")
             let fretList = has21 ? "15/17/19/21" : "15/17/19"
             let prompt = "Captured \(verified.count) of \(expectedTotal) upper-fret notes (missed \(missedStr))—play G-15, B-\(fretList), and High-E \(fretList) (~2 seconds each)."
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 14.0, errorCode: "INCOMPLETE_UPPER_LEAD", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/\(expectedTotal) upper-register notes", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 14.0, errorCode: "INCOMPLETE_UPPER_LEAD", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/\(expectedTotal) upper-register notes", capturedNotes: verified, rawNotes: notes)
         }
 
         let qScore = roundTo(115.0 + Double(verified.count) * 10.0 + medLeadT60 * 3.0, 2)
         let summary = String(format: "%d/%d lead notes • Hang %.2f s (%.2f s T60) • Beat split %.2f Hz", verified.count, expectedTotal, medLeadT60 / 3.0, medLeadT60, medPolSplit)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: verified)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: summary, capturedNotes: verified, rawNotes: notes)
 
     // Legacy 5C: Fret 15 Neck Magnetic Pull (3 notes: G15, B15, E15)
     case "5c_fret15_neck_stratitis":
@@ -3671,14 +3688,15 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
         let sharpBias = max(0.0, min(0.36, medianVal(fracOffsets)))
 
         var byFret: [Int: CapturedNote] = [:]
-        for var n in notes where n.rmsDb > -66.0 {
+        var maxSequentialFret = 0
+        for var n in notes.sorted(by: { $0.onsetSec < $1.onsetSec }) where n.rmsDb > -66.0 {
             let semiAdj = 12.0 * log2(n.f1 / openF1) - sharpBias
             let fret = Int(round(semiAdj))
             if fret >= 1 && fret <= maxFret && abs(semiAdj - Double(fret)) <= 0.56 {
-                let expectedOrderFret = Double(byFret.count + 1)
-                if fret > Int(expectedOrderFret) + 4 && notes.count >= minRequired {
+                if fret > maxSequentialFret + 4 {
                     continue
                 }
+                if fret > maxSequentialFret { maxSequentialFret = fret }
                 n.targetSlot = fret
                 if let cur = byFret[fret] {
                     if noteQualityScore(n) > noteQualityScore(cur) { byFret[fret] = n }
@@ -3703,11 +3721,11 @@ func validateStepWav(stepId: String, wavPath: String, context: inout BenchSessio
             let missedFrets = (1...maxFret).filter { byFret[$0] == nil }.map { String($0) }.joined(separator: ", ")
             let strName = is6A ? "3rd (G)" : "4th (D)"
             let prompt = "Only captured \(verified.count) of \(maxFret) frets on the \(strName) string (missed Frets \(missedFrets))—play Frets 1 through \(maxFret) steadily, 2 seconds per note."
-            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 8.0, errorCode: "INCOMPLETE_CHROMATIC_SWEEP", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/\(maxFret) frets", capturedNotes: verified)
+            return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: false, qualityScore: Double(verified.count) * 8.0, errorCode: "INCOMPLETE_CHROMATIC_SWEEP", retryPrompt: prompt, metricsPreview: preview, summaryText: "Captured \(verified.count)/\(maxFret) frets", capturedNotes: verified, rawNotes: notes)
         }
 
         let qScore = roundTo(100.0 + Double(verified.count) * 10.0 + medT60 * 3.0, 2)
-        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "%d/%d frets • Hang %.2f s (%.2f s T60, min %.2f s)", verified.count, maxFret, medT60 / 3.0, medT60, minT60), capturedNotes: verified)
+        return StepValidationResult(ok: true, step: canonical, wavPath: wavPath, valid: true, qualityScore: qScore, errorCode: nil, retryPrompt: nil, metricsPreview: preview, summaryText: String(format: "%d/%d frets • Hang %.2f s (%.2f s T60, min %.2f s)", verified.count, maxFret, medT60 / 3.0, medT60, minT60), capturedNotes: verified, rawNotes: notes)
 
     default:
         return StepValidationResult(ok: false, step: canonical, wavPath: wavPath, valid: false, qualityScore: 0, errorCode: "UNHANDLED_STEP", retryPrompt: nil, metricsPreview: [:], summaryText: "Unhandled step", capturedNotes: [])

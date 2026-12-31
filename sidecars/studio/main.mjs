@@ -11,7 +11,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
@@ -46,7 +46,43 @@ const GUITAR_BENCH_BUILD_SH = join(GUITAR_BENCH_DIR, 'build.sh');
 const GUITAR_BENCH_BIN = join(GUITAR_BENCH_DIR, 'guitar_bench');
 const MEMORY_ROOT = resolvePath(REPO_ROOT, 'memory');
 const BENCH_RUNS_ROOT = resolvePath(MEMORY_ROOT, 'bench_runs');
+const GLOBAL_BENCH_DIAG_LOG = resolvePath(MEMORY_ROOT, 'bench_diagnostics.jsonl');
 const VALID_BENCH_RUN_ID_RE = /^[A-Za-z0-9_-]{4,96}$/;
+
+function appendBenchDiagnostic(
+  event,
+  payload = {},
+  { guitarId = '', runId = '', runDir = '' } = {}
+) {
+  try {
+    mkdirSync(MEMORY_ROOT, { recursive: true });
+    const resolvedRunDir =
+      runDir || (guitarId && runId ? resolveBenchRunDirectory(guitarId, runId) : '');
+    const record = {
+      ts: new Date().toISOString(),
+      event,
+      ...(guitarId ? { guitarId } : {}),
+      ...(runId ? { runId } : {}),
+      ...payload,
+    };
+    const line = JSON.stringify(record) + '\n';
+    if (resolvedRunDir && existsSync(resolvedRunDir)) {
+      appendFileSync(join(resolvedRunDir, 'bench_diagnostics.jsonl'), line, { mode: 0o600 });
+    }
+    try {
+      if (existsSync(GLOBAL_BENCH_DIAG_LOG) && statSync(GLOBAL_BENCH_DIAG_LOG).size > 5 * 1024 * 1024) {
+        const tailLines = readFileSync(GLOBAL_BENCH_DIAG_LOG, 'utf-8')
+          .trim()
+          .split('\n')
+          .slice(-1500);
+        writeFileSync(GLOBAL_BENCH_DIAG_LOG, tailLines.join('\n') + '\n', { mode: 0o600 });
+      }
+    } catch {}
+    appendFileSync(GLOBAL_BENCH_DIAG_LOG, line, { mode: 0o600 });
+  } catch (err) {
+    console.error('[amptailor] Failed writing bench diagnostic log:', err?.message || err);
+  }
+}
 
 const STATIC_FILES = {
   '/styles.css': [join(__dirname, 'styles.css'), 'text/css; charset=utf-8'],
@@ -1929,7 +1965,13 @@ async function handleBenchPrepareRetest(data = {}) {
   const stepIds = Array.isArray(data.stepIds) ? data.stepIds : [];
   if (!guitarId) throw new Error('guitarId is required for partial re-test');
   const stepsResp = await execGuitarBenchJson(['list-steps']);
-  return prepareGuitarRunPartialRetest(guitarId, runId, stepIds, stepsResp.steps || []);
+  const res = prepareGuitarRunPartialRetest(guitarId, runId, stepIds, stepsResp.steps || []);
+  appendBenchDiagnostic(
+    'retest_prepared',
+    { stepIds: res.stepIds, archivedFiles: res.archivedFiles },
+    { guitarId, runId }
+  );
+  return res;
 }
 
 async function handleBenchResolveRun(data = {}) {
@@ -1938,6 +1980,7 @@ async function handleBenchResolveRun(data = {}) {
   const action = String(data.resolutionAction || data.action || '').trim();
   const changeNote = typeof data.changeNote === 'string' ? data.changeNote : '';
   const locker = resolveGuitarRun(guitarId, runId, { action, changeNote });
+  appendBenchDiagnostic('run_resolved', { action, changeNote }, { guitarId, runId });
   return { ok: true, locker };
 }
 
@@ -1963,6 +2006,17 @@ async function handleBenchSessionCreate(data = {}) {
     preferredDeviceUid: data.preferredDeviceUid,
     preferredChannel: data.preferredChannel,
   });
+
+  appendBenchDiagnostic(
+    'session_created',
+    {
+      provisionalRunNumber: createdRun.provisionalRunNumber,
+      context: createdRun.context,
+      preferredDeviceUid: data.preferredDeviceUid || '',
+      preferredChannel: data.preferredChannel || null,
+    },
+    { guitarId: createdRun.guitarId, runId: createdRun.runId, runDir: createdRun.runDir }
+  );
 
   return {
     ok: true,
@@ -2077,28 +2131,103 @@ async function handleBenchCaptureStart(data = {}) {
     args.push('--device', deviceId);
   }
 
+  appendBenchDiagnostic(
+    'capture_started',
+    {
+      captureId,
+      stepId,
+      attempt,
+      deviceId,
+      channel,
+      scale,
+      controlStyle,
+      pickupSelector,
+      knobLayout,
+      fretCount,
+      wavFile: basename(wavPath),
+    },
+    { guitarId, runId, runDir }
+  );
+
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   activeCaptureChild = child;
 
   let stdoutBuf = '';
   let stderrBuf = '';
   let lastJsonLine = '';
+  let loggedOnset = false;
+  let lastLoggedSubPhase = '';
+  let lastLoggedSlotsKey = '';
 
   const processLine = (line) => {
     const t = line.trim();
     if (!t) return;
+    if (t.startsWith('LIVE_DIAG:')) {
+      try {
+        const diag = JSON.parse(t.slice('LIVE_DIAG:'.length));
+        appendBenchDiagnostic(
+          'live_slots_diag',
+          {
+            captureId,
+            stepId,
+            attempt,
+            elapsedSec: diag.elapsedSec,
+            checkedSlots: diag.checkedSlots,
+            detail: diag.detail,
+          },
+          { guitarId, runId, runDir }
+        );
+      } catch {}
+      return;
+    }
     if (t.startsWith('TELEMETRY:')) {
       try {
         const tel = JSON.parse(t.slice('TELEMETRY:'.length));
         if (activeBenchCapture.captureId === captureId) {
+          const nextTriggered = Boolean(tel.triggered);
+          const nextSubPhase =
+            typeof tel.subPhase === 'string' ? tel.subPhase : activeBenchCapture.subPhase;
+          const nextSlots = Array.isArray(tel.checkedSlots)
+            ? tel.checkedSlots
+            : activeBenchCapture.checkedSlots;
+          if (nextTriggered && !loggedOnset) {
+            loggedOnset = true;
+            appendBenchDiagnostic(
+              'live_onset_triggered',
+              {
+                captureId,
+                stepId,
+                attempt,
+                waitedSec: tel.waitedSec,
+                rmsDb: tel.rmsDb,
+                peakDb: tel.peakDb,
+              },
+              { guitarId, runId, runDir }
+            );
+          }
+          if (nextSubPhase && nextSubPhase !== lastLoggedSubPhase) {
+            lastLoggedSubPhase = nextSubPhase;
+            appendBenchDiagnostic(
+              'live_subphase_changed',
+              { captureId, stepId, attempt, subPhase: nextSubPhase, elapsedSec: tel.elapsedSec },
+              { guitarId, runId, runDir }
+            );
+          }
+          const slotsKey = nextSlots.join(',');
+          if (slotsKey !== lastLoggedSlotsKey) {
+            lastLoggedSlotsKey = slotsKey;
+            appendBenchDiagnostic(
+              'live_checked_slots_changed',
+              { captureId, stepId, attempt, checkedSlots: nextSlots, elapsedSec: tel.elapsedSec },
+              { guitarId, runId, runDir }
+            );
+          }
           activeBenchCapture = {
             ...activeBenchCapture,
             phase: tel.phase || 'recording',
-            subPhase: typeof tel.subPhase === 'string' ? tel.subPhase : activeBenchCapture.subPhase,
-            checkedSlots: Array.isArray(tel.checkedSlots)
-              ? tel.checkedSlots
-              : activeBenchCapture.checkedSlots,
-            triggered: Boolean(tel.triggered),
+            subPhase: nextSubPhase,
+            checkedSlots: nextSlots,
+            triggered: nextTriggered,
             rmsDb: typeof tel.rmsDb === 'number' ? tel.rmsDb : activeBenchCapture.rmsDb,
             peakDb: typeof tel.peakDb === 'number' ? tel.peakDb : activeBenchCapture.peakDb,
             elapsedSec: typeof tel.elapsedSec === 'number' ? tel.elapsedSec : 0,
@@ -2133,6 +2262,17 @@ async function handleBenchCaptureStart(data = {}) {
     if (activeBenchCapture.captureId !== captureId) return;
 
     if (activeCaptureCancelled) {
+      appendBenchDiagnostic(
+        'capture_cancelled',
+        {
+          captureId,
+          stepId,
+          attempt,
+          elapsedSec: activeBenchCapture.elapsedSec,
+          finalCheckedSlots: activeBenchCapture.checkedSlots,
+        },
+        { guitarId, runId, runDir }
+      );
       activeBenchCapture = {
         ...activeBenchCapture,
         running: false,
@@ -2146,6 +2286,45 @@ async function handleBenchCaptureStart(data = {}) {
       try {
         const parsed = JSON.parse(lastJsonLine);
         if (parsed && parsed.ok !== false) {
+          appendBenchDiagnostic(
+            'capture_validated',
+            {
+              captureId,
+              stepId,
+              attempt,
+              valid: Boolean(parsed.valid),
+              errorCode: parsed.errorCode || null,
+              qualityScore: parsed.qualityScore ?? null,
+              summaryText: parsed.summaryText || '',
+              retryPrompt: parsed.retryPrompt || null,
+              metricsPreview: parsed.metricsPreview || {},
+              finalLiveCheckedSlots: activeBenchCapture.checkedSlots,
+              capturedNotesCount: Array.isArray(parsed.capturedNotes)
+                ? parsed.capturedNotes.length
+                : 0,
+              capturedNotes: (parsed.capturedNotes || []).map((n) => ({
+                slot: n.targetSlot ?? null,
+                name: n.name,
+                onsetSec: n.onsetSec,
+                durSec: n.durSec,
+                f1: n.f1,
+                cents: n.centsOffset ?? null,
+                rmsDb: n.rmsDb,
+                t60: n.t60Energy,
+              })),
+              rawNotesCount: Array.isArray(parsed.rawNotes) ? parsed.rawNotes.length : null,
+              rawNotes: Array.isArray(parsed.rawNotes)
+                ? parsed.rawNotes.map((n) => ({
+                    name: n.name,
+                    onsetSec: n.onsetSec,
+                    durSec: n.durSec,
+                    f1: n.f1,
+                    rmsDb: n.rmsDb,
+                  }))
+                : undefined,
+            },
+            { guitarId, runId, runDir }
+          );
           activeBenchCapture = {
             ...activeBenchCapture,
             running: false,
@@ -2156,6 +2335,11 @@ async function handleBenchCaptureStart(data = {}) {
           };
           return;
         }
+        appendBenchDiagnostic(
+          'capture_error',
+          { captureId, stepId, attempt, error: parsed?.error || 'Validation failed', code },
+          { guitarId, runId, runDir }
+        );
         activeBenchCapture = {
           ...activeBenchCapture,
           running: false,
@@ -2167,11 +2351,17 @@ async function handleBenchCaptureStart(data = {}) {
       } catch {}
     }
 
+    const errMsg = stderrBuf.trim() || `Capture exited with code ${code ?? -1}`;
+    appendBenchDiagnostic(
+      'capture_error',
+      { captureId, stepId, attempt, error: errMsg, code },
+      { guitarId, runId, runDir }
+    );
     activeBenchCapture = {
       ...activeBenchCapture,
       running: false,
       phase: 'error',
-      error: stderrBuf.trim() || `Capture exited with code ${code ?? -1}`,
+      error: errMsg,
       updatedAt: Date.now(),
     };
   });
@@ -2204,6 +2394,17 @@ async function handleBenchCaptureCancel() {
 async function handleBenchCaptureFinish() {
   stopActiveSpeech();
   if (activeCaptureChild) {
+    appendBenchDiagnostic(
+      'capture_early_finish_requested',
+      {
+        captureId: activeBenchCapture.captureId,
+        stepId: activeBenchCapture.stepId,
+        attempt: activeBenchCapture.attempt,
+        elapsedSec: activeBenchCapture.elapsedSec,
+        checkedSlots: activeBenchCapture.checkedSlots,
+      },
+      { guitarId: activeBenchCapture.guitarId, runId: activeBenchCapture.runId }
+    );
     try {
       activeCaptureChild.kill('SIGUSR1');
     } catch {}
@@ -2245,6 +2446,20 @@ async function handleBenchScore(data = {}) {
   }
   const scorecard = await execGuitarBenchJson(args, 40000);
   const locker = guitarRec ? recordScoredGuitarRun(guitarRec.id, runId, scorecard) : null;
+  appendBenchDiagnostic(
+    'session_scored',
+    {
+      healthyCount: scorecard.healthyCount,
+      specCount: scorecard.specCount,
+      attentionCount: scorecard.attentionCount,
+      inconclusiveCount: scorecard.inconclusiveCount,
+      detectedTuning: scorecard.detectedTuning,
+      stepResolutions: scorecard.stepResolutions || [],
+      hasMeaningfulDrift: locker?.latestDriftReport?.hasMeaningfulDrift ?? false,
+      flaggedStepIds: locker?.latestDriftReport?.flaggedStepIds || [],
+    },
+    { guitarId: guitarRec ? guitarRec.id : '', runId, runDir }
+  );
   return {
     ok: true,
     guitarId: guitarRec ? guitarRec.id : '',
